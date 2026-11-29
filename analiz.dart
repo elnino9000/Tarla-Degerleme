@@ -432,7 +432,7 @@ class Analiz {
     void Function(Map<String, dynamic>)? ara,
   }) async {
     final s = <String, dynamic>{
-      'surum': 9,
+      'surum': 10,
       'zaman': DateTime.now().toIso8601String(),
       'hatalar': <String>[],
     };
@@ -489,6 +489,16 @@ class Analiz {
     double? hat, ormanM, demiryoluM, dere;
     String? dereAd;
     final suListe = <Map<String, dynamic>>[];
+    final altyapi = <Map<String, dynamic>>[];
+    void altEkle(String grup, String tur, double m, Map t) {
+      altyapi.add({
+        'grup': grup,
+        'tur': tur,
+        'ad': (t['name:tr'] ?? t['name'] ?? '').toString(),
+        'm': m,
+      });
+    }
+
     final gorulen = <String>{};
     void yerEkle(Map e, Map<String, dynamic> t) {
       final ad = (t['name:tr'] ?? t['name'] ?? '').toString();
@@ -530,13 +540,86 @@ class Analiz {
           yerEkle(e, t);
           continue;
         }
-        if (tip == 'way' && t['power'] == 'line') {
+        if (tip == 'way' && (t['power'] == 'line' || t['power'] == 'minor_line' || t['power'] == 'cable')) {
           final c = _geom(e, y);
           if (c.length >= 2) {
             final (d, _) = cizgiParsel(c, parsel);
-            hat = math.min(hat ?? double.infinity, d);
+            if (t['power'] == 'line') hat = math.min(hat ?? double.infinity, d);
+            altEkle(
+                'elektrik',
+                t['power'] == 'line'
+                    ? 'Yüksek gerilim hattı'
+                    : t['power'] == 'cable'
+                        ? 'Yer altı elektrik kablosu'
+                        : 'Dağıtım hattı (köy elektriği)',
+                d,
+                t);
           }
           continue;
+        }
+        if (tip == 'way' && t['man_made'] == 'pipeline') {
+          final c = _geom(e, y);
+          if (c.length >= 2) {
+            final (d, _) = cizgiParsel(c, parsel);
+            final mad = '${t['substance'] ?? t['type'] ?? ''}';
+            final tur = mad.contains('gas')
+                ? 'Doğalgaz boru hattı'
+                : mad.contains('water')
+                    ? 'Su boru hattı'
+                    : mad.contains('oil')
+                        ? 'Petrol boru hattı'
+                        : mad.contains('sewage')
+                            ? 'Kanalizasyon hattı'
+                            : 'Boru hattı (cinsi belirtilmemiş)';
+            altEkle(mad.contains('gas') ? 'gaz' : mad.contains('water') || mad.contains('sewage') ? 'su' : 'diger',
+                tur, d, t);
+          }
+          continue;
+        }
+        {
+          String? grup, tur;
+          final pw = t['power'], mm = t['man_made'], am = t['amenity'];
+          if (pw == 'pole') {
+            grup = 'elektrik';
+            tur = 'Elektrik direği';
+          } else if (pw == 'tower') {
+            grup = 'elektrik';
+            tur = 'Yüksek gerilim direği';
+          } else if (pw == 'substation') {
+            grup = 'elektrik';
+            tur = 'Trafo merkezi';
+          } else if (pw == 'transformer') {
+            grup = 'elektrik';
+            tur = 'Trafo';
+          } else if (t['natural'] == 'spring') {
+            grup = 'su';
+            tur = 'Pınar / su kaynağı';
+          } else if (mm == 'water_well') {
+            grup = 'su';
+            tur = 'Su kuyusu';
+          } else if (mm == 'water_tower' || mm == 'reservoir_covered' ||
+              (mm == 'storage_tank' && '${t['content'] ?? 'water'}' == 'water')) {
+            grup = 'su';
+            tur = 'Su deposu';
+          } else if (mm == 'water_works') {
+            grup = 'su';
+            tur = 'Su arıtma / şebeke tesisi';
+          } else if (mm == 'pumping_station') {
+            grup = 'su';
+            tur = 'Pompa istasyonu';
+          } else if (am == 'drinking_water' || am == 'fountain' || am == 'water_point') {
+            grup = 'su';
+            tur = 'Çeşme';
+          } else if (mm == 'mast' || mm == 'communications_tower' ||
+              (mm == 'tower' && t['tower:type'] == 'communication')) {
+            grup = 'iletisim';
+            tur = 'Baz istasyonu / iletişim kulesi';
+          }
+          if (grup != null) {
+            final p = _nokta(e, y);
+            if (p != null) altEkle(grup, tur!, noktaParsel(p, parsel), t);
+            continue;
+          }
         }
         if (tip == 'way' && t['railway'] != null) {
           final c = _geom(e, y);
@@ -615,6 +698,14 @@ class Analiz {
     }
     s['cevre'] = cevreSon;
     if (hat != null) s['hat'] = hat;
+    // altyapı: her türün en yakını
+    altyapi.sort((a, b) => (a['m'] as double).compareTo(b['m'] as double));
+    final altSon = <Map<String, dynamic>>[];
+    for (final w in altyapi) {
+      if (altSon.any((x) => x['tur'] == w['tur'])) continue;
+      altSon.add(w);
+    }
+    s['altyapi'] = altSon;
     if (ormanM != null) s['orman'] = ormanM;
     if (demiryoluM != null) s['demiryolu'] = demiryoluM;
     if (dere != null) s['dere'] = {'m': dere, if (dereAd != null) 'ad': dereAd};
@@ -1319,8 +1410,21 @@ out tags qt;
   nwr[building~"^(cowshed|barn|stable|sty|farm_auxiliary|industrial|warehouse|greenhouse)\$"](around:3000,$a);
 );
 out tags center qt;
-way[power=line](around:600,$a);
+way[power~"^(line|minor_line|cable)\$"](around:2000,$a);
 out tags geom qt;
+way[man_made=pipeline](around:3000,$a);
+out tags geom qt;
+(
+  node[power~"^(pole|tower)\$"](around:1000,$a);
+  nwr[power=substation](around:5000,$a);
+  node[power=transformer](around:2000,$a);
+  nwr[natural=spring](around:3000,$a);
+  nwr[man_made~"^(water_well|water_tower|storage_tank|reservoir_covered|water_works|pumping_station)\$"](around:3000,$a);
+  nwr[amenity~"^(drinking_water|fountain|water_point)\$"](around:3000,$a);
+  nwr[man_made~"^(mast|communications_tower)\$"](around:5000,$a);
+  nwr[man_made=tower]["tower:type"="communication"](around:5000,$a);
+);
+out tags center qt;
 way[railway~"^(rail|light_rail)\$"](around:5000,$a);
 out tags geom qt;
 way[waterway~"^(river|stream|canal|ditch)\$"](around:3000,$a);

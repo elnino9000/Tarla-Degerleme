@@ -979,7 +979,7 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
   Timer? _saat;
   List<Emsal> _emsaller = [];
   final _bolumler = {
-    for (final k in ['yol', 'merkez', 'cevre', 'egim', 'fiyat']) k: GlobalKey()
+    for (final k in ['yol', 'merkez', 'cevre', 'altyapi', 'egim', 'fiyat']) k: GlobalKey()
   };
 
   Kayit get k => widget.kayit;
@@ -989,7 +989,7 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
     super.initState();
     _emsalYukle();
     final a = k.analiz;
-    if (a == null || a['surum'] != 9 || a['bitti'] != true) _calistir();
+    if (a == null || a['surum'] != 10 || a['bitti'] != true) _calistir();
   }
 
   void _git(String bolum) {
@@ -1056,7 +1056,7 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
     } catch (e) {
       sonuc = {
         ...?k.analiz,
-        'surum': 9,
+        'surum': 10,
         'bitti': true,
         'hatalar': ['Analiz yarıda kaldı: $e'],
       };
@@ -1342,6 +1342,8 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
                   : const _BekleKarti('Çevredeki parseller Tapu Kadastro\'ya soruluyor...'),
             ),
             if (a['yapilar'] != null) ...[bosluk, _YapilarKarti(analiz: a)],
+            bosluk,
+            KeyedSubtree(key: _bolumler['altyapi'], child: _AltyapiKarti(analiz: a)),
             bosluk,
             _TesislerKarti(analiz: a),
             bosluk,
@@ -1672,6 +1674,18 @@ class _OzetKarti extends StatelessWidget {
                     : '${mesafe(yapiliKomsu.first['m'])} · ${yapiliKomsu.first['nitelik']}'),
             onTap: () => git('cevre')),
         _OzetSatiri(
+            ikon: Icons.electric_bolt_rounded,
+            renk: kKehribar,
+            baslik: 'Elektrik',
+            yazi: yuk ?? altyapiOzet(a, 'elektrik', bitti),
+            onTap: () => git('altyapi')),
+        _OzetSatiri(
+            ikon: Icons.water_drop_rounded,
+            renk: kMavi,
+            baslik: 'Su kaynağı / şebeke',
+            yazi: yuk ?? altyapiOzet(a, 'su', bitti),
+            onTap: () => git('altyapi')),
+        _OzetSatiri(
             ikon: Icons.water_rounded,
             renk: kMavi,
             baslik: 'Dere / çay / nehir',
@@ -1867,12 +1881,6 @@ class _TesislerKarti extends StatelessWidget {
     return _Kart(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         const _Baslik(Icons.factory_rounded, kMor, '3 km içindeki önemli yerler'),
-        if (analiz['hat'] != null)
-          _RenkliSatir(
-              ikon: Icons.electric_bolt_rounded,
-              renk: kKehribar,
-              baslik: 'Elektrik hattı',
-              yazi: mesafe(analiz['hat'])),
         for (final w in (analiz['sular'] as List? ?? const []))
           _RenkliSatir(
               ikon: Icons.water_rounded,
@@ -1991,6 +1999,60 @@ String suYazisi(Map w) {
   final ad = (w['ad'] ?? '').toString();
   final ms = w['mevsimlik'] == true ? ' (mevsimlik)' : '';
   return '${mesafe(w['m'])} · ${w['tur']}${ad.isEmpty ? '' : ' – $ad'}$ms';
+}
+
+String altyapiOzet(Map? a, String grup, bool bitti) {
+  if (a == null || (a['altyapi'] == null && !bitti)) return 'hesaplanıyor...';
+  if (osmYok(a)) return 'Harita verisi alınamadı';
+  final l = (a['altyapi'] as List? ?? const []).where((w) => w['grup'] == grup).toList();
+  if (l.isEmpty) return 'Haritada yakında kayıtlı yok (bu, olmadığı anlamına gelmez)';
+  final w = l.first as Map;
+  return '${mesafe(w['m'])} · ${w['tur']}';
+}
+
+class _AltyapiKarti extends StatelessWidget {
+  final Map<String, dynamic> analiz;
+  const _AltyapiKarti({required this.analiz});
+  @override
+  Widget build(BuildContext context) {
+    final l = (analiz['altyapi'] as List? ?? const []);
+    const gruplar = [
+      ('elektrik', 'Elektrik', Icons.electric_bolt_rounded, kKehribar),
+      ('su', 'Su', Icons.water_drop_rounded, kMavi),
+      ('gaz', 'Doğalgaz', Icons.local_fire_department_rounded, kKirmizi),
+      ('iletisim', 'Telefon / internet', Icons.cell_tower_rounded, kMor),
+      ('diger', 'Diğer', Icons.plumbing_rounded, kSoluk),
+    ];
+    return _Kart(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const _Baslik(Icons.bolt_rounded, kKehribar, 'Altyapı'),
+        if (osmYok(analiz))
+          const Text('Harita verisi alınamadı; bu bölümün bilgisi yok. Yenile düğmesiyle tekrar dene.',
+              style: TextStyle(color: kKehribar, fontWeight: FontWeight.w800))
+        else if (analiz['altyapi'] == null && analiz['bitti'] != true)
+          const Text('Hesaplanıyor...', style: TextStyle(color: kSoluk, fontWeight: FontWeight.w700))
+        else ...[
+          for (final g in gruplar)
+            for (final w in l.where((w) => w['grup'] == g.$1))
+              _RenkliSatir(
+                  ikon: g.$3,
+                  renk: g.$4,
+                  baslik: '${g.$2} · ${w['tur']}',
+                  yazi: '${mesafe(w['m'])}${(w['ad'] ?? '').toString().isEmpty ? '' : ' – ${w['ad']}'}'),
+          for (final g in gruplar.take(2))
+            if (!l.any((w) => w['grup'] == g.$1))
+              _RenkliSatir(
+                  ikon: g.$3, renk: g.$4, baslik: g.$2, yazi: 'Yakında haritada kayıtlı yok'),
+          const SizedBox(height: 6),
+          const Text(
+              'Kaynak: OpenStreetMap. Köylerde direk, kuyu ve çeşmelerin çoğu haritaya işlenmemiştir; '
+              '"kayıtlı yok" demek "yok" demek değildir. Elektrik bağlatma için dağıtım şirketine, '
+              'su için belediye/köy muhtarlığına ve DSİ\'ye sor.',
+              style: TextStyle(color: kSoluk, fontWeight: FontWeight.w600, fontSize: 13)),
+        ],
+      ]),
+    );
+  }
 }
 
 // ---------------------------------------------------------------- harita
