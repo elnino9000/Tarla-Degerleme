@@ -310,8 +310,13 @@ class _Kenar {
   final double uzunluk;
   final XY orta;
   final YoklamaSonucu? sonuc;
-  _Kenar(this.uzunluk, this.orta, this.sonuc);
+  final XY a, b;
+  _Kenar(this.uzunluk, this.orta, this.sonuc, this.a, this.b);
 }
+
+/// Tapuda niteliği yol olan parsel (kadastro yolu tescilli parsel olarak da kayıtlı olabilir)
+bool yolNiteligi(String n) => RegExp(r'(^|[^a-zçğıöşü])yol(u|lar)?($|[^a-zçğıöşü])').hasMatch(trKucuk(n));
+bool dereNiteligi(String n) => RegExp(r'(^|[^a-zçğıöşü])(dere|çay|ark|kanal)($|[^a-zçğıöşü])').hasMatch(trKucuk(n));
 
 class _TkgmSonuc {
   final bool calisti;
@@ -425,7 +430,7 @@ class Analiz {
     void Function(Map<String, dynamic>)? ara,
   }) async {
     final s = <String, dynamic>{
-      'surum': 13,
+      'surum': 14,
       'zaman': DateTime.now().toIso8601String(),
       'hatalar': <String>[],
     };
@@ -472,14 +477,7 @@ class Analiz {
     final fBolge = olc('bolge', _overpassGetir(_bolgeSorgu(lat0, lon0)));
     final fEgim = olc('egim', _egim(y, parsel, googleAnahtar));
     final fTkgm = olc('tkgmKenarCevre', _tkgmCevre(y, parsel, kendisi, teshis));
-    final fPlan = () async {
-      try {
-        s['plan'] = await olc('plan', cevreDuzeni(ilAd, lat0, lon0));
-      } catch (e) {
-        s['plan'] = {'hata': 'Plan servisi cevap vermedi: $e'};
-      }
-      yayinla();
-    }();
+
 
     // ------------------------------------------------ 1) OpenStreetMap (yakın çevre)
     final yollar = <_Yol>[];
@@ -806,7 +804,7 @@ class Analiz {
       };
     }
     final anaYollar =
-        yollar.where((e) => {'motorway', 'trunk'}.contains(e.tags['highway'])).toList();
+        yollar.where((e) => {'motorway', 'trunk', 'primary', 'secondary'}.contains(e.tags['highway'])).toList();
     if (anaYollar.isNotEmpty) {
       final a = anaYollar.first;
       s['anaYol'] = {
@@ -967,14 +965,26 @@ class Analiz {
       }
       final r = kn.sonuc;
       final ll = y.geri(kn.orta);
+      final yolParsel = r?.durum == Yoklama.parsel && yolNiteligi(r!.nitelik);
+      final dereParsel = r?.durum == Yoklama.parsel && !yolParsel && dereNiteligi(r!.nitelik);
+      final la = y.geri(kn.a), lb = y.geri(kn.b);
       kenarlar.add({
         'uzunluk': kn.uzunluk,
-        'durum': (r == null || r.durum == Yoklama.bilinmiyor) ? 'bilinmiyor' : r.durum.name,
+        'durum': (yolParsel || dereParsel)
+            ? 'bos'
+            : (r == null || r.durum == Yoklama.bilinmiyor)
+                ? 'bilinmiyor'
+                : r.durum.name,
+        'yolParsel': yolParsel,
+        'cizgi': [
+          [la.latitude, la.longitude],
+          [lb.latitude, lb.longitude]
+        ],
         'komsu': r?.durum == Yoklama.parsel ? r!.nitelik : '',
         'komsuParsel': r?.durum == Yoklama.parsel ? r!.adaParsel : '',
         'yolVar': yolM <= 20,
         'yolTuru': (yolM <= 20 && yakinYol != null) ? yolTuru(yakinYol.tags) : null,
-        'dere': suM <= 15,
+        'dere': dereParsel || (!yolParsel && suM <= 15),
         'lat': ll.latitude,
         'lon': ll.longitude,
       });
@@ -1055,6 +1065,16 @@ class Analiz {
           erisim['kadastroYolM'] = kadastroYollar.first['m'];
           erisim['kadastroYolTur'] = kadastroYollar.first['tur'];
         }
+        // tapuda "yol" nitelikli parsel: gerçek sınırdan sınıra mesafe
+        for (final k in (s['komsular'] as List)) {
+          if (!yolNiteligi('${k['nitelik']}')) continue;
+          final m = k['m'] as double;
+          if (erisim['kadastroYolM'] == null || m < (erisim['kadastroYolM'] as double)) {
+            erisim['kadastroYolM'] = m;
+            erisim['kadastroYolTur'] = 'Tapuda yol parseli (${k['adaParsel']})';
+          }
+          break;
+        }
         erisim['durum'] = fiili.isNotEmpty ? 'fiili' : (bilinmeyen > 0 ? 'bilinmiyor' : 'yok');
       }
     }
@@ -1065,7 +1085,6 @@ class Analiz {
     durum?.call('Son veriler bekleniyor (merkezler, eğim)...');
     await fMerkez;
     await fEgimBitti;
-    await fPlan;
     _uyarilar(s);
     sureler['toplam'] = (saat.elapsedMilliseconds / 1000).round();
     sureler['tkgmSorgu'] = TkgmNokta.sorguSayisi;
@@ -1103,7 +1122,8 @@ class Analiz {
         sonuc = r;
         break;
       }
-      kenarlar.add(_Kenar(l, orta, sonuc));
+      final yon = XY(-n.y, n.x);
+      kenarlar.add(_Kenar(l, orta, sonuc, orta + yon * (l / 2), orta - yon * (l / 2)));
       (teshis['kenar'] ??= <dynamic>[]).add({'l': l.round(), 'deneme': denemeler});
     }
     var yaricap = 0.0;
@@ -1361,6 +1381,32 @@ class Analiz {
   static Future<Map<String, dynamic>?> _nufus(String? qid, String ad, String ust) async {
     const ua = {'User-Agent': 'TarlaAnaliz/1.0 (kisisel kullanim)', 'Accept': 'application/json'};
     var id = qid;
+    if (id == null) {
+      // önek araması: tapudaki ad ile Wikidata adı tam tutmayabilir (Bağdamlar / Bağdamları)
+      final ustEtiket = _baslikHarfi(adSade(ust));
+      final arama = _baslikHarfi(adSade(ad));
+      final sparql2 = '''
+SELECT ?item WHERE {
+  SERVICE wikibase:mwapi {
+    bd:serviceParam wikibase:endpoint "www.wikidata.org"; wikibase:api "EntitySearch";
+      mwapi:search "$arama"; mwapi:language "tr"; mwapi:limit "30" .
+    ?item wikibase:apiOutputItem mwapi:item .
+    ?sira wikibase:apiOrdinal true .
+  }
+  ?item wdt:P17 wd:Q43 ; wdt:P1082 ?n ; wdt:P131 ?ust .
+  ?ust rdfs:label ?ustAd . FILTER(LANG(?ustAd) = "tr" && STRSTARTS(?ustAd, "$ustEtiket"))
+} ORDER BY ?sira LIMIT 1''';
+      try {
+        final r2 = await http
+            .get(Uri.https('query.wikidata.org', '/sparql', {'format': 'json', 'query': sparql2}),
+                headers: ua)
+            .timeout(const Duration(seconds: 12));
+        if (r2.statusCode == 200) {
+          final b2 = (jsonDecode(utf8.decode(r2.bodyBytes))['results']?['bindings'] as List?) ?? const [];
+          if (b2.isNotEmpty) id = (b2.first['item']['value'] as String).split('/').last;
+        }
+      } catch (_) {}
+    }
     if (id == null) {
       final etiket = _baslikHarfi(adSade(ad));
       final ustEtiket = _baslikHarfi(adSade(ust));

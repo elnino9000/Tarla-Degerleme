@@ -825,7 +825,6 @@ class _AnaSayfaState extends State<AnaSayfa> {
                         child: _SayiAlani(ctrl: _parsel, etiket: 'Parsel')),
                   ]),
                   const SizedBox(height: 12),
-                  _SayiAlani(ctrl: _fiyat, etiket: 'İlan fiyatı (TL) – isteğe bağlı'),
                   const SizedBox(height: 16),
                   _GradyanDugme(
                     yazi: 'Analiz et',
@@ -1007,7 +1006,7 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
     super.initState();
     _emsalYukle();
     final a = k.analiz;
-    if (a == null || a['surum'] != 13 || a['bitti'] != true) _calistir();
+    if (a == null || a['surum'] != 14 || a['bitti'] != true) _calistir();
   }
 
   void _git(String bolum) {
@@ -1074,7 +1073,7 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
     } catch (e) {
       sonuc = {
         ...?k.analiz,
-        'surum': 13,
+        'surum': 14,
         'bitti': true,
         'hatalar': ['Analiz yarıda kaldı: $e'],
       };
@@ -1303,16 +1302,7 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 48),
         children: [
-          _Harita(rings: rings, yukseklik: 340, ekler: a == null ? const [] : _katmanlar(a)),
-          const SizedBox(height: 8),
-          const _Lejant([
-            (Color(0xFF2EE6A6), 'Kadastro yolu'),
-            (Color(0xFFFF9F43), 'Özel parselden geçen yol'),
-            (Color(0xFFFFB84D), 'Yapı (numaralı)'),
-            (Color(0xFFB57BFF), 'Tesis'),
-            (Color(0xFF3DDC84), 'Orman parseli'),
-            (Color(0xB3FFFFFF), 'Komşu parsel'),
-          ]),
+          _Harita(rings: rings, yukseklik: 360, ekler: a == null ? const [] : _katmanlar(a)),
           bosluk,
           if (mk != null)
             Row(children: [
@@ -1337,65 +1327,20 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
               ),
             ]),
           bosluk,
+          _ParselKutusu(kayit: k, p: p, analiz: a),
+          bosluk,
           if (_calisiyor) ...[_IlerlemeKarti(durum: '${_durum ?? 'Analiz ediliyor...'}  ($_sn sn)'), bosluk],
-          _OzetKarti(kayit: k, p: p, analiz: a, emsaller: _emsaller, git: _git),
-          bosluk,
-          _UyariKarti(analiz: a),
-          if (a != null && a['erisim'] != null) ...[
-            bosluk,
-            KeyedSubtree(key: _bolumler['yol'], child: _ErisimKarti(analiz: a)),
-            if (a['yollar'] != null) ...[bosluk, _YollarKarti(analiz: a)],
-            bosluk,
-            KeyedSubtree(
-              key: _bolumler['merkez'],
-              child: a['merkezler'] != null
-                  ? _OnemliYerlerKarti(analiz: a, onEkle: _yerEkle, onSil: _yerSil)
-                  : const _BekleKarti('Önemli yerlere uzaklık hesaplanıyor...'),
-            ),
-            bosluk,
-            KeyedSubtree(
-              key: _bolumler['cevre'],
-              child: a['komsular'] != null
-                  ? _KomsularKarti(analiz: a)
-                  : const _BekleKarti('Çevredeki parseller Tapu Kadastro\'ya soruluyor...'),
-            ),
-            if (a['yapilar'] != null && !osmYok(a) && ((a['yapiSayisi'] as Map?)?['1000'] ?? 0) > 0)
-              ...[bosluk, _YapilarKarti(analiz: a)],
-            bosluk,
-            KeyedSubtree(key: _bolumler['altyapi'], child: _AltyapiKarti(analiz: a)),
-            bosluk,
-            KeyedSubtree(
-                key: _bolumler['imar'], child: _ImarKarti(analiz: a, rings: rings)),
-            bosluk,
-            _TesislerKarti(analiz: a),
-            bosluk,
-            KeyedSubtree(
-              key: _bolumler['egim'],
-              child: (a['egim'] != null || a['bitti'] == true)
-                  ? _EgimKarti(analiz: a)
-                  : const _BekleKarti('Eğim hesaplanıyor...'),
-            ),
+          _OlcumKarti(analiz: a),
+          if (a != null) ...[
+            if (_erisimVeriVar(a)) ...[bosluk, _ErisimKarti(analiz: a)],
+            if ((a['yollar'] as List? ?? const []).isNotEmpty) ...[bosluk, _YollarKarti(analiz: a)],
+            if (a['merkezler'] != null) ...[
+              bosluk,
+              _OnemliYerlerKarti(analiz: a, onEkle: _yerEkle, onSil: _yerSil),
+            ],
+            if (_altyapiVar(a)) ...[bosluk, _AltyapiKarti(analiz: a)],
+            if (_tesisVar(a)) ...[bosluk, _TesislerKarti(analiz: a)],
           ],
-          bosluk,
-          KeyedSubtree(
-            key: _bolumler['fiyat'],
-            child: _FiyatKarti(
-              kayit: k,
-              alan: k.alan,
-              emsaller: _emsaller,
-              onFiyat: _fiyatGir,
-              onEmsalEkle: _emsalEkle,
-              onEmsalSil: (e) async {
-                await EmsalDeposu.sil(e);
-                await _emsalYukle();
-              },
-              onIlanAra: () => _ac(Uri.https('www.google.com', '/search', {
-                'q': 'satılık tarla ${k.mahalle} ${k.ilce} ${k.il}',
-              })),
-            ),
-          ),
-          bosluk,
-          _TkgmKarti(p: p),
           bosluk,
           _KucukDugme(
             yazi: 'WhatsApp\'tan gönder',
@@ -1438,108 +1383,85 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
   }
 
   List<Widget> _katmanlar(Map<String, dynamic> a) {
-    Color renk(dynamic kad) => kad == true
-        ? const Color(0xFF2EE6A6)
-        : (kad == false ? const Color(0xFFFF9F43) : kSoluk);
-    final yollar = (a['yollar'] as List? ?? const []);
-    final kenarlar = (a['kenarlar'] as List? ?? const []);
-    final yapilar = (a['yapilar'] as List? ?? const []);
-    final cevre = (a['cevre'] as List? ?? const []);
-    final e = a['egim'] as Map?;
-    LatLng ll(Map m) => LatLng((m['lat'] as num).toDouble(), (m['lon'] as num).toDouble());
-    Marker yuvarlak(LatLng p, Color c, Widget icerik, {double boyut = 26}) => Marker(
+    const yesil = Color(0xFF2EE6A6);
+    const turuncu = Color(0xFFFF9F43);
+    LatLng ll(dynamic p) => LatLng((p[0] as num).toDouble(), (p[1] as num).toDouble());
+    LatLng orta(List<LatLng> l) => LatLng(
+        l.map((e) => e.latitude).reduce((x, y) => x + y) / l.length,
+        l.map((e) => e.longitude).reduce((x, y) => x + y) / l.length);
+    Marker etiket(LatLng p, String yazi, Color renk) => Marker(
           point: p,
-          width: boyut,
-          height: boyut,
-          child: Container(
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-                shape: BoxShape.circle, color: c, border: Border.all(color: Colors.white, width: 2)),
-            child: icerik,
+          width: 130,
+          height: 26,
+          child: Center(
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: 0.7),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: renk.withValues(alpha: 0.9)),
+              ),
+              child: Text(yazi,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: renk, fontWeight: FontWeight.w900, fontSize: 11)),
+            ),
           ),
         );
     final komsular = (a['komsular'] as List? ?? const []);
-    Color grupRengi(dynamic g) => g == 'yapi'
-        ? kKehribar
-        : g == 'orman'
-            ? const Color(0xFF3DDC84)
-            : g == 'kamu'
-                ? kMavi
-                : Colors.white70;
+    final yollar = (a['yollar'] as List? ?? const []);
+    final kenarlar = (a['kenarlar'] as List? ?? const []);
+    final komsuCizgi = <Polyline>[];
+    final yolCizgi = <Polyline>[];
+    final etiketler = <Marker>[];
+    for (final kp in komsular) {
+      final c = kp['cizgi'];
+      if (c is! List || c.length < 3) continue;
+      final pts = [for (final p in c) ll(p)];
+      final nit = '${kp['nitelik'] ?? ''}'.trim();
+      if (yolNiteligi(nit)) {
+        yolCizgi.add(Polyline(points: pts, color: yesil, strokeWidth: 4));
+        etiketler.add(etiket(orta(pts), 'Kadastro yolu', yesil));
+      } else {
+        komsuCizgi.add(Polyline(points: pts, color: Colors.white70, strokeWidth: 1.5));
+        if (nit.isNotEmpty) etiketler.add(etiket(orta(pts), nit, Colors.white));
+      }
+    }
+    for (final kn in kenarlar) {
+      if (kn['durum'] != 'bos' || kn['dere'] == true || kn['yolParsel'] == true) continue;
+      final c = kn['cizgi'];
+      if (c is! List || c.length < 2) continue;
+      final pts = [for (final p in c) ll(p)];
+      yolCizgi.add(Polyline(points: pts, color: yesil, strokeWidth: 6));
+      etiketler.add(etiket(orta(pts), 'Kadastro yolu', yesil));
+    }
+    for (final y in yollar) {
+      final c = y['cizgi'];
+      if (c is! List || c.length < 2 || y['kadastro'] == null) continue;
+      final pts = [for (final p in c) ll(p)];
+      final kad = y['kadastro'] == true;
+      yolCizgi.add(Polyline(points: pts, color: kad ? yesil : turuncu, strokeWidth: 4));
+      etiketler.add(etiket(pts[pts.length ~/ 2], kad ? 'Kadastro yolu' : 'Toprak yol (tapuda yol değil)',
+          kad ? yesil : turuncu));
+    }
     return [
-      PolylineLayer(polylines: [
-        for (final kp in komsular)
-          if (kp['cizgi'] is List && (kp['cizgi'] as List).length > 2)
-            Polyline(
-              points: [
-                for (final p in (kp['cizgi'] as List))
-                  LatLng((p[0] as num).toDouble(), (p[1] as num).toDouble())
-              ],
-              color: grupRengi(kp['grup']),
-              strokeWidth: 2,
-            ),
-      ]),
-      PolylineLayer(polylines: [
-        for (final y in yollar)
-          if (y['cizgi'] is List)
-            Polyline(
-              points: [
-                for (final p in (y['cizgi'] as List))
-                  LatLng((p[0] as num).toDouble(), (p[1] as num).toDouble())
-              ],
-              color: renk(y['kadastro']),
-              strokeWidth: 5,
-            ),
-      ]),
-      MarkerLayer(markers: [
-        for (final n in ((a['koyYerlesim'] as Map?)?['noktalar'] as List? ?? const []))
-          Marker(
-            point: ll(n as Map),
-            width: 10,
-            height: 10,
-            child: Container(
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: n['d'] == 'parsel' ? Colors.white : kKehribar,
-                border: Border.all(color: Colors.black54, width: 1),
-              ),
-            ),
-          ),
-        if ((a['koyYerlesim'] as Map?)?['lat'] != null)
-          yuvarlak(ll(a['koyYerlesim'] as Map), kKehribar,
-              const Icon(Icons.cottage_rounded, color: Colors.black, size: 15),
-              boyut: 26),
-        for (final kn in kenarlar)
-          if (kn['durum'] == 'bos')
-            yuvarlak(ll(kn as Map), kn['dere'] == true ? kMavi : const Color(0xFF2EE6A6),
-                const SizedBox(), boyut: 16),
-        for (final c in cevre)
-          if ((c['m'] as num) < 3000)
-            Marker(
-              point: ll(c as Map),
-              width: 26,
-              height: 26,
-              child: const Icon(Icons.location_on_rounded, color: kMor, size: 26),
-            ),
-        for (var i = 0; i < yapilar.length; i++)
-          yuvarlak(
-              ll(yapilar[i] as Map),
-              kKehribar,
-              Text('${i + 1}',
-                  style: const TextStyle(
-                      color: Colors.black, fontWeight: FontWeight.w900, fontSize: 12))),
-        if (e != null && e['enYuksek'] is Map)
-          yuvarlak(ll(e['enYuksek'] as Map), kKirmizi,
-              const Icon(Icons.arrow_upward_rounded, color: Colors.black, size: 16),
-              boyut: 24),
-        if (e != null && e['enAlcak'] is Map)
-          yuvarlak(ll(e['enAlcak'] as Map), kMavi,
-              const Icon(Icons.arrow_downward_rounded, color: Colors.black, size: 16),
-              boyut: 24),
-      ]),
+      PolylineLayer(polylines: komsuCizgi),
+      PolylineLayer(polylines: yolCizgi),
+      MarkerLayer(markers: etiketler),
     ];
   }
 }
+
+bool _erisimVeriVar(Map a) {
+  final e = a['erisim'] as Map?;
+  return e != null && (e['durum'] == 'kadastro' || e['kadastroYolM'] != null);
+}
+
+bool _altyapiVar(Map a) => !osmYok(a) && (a['altyapi'] as List? ?? const []).isNotEmpty;
+
+bool _tesisVar(Map a) =>
+    !osmYok(a) &&
+    ((a['cevre'] as List? ?? const []).isNotEmpty || a['orman'] != null || a['demiryolu'] != null);
 
 String erisimYazisi(Map? e) {
   switch (e?['durum']) {
@@ -1557,210 +1479,158 @@ String erisimYazisi(Map? e) {
   return '—';
 }
 
-class _OzetKarti extends StatelessWidget {
+class _ParselKutusu extends StatelessWidget {
   final Kayit kayit;
   final Map<String, dynamic> p;
   final Map<String, dynamic>? analiz;
-  final List<Emsal> emsaller;
-  final void Function(String) git;
-  const _OzetKarti(
-      {required this.kayit,
-      required this.p,
-      required this.analiz,
-      required this.emsaller,
-      required this.git});
+  const _ParselKutusu({required this.kayit, required this.p, required this.analiz});
+  @override
+  Widget build(BuildContext context) {
+    final alan = kayit.alan;
+    final nitelik = '${p['nitelik'] ?? ''}'.trim();
+    final mevki = '${p['mevkii'] ?? p['mevki'] ?? p['Mevkii'] ?? ''}'.trim();
+    final g = analiz?['egim'] as Map?;
+    final egim = sayiOku(g?['yuzde']);
+    Widget hucre(String baslik, String deger, {Color renk = Colors.white}) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 7),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            SizedBox(
+              width: 112,
+              child: Text(baslik,
+                  style: const TextStyle(color: kSoluk, fontWeight: FontWeight.w800, fontSize: 15)),
+            ),
+            Expanded(
+              child: Text(deger,
+                  style: TextStyle(color: renk, fontWeight: FontWeight.w900, fontSize: 17)),
+            ),
+          ]),
+        );
+    return _Kart(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        hucre('Ada / Parsel', '${kayit.ada} / ${kayit.parsel}'),
+        hucre('Yer', '${kayit.mahalle} · ${kayit.ilce} / ${kayit.il}'),
+        if (alan != null)
+          hucre('Tapu alanı', '${sayi(alan)} m²  (${sayi(alan / 1000, ondalik: 2)} dönüm)',
+              renk: kYesil),
+        if (nitelik.isNotEmpty) hucre('Nitelik', nitelik),
+        if (mevki.isNotEmpty) hucre('Mevki', mevki),
+        if (egim != null)
+          hucre('Eğim', '%${egim.toStringAsFixed(1)} · ${egimSinifi(egim)}'
+              '${(g?['baki'] ?? '').toString().isEmpty ? '' : ' · ${yoneBakar('${g!['baki']}')}'}',
+              renk: egimRenk(egim))
+        else if (analiz != null && analiz!['bitti'] != true)
+          hucre('Eğim', 'hesaplanıyor...', renk: kSoluk),
+      ]),
+    );
+  }
+}
+
+class _OlcumKarti extends StatelessWidget {
+  final Map<String, dynamic>? analiz;
+  const _OlcumKarti({required this.analiz});
 
   @override
   Widget build(BuildContext context) {
     final a = analiz;
-    final alan = kayit.alan;
-    final e = a?['erisim'] as Map?;
-    final merkezler = (a?['merkezler'] as List? ?? const []);
-    final bitti = a?['bitti'] == true;
-    Map? merkezBul(String grup) {
-      for (final m in merkezler) {
+    if (a == null) return const SizedBox.shrink();
+    final bitti = a['bitti'] == true;
+    final e = a['erisim'] as Map?;
+    Map? merkez(String grup) {
+      for (final m in (a['merkezler'] as List? ?? const [])) {
         if (m['grup'] == grup) return m as Map;
       }
       return null;
     }
 
-    String merkezYazi(Map? m) {
-      if (m == null) return (a?['merkezler'] == null && !bitti) ? 'hesaplanıyor...' : 'bulunamadı';
-      return m['yolM'] != null
-          ? '${m['ad']} · ${mesafe(m['yolM'])}, ${sure(m['dk'])}'
-          : '${m['ad']} · kuş uçuşu ${mesafe(m['kusM'])}';
-    }
-
-    final koy = merkezBul('koy');
-    final ilce = merkezBul('ilce');
-    final nufus = a?['koyNufus'] as Map?;
-    String nufusYazi(Map? n) {
-      if (n == null) return bitti ? 'nüfus bilgisi yok' : 'nüfus aranıyor...';
+    String uzaklik(Map m) => m['yolM'] != null
+        ? '${mesafe(m['yolM'])} yol (${sure(m['dk'])})'
+        : '${mesafe(m['kusM'])} kuş uçuşu';
+    String? nufus(Map? n) {
+      if (n == null) return null;
       final yil = (n['yil'] ?? '').toString();
       return 'nüfus ${sayi(n['nufus'] as num)}${yil.isEmpty ? '' : ' ($yil)'}';
     }
-    final komsular = (a?['komsular'] as List? ?? const []);
-    final yapiliKomsu = komsular.where((m) => m['grup'] == 'yapi').toList();
-    final ormanKomsu = komsular.where((m) => m['grup'] == 'orman').toList();
-    final egim = a?['egim'] as Map?;
-    String kadastroYazi() {
-      if (e == null) return '—';
-      if (e['durum'] == 'bilinmiyor') return 'Kontrol edilemedi';
-      if (e['durum'] == 'kadastro') return 'Cephesi var';
-      if (e['kadastroYolM'] != null) return '${mesafe(e['kadastroYolM'])} uzakta';
-      return '1,5 km içinde bulunamadı';
-    }
 
-    String egimYazi() {
-      if (egim == null) return a == null ? 'hesaplanıyor...' : 'alınamadı';
-      final y = sayiOku(egim['yuzde']) ?? 0;
-      final baki = egim['baki'] == 'düz' ? '' : ', ${yoneBakar('${egim['baki']}')}';
-      return '${egimSinifi(y)} · ~%${sayi(y, ondalik: 1)}$baki';
-    }
+    final satirlar = <Widget>[];
+    void ekle(IconData ikon, Color renk, String baslik, String yazi) => satirlar
+        .add(_RenkliSatir(ikon: ikon, renk: renk, baslik: baslik, yazi: yazi));
 
-    String asfaltYazi() {
-      if (osmYok(a)) return 'Harita verisi alınamadı';
-      final asf = e?['asfalt'] as Map?;
-      if (asf == null) return '8 km içinde haritada asfalt yol yok';
-      final ad = (asf['ad'] ?? '').toString();
-      return '${mesafe(asf['m'])} · ${asf['tur']}${ad.isEmpty ? '' : ' ($ad)'}';
+    for (final x in (a['sit'] as List? ?? const [])) {
+      final ad = (x['ad'] ?? '').toString();
+      ekle(Icons.account_balance_rounded, kKirmizi, 'SİT / KORUMA ALANI İÇİNDE',
+          ad.isEmpty ? '${x['tur']}' : '$ad · ${x['tur']}');
     }
-
-    final fiyat = kayit.fiyat;
-    final birim = (fiyat != null && alan != null && alan > 0) ? fiyat / alan : null;
-    final karar = fiyatKarari(kayit, birim, emsaller);
-    final yuk = a == null ? 'hesaplanıyor...' : null;
+    // kadastro yolu
+    if (e?['durum'] == 'kadastro') {
+      ekle(Icons.signpost_rounded, const Color(0xFF2EE6A6), 'Kadastro yolu',
+          'Parselin kadastro yoluna cephesi var (${mesafe(e!['cepheM'])} kenar)');
+    } else if (e?['kadastroYolM'] != null) {
+      ekle(Icons.signpost_rounded, const Color(0xFF2EE6A6), 'Kadastro yolu',
+          'Kadastro yola ${mesafe(e!['kadastroYolM'])}');
+    }
+    final ana = a['anaYol'] as Map?;
+    if (ana != null) {
+      final ad = (ana['ad'] ?? '').toString();
+      ekle(Icons.add_road_rounded, kMavi, 'Ana yola',
+          '${mesafe(ana['m'])} · ${ana['tur']}${ad.isEmpty ? '' : ' ($ad)'}');
+    }
+    final asf = e?['asfalt'] as Map?;
+    if (asf != null && (ana == null || (asf['m'] as num) < (ana['m'] as num) - 50)) {
+      ekle(Icons.route_rounded, kMavi, 'Asfalt yola', '${mesafe(asf['m'])} · ${asf['tur']}');
+    }
+    final koy = merkez('koy');
+    if (koy != null) {
+      final n = nufus(a['koyNufus'] as Map?);
+      ekle(Icons.holiday_village_rounded, kMor, 'Köye (${koy['ad']})',
+          '${uzaklik(koy)}${n == null ? '' : ' · $n'}');
+    }
+    final ky = a['koyYerlesim'] as Map?;
+    if (ky != null && ky['m'] != null) {
+      ekle(Icons.cottage_rounded, kKehribar, 'Köy evlerine (tapuya göre)', koyYerlesimYazisi(ky));
+    }
+    final ilce = merkez('ilce');
+    if (ilce != null) {
+      final n = nufus(a['ilceNufus'] as Map?);
+      ekle(Icons.location_city_rounded, kMor, 'İlçe merkezine (${ilce['ad']})',
+          '${uzaklik(ilce)}${n == null ? '' : ' · $n'}');
+    }
+    // imar: tapuda "Arsa" nitelikli en yakın parsel
+    final arsalar = (a['komsular'] as List? ?? const [])
+        .where((k) => RegExp(r'(^|[^a-zçğıöşü])arsa').hasMatch(trKucuk('${k['nitelik'] ?? ''}')))
+        .toList()
+      ..sort((x, y) => (x['m'] as num).compareTo(y['m'] as num));
+    if (arsalar.isNotEmpty && (arsalar.first['m'] as num) <= 1000) {
+      ekle(Icons.home_work_rounded, kYesil, 'İmara (tapuda arsa parsel)',
+          '${mesafe(arsalar.first['m'])} · ${arsalar.first['adaParsel']}');
+    }
+    // altyapı ve dere: yalnızca 1 km içindeyse
+    const yakin = 1000;
+    if (!osmYok(a)) {
+      final alt = (a['altyapi'] as List? ?? const []);
+      for (final g in const [
+        ('elektrik', 'Elektrik', Icons.electric_bolt_rounded, kKehribar),
+        ('su', 'Su', Icons.water_drop_rounded, kMavi),
+        ('gaz', 'Doğalgaz', Icons.local_fire_department_rounded, kKirmizi),
+      ]) {
+        final l = alt.where((w) => w['grup'] == g.$1 && (w['m'] as num) <= yakin).toList();
+        if (l.isNotEmpty) ekle(g.$3, g.$4, g.$2, '${mesafe(l.first['m'])} · ${l.first['tur']}');
+      }
+      final sular = (a['sular'] as List? ?? const []).where((w) => (w['m'] as num) <= yakin).toList();
+      if (sular.isNotEmpty) ekle(Icons.water_rounded, kMavi, 'Dere / çay / nehir', suYazisi(sular.first as Map));
+    }
+    if (satirlar.isEmpty) {
+      return bitti ? const SizedBox.shrink() : const _BekleKarti('Ölçümler yapılıyor...');
+    }
     return _Kart(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          Expanded(
-            child: _MiniBilgi(
-              baslik: 'Alan',
-              deger: alan == null ? '—' : '${sayi(alan)} m²',
-              alt: alan == null ? '' : '${sayi(alan / 1000, ondalik: 2)} dönüm',
-              renk: kYesil,
-            ),
+        const _Baslik(Icons.straighten_rounded, kYesil, 'Ölçümler'),
+        ...satirlar,
+        if (!bitti)
+          const Padding(
+            padding: EdgeInsets.only(top: 6),
+            child: Text('Diğer ölçümler geliyor...',
+                style: TextStyle(color: kSoluk, fontWeight: FontWeight.w700)),
           ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: _MiniBilgi(
-              baslik: 'Tapudaki nitelik',
-              deger: (p['nitelik'] ?? '—').toString(),
-              alt: (p['mevkii'] ?? '').toString(),
-              renk: kKehribar,
-            ),
-          ),
-        ]),
-        const SizedBox(height: 8),
-        _OzetSatiri(
-            ikon: Icons.directions_car_rounded,
-            renk: erisimRengi(e),
-            baslik: 'Araçla ulaşım (tapuya göre)',
-            yazi: yuk ?? erisimYazisi(e),
-            onTap: () => git('yol')),
-        _OzetSatiri(
-            ikon: Icons.signpost_rounded,
-            renk: kYesil,
-            baslik: 'Kadastro yolu',
-            yazi: yuk ?? kadastroYazi(),
-            onTap: () => git('yol')),
-        _OzetSatiri(
-            ikon: Icons.add_road_rounded,
-            renk: kMavi,
-            baslik: 'Asfalt yola',
-            yazi: yuk ?? asfaltYazi(),
-            onTap: () => git('yol')),
-        _OzetSatiri(
-            ikon: Icons.holiday_village_rounded,
-            renk: kMor,
-            baslik: 'Bağlı olduğu köy · ${nufusYazi(nufus)}',
-            yazi: yuk ?? merkezYazi(koy),
-            onTap: () => git('merkez')),
-        if (koy != null)
-          _OzetSatiri(
-              ikon: Icons.cottage_rounded,
-              renk: kKehribar,
-              baslik: 'Köy yerleşiminin başladığı yer (tapuya göre)',
-              yazi: a?['koyYerlesim'] == null && bitti
-                  ? 'ölçülemedi'
-                  : koyYerlesimYazisi(a?['koyYerlesim'] as Map?),
-              onTap: () => git('cevre')),
-        _OzetSatiri(
-            ikon: Icons.location_city_rounded,
-            renk: kMor,
-            baslik: 'İlçe merkezine · ${nufusYazi(a?['ilceNufus'] as Map?)}',
-            yazi: yuk ?? merkezYazi(ilce),
-            onTap: () => git('merkez')),
-        _OzetSatiri(
-            ikon: Icons.house_rounded,
-            renk: kKehribar,
-            baslik: 'Çevredeki yapılı parseller (tapuya göre)',
-            yazi: yuk ??
-                (a?['komsular'] == null && !bitti
-                    ? 'hesaplanıyor...'
-                    : yapiliKomsu.isEmpty
-                    ? 'Sorulan çevre parsellerinde tapuda yapı kaydı yok'
-                    : '${mesafe(yapiliKomsu.first['m'])} · ${yapiliKomsu.first['nitelik']}'),
-            onTap: () => git('cevre')),
-        for (final x in (a?['sit'] as List? ?? const []))
-          _OzetSatiri(
-              ikon: Icons.account_balance_rounded,
-              renk: kKirmizi,
-              baslik: 'SİT / KORUMA ALANI İÇİNDE',
-              yazi: (x['ad'] ?? '').toString().isEmpty ? '${x['tur']}' : '${x['ad']} · ${x['tur']}',
-              onTap: () {}),
-        _OzetSatiri(
-            ikon: Icons.architecture_rounded,
-            renk: kYesil,
-            baslik: 'Çevre düzeni planında',
-            yazi: planOzet(a, bitti),
-            onTap: () => git('imar')),
-        _OzetSatiri(
-            ikon: Icons.electric_bolt_rounded,
-            renk: kKehribar,
-            baslik: 'Elektrik',
-            yazi: yuk ?? altyapiOzet(a, 'elektrik', bitti),
-            onTap: () => git('altyapi')),
-        _OzetSatiri(
-            ikon: Icons.water_drop_rounded,
-            renk: kMavi,
-            baslik: 'Su kaynağı / şebeke',
-            yazi: yuk ?? altyapiOzet(a, 'su', bitti),
-            onTap: () => git('altyapi')),
-        _OzetSatiri(
-            ikon: Icons.water_rounded,
-            renk: kMavi,
-            baslik: 'Dere / çay / nehir',
-            yazi: yuk ??
-                (osmYok(a)
-                    ? 'Harita verisi alınamadı'
-                    : (a?['sular'] as List? ?? const []).isEmpty
-                        ? (a?['sular'] == null && !bitti
-                            ? 'hesaplanıyor...'
-                            : '3 km içinde haritada su yolu yok')
-                        : suYazisi((a!['sular'] as List).first as Map)),
-            onTap: () => git('cevre')),
-        if (ormanKomsu.isNotEmpty)
-          _OzetSatiri(
-              ikon: Icons.forest_rounded,
-              renk: kYesil,
-              baslik: 'Orman parseli (tapuya göre)',
-              yazi: '${mesafe(ormanKomsu.first['m'])} · ada/parsel ${ormanKomsu.first['adaParsel']}',
-              onTap: () => git('cevre')),
-        _OzetSatiri(
-            ikon: Icons.terrain_rounded,
-            renk: egimRenk(sayiOku(egim?['yuzde'])),
-            baslik: 'Eğim',
-            yazi: egimYazi(),
-            onTap: () => git('egim')),
-        _OzetSatiri(
-            ikon: Icons.payments_rounded,
-            renk: karar?.$2 ?? kSoluk,
-            baslik: 'm² fiyatı',
-            yazi: birim == null
-                ? 'İlan fiyatı girilmedi'
-                : '${sayi(birim)} TL · ${karar?.$1 ?? 'kıyas için emsal yok'}',
-            onTap: () => git('fiyat')),
       ]),
     );
   }
@@ -1795,8 +1665,11 @@ class _ErisimKarti extends StatelessWidget {
     return _Kart(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         const _Baslik(Icons.directions_car_rounded, kYesil, 'Yol cephesi ve ulaşım'),
-        Text(erisimYazisi(e),
-            style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: erisimRengi(e))),
+        Text(
+            durum == 'kadastro'
+                ? 'Kadastro yoluna cephesi var'
+                : 'Kadastro yola ${mesafe(e['kadastroYolM'])}',
+            style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: Color(0xFF2EE6A6))),
         const SizedBox(height: 8),
         Text(aciklama,
             style: const TextStyle(color: kSoluk, fontWeight: FontWeight.w700, fontSize: 14)),
@@ -1807,12 +1680,6 @@ class _ErisimKarti extends StatelessWidget {
               renk: kYesil,
               baslik: 'Cephedeki yol (haritada)',
               yazi: '${e['kadastroYolTur']}'),
-        if (durum == 'kadastro' && e['kadastroYolTur'] == null)
-          const _RenkliSatir(
-              ikon: Icons.signpost_rounded,
-              renk: kYesil,
-              baslik: 'Cephedeki yol (haritada)',
-              yazi: 'Haritada çizili değil; kadastro yolu açılmamış ya da işlenmemiş olabilir'),
         if (durum != 'kadastro' && e['kadastroYolM'] != null)
           _RenkliSatir(
               ikon: Icons.signpost_rounded,
@@ -1825,21 +1692,19 @@ class _ErisimKarti extends StatelessWidget {
               renk: kMavi,
               baslik: 'Dere / kanala bakan kenar',
               yazi: mesafe(e['dereCepheM'])),
-        _RenkliSatir(
-          ikon: Icons.add_road_rounded,
-          renk: kMavi,
-          baslik: 'En yakın asfalt yol',
-          yazi: osmYok(analiz)
-              ? 'Harita verisi alınamadı'
-              : asfalt == null
-              ? '8 km içinde haritada asfalt yol yok'
-              : '${mesafe(asfalt['m'])} · ${asfalt['tur']}${(asfalt['ad'] ?? '').toString().isEmpty ? '' : ' (${asfalt['ad']})'}',
-        ),
+        if (asfalt != null)
+          _RenkliSatir(
+            ikon: Icons.add_road_rounded,
+            renk: kMavi,
+            baslik: 'En yakın asfalt yol',
+            yazi:
+                '${mesafe(asfalt['m'])} · ${asfalt['tur']}${(asfalt['ad'] ?? '').toString().isEmpty ? '' : ' (${asfalt['ad']})'}',
+          ),
         if (analiz['anaYol'] != null)
           _RenkliSatir(
             ikon: Icons.alt_route_rounded,
             renk: kMavi,
-            baslik: 'Otoyol / devlet yolu',
+            baslik: 'Ana yol',
             yazi:
                 '${mesafe(analiz['anaYol']['m'])} · ${analiz['anaYol']['tur']}${(analiz['anaYol']['ad'] ?? '').toString().isEmpty ? '' : ' (${analiz['anaYol']['ad']})'}',
           ),
@@ -1923,18 +1788,6 @@ class _TesislerKarti extends StatelessWidget {
     return _Kart(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         const _Baslik(Icons.factory_rounded, kMor, '3 km içindeki önemli yerler'),
-        for (final w in (analiz['sular'] as List? ?? const []))
-          _RenkliSatir(
-              ikon: Icons.water_rounded,
-              renk: kMavi,
-              baslik: 'Su yolu',
-              yazi: suYazisi(w as Map)),
-        if (dere == null && !osmYok(analiz))
-          const _RenkliSatir(
-              ikon: Icons.water_rounded,
-              renk: kMavi,
-              baslik: 'Su yolu',
-              yazi: '3 km içinde haritada dere, çay, nehir yok'),
         if (analiz['orman'] != null)
           _RenkliSatir(
               ikon: Icons.forest_rounded,
@@ -2081,10 +1934,7 @@ class _AltyapiKarti extends StatelessWidget {
                   renk: g.$4,
                   baslik: '${g.$2} · ${w['tur']}',
                   yazi: '${mesafe(w['m'])}${(w['ad'] ?? '').toString().isEmpty ? '' : ' – ${w['ad']}'}'),
-          for (final g in gruplar.take(2))
-            if (!l.any((w) => w['grup'] == g.$1))
-              _RenkliSatir(
-                  ikon: g.$3, renk: g.$4, baslik: g.$2, yazi: 'Yakında haritada kayıtlı yok'),
+
           const SizedBox(height: 6),
           const Text(
               'Kaynak: OpenStreetMap. Köylerde direk, kuyu ve çeşmelerin çoğu haritaya işlenmemiştir; '
@@ -2279,8 +2129,8 @@ class _HaritaState extends State<_Harita> {
             options: MapOptions(
               initialCameraFit: CameraFit.bounds(
                 bounds: LatLngBounds.fromPoints(tum),
-                padding: const EdgeInsets.all(48),
-                maxZoom: 18,
+                padding: const EdgeInsets.all(95),
+                maxZoom: 17.5,
               ),
               interactionOptions: const InteractionOptions(
                 flags: InteractiveFlag.all & ~InteractiveFlag.rotate,
@@ -3061,10 +2911,15 @@ String _merkezKisa(Map? m) {
 String _kadastroKisa(Map? a) {
   final e = a?['erisim'] as Map?;
   if (e == null) return '—';
-  if (e['durum'] == 'bilinmiyor') return 'Kontrol edilemedi';
   if (e['durum'] == 'kadastro') return 'Cephesi var';
-  if (e['kadastroYolM'] != null) return '${mesafe(e['kadastroYolM'])} uzakta';
-  return '1,5 km içinde bulunamadı';
+  if (e['kadastroYolM'] != null) return '${mesafe(e['kadastroYolM'])}';
+  return '—';
+}
+
+String _anaYolKisa(Map? a) {
+  final y = a?['anaYol'] as Map?;
+  if (y == null) return '—';
+  return '${mesafe(y['m'])} · ${y['tur']}';
 }
 
 String _asfaltKisa(Map? a) {
@@ -3118,27 +2973,28 @@ String paylasimMetni(Kayit k) {
   b.writeln('📍 *${k.mahalle} ${k.ada}/${k.parsel}* – ${k.ilce} / ${k.il}');
   final al = k.alan;
   if (al != null) b.writeln('📐 Alan: ${sayi(al)} m²${_nitelik(k) != null ? ' · ${_nitelik(k)}' : ''}');
-  if (k.fiyat != null) {
-    b.writeln('💰 İlan: ${sayi(k.fiyat!)} TL${_m2Fiyat(k) != null ? ' (${_m2Fiyat(k)})' : ''}');
-  }
   for (final x in (a?['sit'] as List? ?? const [])) {
     final ad = (x['ad'] ?? '').toString();
     b.writeln('⛔ *SİT / KORUMA ALANI İÇİNDE*: ${ad.isEmpty ? x['tur'] : '$ad (${x['tur']})'}');
   }
   if (a != null) {
-    b.writeln('🚗 Ulaşım: ${erisimYazisi(a['erisim'] as Map?)}');
-    b.writeln('🛣️ Kadastro yolu: ${_kadastroKisa(a)}');
+    if (_kadastroKisa(a) != '—') b.writeln('🛣️ Kadastro yolu: ${_kadastroKisa(a)}');
+    if (a['anaYol'] != null) b.writeln('🚗 Ana yol: ${_anaYolKisa(a)}');
     b.writeln('🛤️ Asfalt: ${_asfaltKisa(a)}');
     b.writeln('🏘️ Köy: ${_merkezKisa(_merkez(a, 'koy'))} · nüfus ${_nufusKisa(a['koyNufus'] as Map?)}');
     if (a['koyYerlesim'] != null) {
       b.writeln('🏠 Köy yerleşimi: ${koyYerlesimYazisi(a['koyYerlesim'] as Map?)}');
     }
     b.writeln('🏙️ İlçe: ${_merkezKisa(_merkez(a, 'ilce'))} · nüfus ${_nufusKisa(a['ilceNufus'] as Map?)}');
-    b.writeln('⛰️ Eğim: ${_egimKisa(a)}');
-    b.writeln('💧 Dere/çay: ${_dereKisa(a)}');
-    b.writeln('⚡ Elektrik: ${altyapiOzet(a, 'elektrik', true)}');
-    b.writeln('🚰 Su: ${altyapiOzet(a, 'su', true)}');
-    b.writeln('📜 Çevre düzeni planı: ${planOzet(a, true)}');
+    if (_egimKisa(a) != '—') b.writeln('⛰️ Eğim: ${_egimKisa(a)}');
+    final dere = (a['sular'] as List? ?? const []).where((w) => (w['m'] as num) <= 1000).toList();
+    if (dere.isNotEmpty) b.writeln('💧 Dere/çay: ${suYazisi(dere.first as Map)}');
+    for (final g in const [('elektrik', '⚡ Elektrik'), ('su', '🚰 Su'), ('gaz', '🔥 Doğalgaz')]) {
+      final l = (a['altyapi'] as List? ?? const [])
+          .where((w) => w['grup'] == g.$1 && (w['m'] as num) <= 1000)
+          .toList();
+      if (l.isNotEmpty) b.writeln('${g.$2}: ${mesafe(l.first['m'])} · ${l.first['tur']}');
+    }
   } else {
     b.writeln('(Analiz henüz yapılmadı.)');
   }
@@ -3148,7 +3004,7 @@ String paylasimMetni(Kayit k) {
     final lon = r.map((p) => p.longitude).reduce((x, y) => x + y) / r.length;
     b.writeln('🗺️ Konum: https://www.google.com/maps?q=${lat.toStringAsFixed(6)},${lon.toStringAsFixed(6)}');
   }
-  b.writeln('Kaynak: Tapu Kadastro, OpenStreetMap, ÇŞB planı (Tarla Analiz)');
+  b.writeln('Kaynak: Tapu Kadastro, OpenStreetMap (Tarla Analiz)');
   return b.toString().trim();
 }
 
@@ -3197,9 +3053,7 @@ class _KarsilastirmaSayfasiState extends State<KarsilastirmaSayfasi> {
         }),
       (Icons.straighten_rounded, kYesil, 'Alan', (k) => k.alan == null ? '—' : '${sayi(k.alan!)} m²'),
       (Icons.grass_rounded, kYesil, 'Nitelik', (k) => _nitelik(k) ?? '—'),
-      (Icons.payments_rounded, kKehribar, 'İlan fiyatı', (k) => k.fiyat == null ? '—' : '${sayi(k.fiyat!)} TL'),
-      (Icons.price_change_rounded, kKehribar, 'm² fiyatı', (k) => _m2Fiyat(k) ?? '—'),
-      (Icons.directions_car_rounded, kMavi, 'Araçla ulaşım', (k) => erisimYazisi(k.analiz?['erisim'] as Map?)),
+      (Icons.alt_route_rounded, kMavi, 'Ana yol', (k) => _anaYolKisa(k.analiz)),
       (Icons.signpost_rounded, kMavi, 'Kadastro yolu', (k) => _kadastroKisa(k.analiz)),
       (Icons.add_road_rounded, kMavi, 'Asfalt', (k) => _asfaltKisa(k.analiz)),
       (Icons.holiday_village_rounded, kMor, 'Köy', (k) => _merkezKisa(_merkez(k.analiz, 'koy'))),
@@ -3211,7 +3065,6 @@ class _KarsilastirmaSayfasiState extends State<KarsilastirmaSayfasi> {
       (Icons.water_rounded, kMavi, 'Dere / çay', (k) => _dereKisa(k.analiz)),
       (Icons.electric_bolt_rounded, kKehribar, 'Elektrik', (k) => k.analiz == null ? '—' : altyapiOzet(k.analiz, 'elektrik', true)),
       (Icons.water_drop_rounded, kMavi, 'Su', (k) => k.analiz == null ? '—' : altyapiOzet(k.analiz, 'su', true)),
-      (Icons.architecture_rounded, kYesil, 'Çevre düzeni planı', (k) => k.analiz == null ? '—' : planOzet(k.analiz, true)),
     ];
     const sutun = 190.0;
     return Scaffold(
