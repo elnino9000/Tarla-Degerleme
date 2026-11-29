@@ -1,11 +1,16 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -1346,7 +1351,11 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
             yazi: 'WhatsApp\'tan gönder',
             ikon: Icons.send_rounded,
             renk: kYesil,
-            onTap: () => whatsappGonder(context, k),
+            onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                builder: (_) => RaporSayfasi(
+                    kayit: k,
+                    rings: rings,
+                    ekler: a == null ? const [] : _katmanlar(a)))),
           ),
           bosluk,
           _KucukDugme(
@@ -3169,6 +3178,124 @@ class _KarsilastirmaSayfasiState extends State<KarsilastirmaSayfasi> {
               style: TextStyle(color: kSoluk, fontWeight: FontWeight.w600, fontSize: 13)),
         ],
       ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------- görsel rapor (WhatsApp)
+class RaporSayfasi extends StatefulWidget {
+  final Kayit kayit;
+  final List<List<LatLng>> rings;
+  final List<Widget> ekler;
+  const RaporSayfasi({super.key, required this.kayit, required this.rings, required this.ekler});
+  @override
+  State<RaporSayfasi> createState() => _RaporSayfasiState();
+}
+
+class _RaporSayfasiState extends State<RaporSayfasi> {
+  final _cerceve = GlobalKey();
+  bool _hazirlaniyor = false;
+
+  Future<void> _paylas() async {
+    setState(() => _hazirlaniyor = true);
+    try {
+      // harita karolarının yüklenmesi için kısa bekleme
+      await Future.delayed(const Duration(milliseconds: 600));
+      final sinir = _cerceve.currentContext!.findRenderObject() as RenderRepaintBoundary;
+      final resim = await sinir.toImage(pixelRatio: 2.5);
+      final veri = await resim.toByteData(format: ui.ImageByteFormat.png);
+      if (veri == null) throw 'görsel oluşturulamadı';
+      final klasor = await getTemporaryDirectory();
+      final k = widget.kayit;
+      final dosya = File('${klasor.path}/tarla_${k.ada}_${k.parsel}.png');
+      await dosya.writeAsBytes(veri.buffer.asUint8List(), flush: true);
+      await Share.shareXFiles([XFile(dosya.path, mimeType: 'image/png')],
+          text: '${k.mahalle} ${k.ada}/${k.parsel} – ${k.ilce} / ${k.il}');
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('Görsel paylaşılamadı: $e')));
+      }
+    } finally {
+      if (mounted) setState(() => _hazirlaniyor = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final k = widget.kayit;
+    final a = k.analiz;
+    final p = Map<String, dynamic>.from(k.veri['properties'] ?? {});
+    final bitti = a?['bitti'] == true;
+    return Scaffold(
+      appBar: AppBar(
+        title: const Row(children: [
+          _Simge(Icons.image_rounded, kYesil, boy: 36),
+          SizedBox(width: 12),
+          Text('Görsel rapor', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
+        ]),
+      ),
+      body: Column(children: [
+        Expanded(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),
+            child: RepaintBoundary(
+              key: _cerceve,
+              child: Container(
+                padding: const EdgeInsets.all(14),
+                decoration: const BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [Color(0xFF0B1030), kArka],
+                  ),
+                ),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  Row(children: [
+                    const _Simge(Icons.landscape_rounded, kYesil, boy: 44),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text('${k.ada}/${k.parsel}',
+                            style: const TextStyle(
+                                color: Colors.white, fontSize: 26, fontWeight: FontWeight.w900)),
+                        Text('${k.mahalle} · ${k.ilce} / ${k.il}',
+                            style: const TextStyle(
+                                color: kSoluk, fontSize: 15, fontWeight: FontWeight.w800)),
+                      ]),
+                    ),
+                  ]),
+                  const SizedBox(height: 12),
+                  IgnorePointer(
+                    child: _Harita(rings: widget.rings, yukseklik: 300, ekler: widget.ekler),
+                  ),
+                  const SizedBox(height: 12),
+                  _ParselKutusu(kayit: k, p: p, analiz: a),
+                  const SizedBox(height: 12),
+                  _OlcumKarti(analiz: a),
+                  const SizedBox(height: 12),
+                  const Text('Kaynak: Tapu Kadastro (TKGM), OpenStreetMap, Wikidata · Tarla Analiz',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: kSoluk, fontSize: 12, fontWeight: FontWeight.w700)),
+                ]),
+              ),
+            ),
+          ),
+        ),
+        SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 6, 16, 12),
+            child: _GradyanDugme(
+              yazi: _hazirlaniyor
+                  ? 'Görsel hazırlanıyor...'
+                  : (bitti ? 'Görsel olarak paylaş' : 'Analiz bitmeden paylaşılamaz'),
+              ikon: Icons.ios_share_rounded,
+              onTap: (_hazirlaniyor || !bitti) ? null : _paylas,
+            ),
+          ),
+        ),
+      ]),
     );
   }
 }
