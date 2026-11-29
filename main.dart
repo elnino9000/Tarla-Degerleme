@@ -442,6 +442,149 @@ String sure(dynamic dk) {
   return d == 0 ? '$s sa' : '$s sa $d dk';
 }
 
+class OnemliYerDeposu {
+  static String _anahtar(String il) => 'onemli_${trKucuk(il)}';
+  static Future<List<Map<String, dynamic>>> oku(String il) async {
+    final sp = await SharedPreferences.getInstance();
+    final s = sp.getString(_anahtar(il));
+    if (s == null) return [];
+    try {
+      return (jsonDecode(s) as List).map((e) => Map<String, dynamic>.from(e)).toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  static Future<void> yaz(String il, List<Map<String, dynamic>> l) async {
+    final sp = await SharedPreferences.getInstance();
+    await sp.setString(_anahtar(il), jsonEncode(l));
+  }
+}
+
+class _OnemliYerlerKarti extends StatelessWidget {
+  final Map<String, dynamic> analiz;
+  final VoidCallback onEkle;
+  final void Function(Map) onSil;
+  const _OnemliYerlerKarti({required this.analiz, required this.onEkle, required this.onSil});
+
+  @override
+  Widget build(BuildContext context) {
+    final merkezler = (analiz['merkezler'] as List? ?? const []);
+    final koyNufus = analiz['koyNufus'] as Map?;
+    final ilceNufus = analiz['ilceNufus'] as Map?;
+    Widget satir(Map m) {
+      final grup = m['grup'];
+      final IconData ikon;
+      final Color renk;
+      switch (grup) {
+        case 'koy':
+          ikon = Icons.holiday_village_rounded;
+          renk = kKehribar;
+          break;
+        case 'bolge':
+          final tur = (m['etiket'] ?? '').toString();
+          ikon = tur.startsWith('Plaj')
+              ? Icons.beach_access_rounded
+              : tur.startsWith('Havalimanı')
+                  ? Icons.flight_rounded
+                  : tur.startsWith('Liman')
+                      ? Icons.directions_boat_rounded
+                      : tur.startsWith('Organize')
+                          ? Icons.factory_rounded
+                          : Icons.account_balance_rounded;
+          renk = kMavi;
+          break;
+        case 'ozel':
+          ikon = Icons.star_rounded;
+          renk = kYesil;
+          break;
+        default:
+          ikon = Icons.location_city_rounded;
+          renk = kMor;
+      }
+      Map? nufus;
+      if (grup == 'koy') nufus = koyNufus;
+      if (grup == 'ilce') nufus = ilceNufus;
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: Row(children: [
+          Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+                color: renk.withValues(alpha: 0.18), borderRadius: BorderRadius.circular(12)),
+            child: Icon(ikon, color: renk, size: 22),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text((m['ad'] ?? '').toString(),
+                  style: const TextStyle(
+                      color: Colors.white, fontWeight: FontWeight.w900, fontSize: 17)),
+              Text(
+                  nufus == null
+                      ? (m['etiket'] ?? '').toString()
+                      : '${m['etiket']} · nüfus ${sayi(nufus['nufus'] as num)}${(nufus['yil'] ?? '').toString().isEmpty ? '' : ' (${nufus['yil']})'}',
+                  style: const TextStyle(color: kSoluk, fontWeight: FontWeight.w700, fontSize: 13)),
+            ]),
+          ),
+          Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+            Text(m['yolM'] != null ? mesafe(m['yolM']) : mesafe(m['kusM']),
+                style: const TextStyle(
+                    color: Colors.white, fontWeight: FontWeight.w900, fontSize: 16)),
+            Text(m['yolM'] != null ? 'araçla ${sure(m['dk'])}' : 'kuş uçuşu',
+                style: const TextStyle(color: kSoluk, fontWeight: FontWeight.w700, fontSize: 12)),
+          ]),
+          if (grup == 'ozel')
+            IconButton(
+              visualDensity: VisualDensity.compact,
+              icon: const Icon(Icons.close_rounded, color: kSoluk, size: 20),
+              onPressed: () => onSil(m),
+            ),
+        ]),
+      );
+    }
+
+    List<Map> grup(Set<String> g) =>
+        merkezler.where((m) => g.contains(m['grup'])).map((m) => m as Map).toList();
+    final yerlesim = grup({'koy', 'ilce', 'il', 'yerlesim'});
+    final bolge = grup({'bolge'});
+    final ozel = grup({'ozel'});
+    Widget altBaslik(String y) => Padding(
+          padding: const EdgeInsets.only(top: 4, bottom: 8),
+          child: Text(y,
+              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: kSoluk)),
+        );
+    return _Kart(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const _Baslik(Icons.near_me_rounded, kMor, 'Önemli yerlere uzaklık'),
+        if (yerlesim.isNotEmpty) ...[altBaslik('Yerleşimler'), ...yerlesim.map(satir)],
+        if (bolge.isNotEmpty) ...[
+          altBaslik('Bölgede öne çıkanlar (plaj, tarihi yer, ulaşım, sanayi)'),
+          ...bolge.map(satir)
+        ],
+        if (ozel.isNotEmpty) ...[altBaslik('Senin eklediklerin'), ...ozel.map(satir)],
+        if (koyNufus == null && analiz['bitti'] == true)
+          const Padding(
+            padding: EdgeInsets.only(bottom: 8),
+            child: Text('Köy nüfusu açık kaynakta bulunamadı.',
+                style: TextStyle(color: kKehribar, fontWeight: FontWeight.w800)),
+          ),
+        const SizedBox(height: 4),
+        _KucukDugme(
+            yazi: 'Önemli yer ekle (ör. Assos, Geyikli)',
+            ikon: Icons.add_location_alt_rounded,
+            renk: kYesil,
+            onTap: onEkle),
+        const SizedBox(height: 8),
+        Text(
+          'Eklediğin yerler bu ildeki bütün parsellerde görünür. Araç mesafesi OSRM ile yol ağından hesaplanır. Nüfus: ${koyNufus?['kaynak'] ?? ilceNufus?['kaynak'] ?? 'Wikidata'} (TÜİK kayıtlarından derlenmiş; yılı yanında yazar).',
+          style: const TextStyle(fontSize: 12.5, color: kSoluk, fontWeight: FontWeight.w600),
+        ),
+      ]),
+    );
+  }
+}
+
 // ---------------------------------------------------------------- ana sayfa
 class AnaSayfa extends StatefulWidget {
   const AnaSayfa({super.key});
@@ -843,7 +986,7 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
     super.initState();
     _emsalYukle();
     final a = k.analiz;
-    if (a == null || a['surum'] != 4) _calistir();
+    if (a == null || a['surum'] != 5 || a['bitti'] != true) _calistir();
   }
 
   void _git(String bolum) {
@@ -875,6 +1018,7 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
         ilceAdlari = (await Tkgm.ilceler(il.first.id)).map((e) => e.ad).toList();
       }
     } catch (_) {}
+    final ozelYerler = await OnemliYerDeposu.oku(k.il);
     Map<String, dynamic> sonuc;
     try {
       sonuc = await Analiz.calistir(
@@ -886,14 +1030,20 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
         parselNo: k.parsel,
         ilAdlari: ilAdlari,
         ilceAdlari: ilceAdlari,
+        ozelYerler: ozelYerler,
         googleAnahtar: anahtar,
+        ara: (p) {
+          if (mounted) setState(() => k.analiz = p);
+        },
         durum: (s) {
           if (mounted) setState(() => _durum = s);
         },
       );
     } catch (e) {
       sonuc = {
-        'surum': 4,
+        ...?k.analiz,
+        'surum': 5,
+        'bitti': true,
         'hatalar': ['Analiz yarıda kaldı: $e'],
       };
     }
@@ -913,6 +1063,78 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
       ScaffoldMessenger.of(context)
           .showSnackBar(const SnackBar(content: Text('Bağlantı açılamadı')));
     }
+  }
+
+  Future<void> _yerEkle() async {
+    final c = TextEditingController();
+    final ad = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: kYuzey,
+        title: const Text('Önemli yer ekle',
+            style: TextStyle(fontWeight: FontWeight.w900, color: Colors.white)),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          Text('${k.il} ilinde aranır. Örnek: Assos, Geyikli, Ayvacık',
+              style: const TextStyle(color: kSoluk, fontWeight: FontWeight.w700)),
+          const SizedBox(height: 12),
+          _DiyalogAlani(ctrl: c, etiket: 'Yer adı'),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Vazgeç')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, c.text), child: const Text('Bul')),
+        ],
+      ),
+    );
+    if (ad == null || ad.trim().isEmpty) return;
+    final rings = halkalar(k.veri['geometry']);
+    final tum = rings.expand((r) => r).toList();
+    if (tum.isEmpty) return;
+    final lat0 = tum.map((e) => e.latitude).reduce((x, y) => x + y) / tum.length;
+    final lon0 = tum.map((e) => e.longitude).reduce((x, y) => x + y) / tum.length;
+    Map<String, dynamic>? yer;
+    try {
+      yer = await Analiz.adresBul('${ad.trim()}, ${k.il}');
+      yer ??= await Analiz.adresBul('${ad.trim()}, Türkiye');
+    } catch (_) {}
+    if (yer == null) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('"${ad.trim()}" bulunamadı')));
+      }
+      return;
+    }
+    final kayitli = {'ad': ad.trim(), 'lat': yer['lat'], 'lon': yer['lon']};
+    final liste = await OnemliYerDeposu.oku(k.il);
+    liste.add(kayitli);
+    await OnemliYerDeposu.yaz(k.il, liste);
+    final m = <String, dynamic>{
+      ...kayitli,
+      'etiket': 'Senin eklediğin yer',
+      'grup': 'ozel',
+      'kusM': const Distance().as(LengthUnit.Meter, LatLng(lat0, lon0),
+          LatLng(yer['lat'] as double, yer['lon'] as double)),
+    };
+    try {
+      await Analiz.rotaHesapla(lat0, lon0, [m]);
+    } catch (_) {}
+    final a = Map<String, dynamic>.from(k.analiz ?? {});
+    a['merkezler'] = [...(a['merkezler'] as List? ?? const []), m];
+    k.analiz = a;
+    await Gecmis.kaydet(k, basaAl: false);
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _yerSil(Map m) async {
+    final liste = await OnemliYerDeposu.oku(k.il);
+    liste.removeWhere((e) => e['ad'] == m['ad']);
+    await OnemliYerDeposu.yaz(k.il, liste);
+    final a = Map<String, dynamic>.from(k.analiz ?? {});
+    a['merkezler'] = (a['merkezler'] as List? ?? const [])
+        .where((e) => !(e['grup'] == 'ozel' && e['ad'] == m['ad']))
+        .toList();
+    k.analiz = a;
+    await Gecmis.kaydet(k, basaAl: false);
+    if (mounted) setState(() {});
   }
 
   void _teshisKopyala() {
@@ -1086,18 +1308,31 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
           if (a != null && a['erisim'] != null) ...[
             bosluk,
             KeyedSubtree(key: _bolumler['yol'], child: _ErisimKarti(analiz: a)),
+            if (a['yollar'] != null) ...[bosluk, _YollarKarti(analiz: a)],
             bosluk,
-            _YollarKarti(analiz: a),
+            KeyedSubtree(
+              key: _bolumler['merkez'],
+              child: a['merkezler'] != null
+                  ? _OnemliYerlerKarti(analiz: a, onEkle: _yerEkle, onSil: _yerSil)
+                  : const _BekleKarti('Önemli yerlere uzaklık hesaplanıyor...'),
+            ),
             bosluk,
-            KeyedSubtree(key: _bolumler['merkez'], child: _MerkezlerKarti(analiz: a)),
-            bosluk,
-            KeyedSubtree(key: _bolumler['cevre'], child: _KomsularKarti(analiz: a)),
-            bosluk,
-            _YapilarKarti(analiz: a),
+            KeyedSubtree(
+              key: _bolumler['cevre'],
+              child: a['komsular'] != null
+                  ? _KomsularKarti(analiz: a)
+                  : const _BekleKarti('Çevredeki parseller Tapu Kadastro\'ya soruluyor...'),
+            ),
+            if (a['yapilar'] != null) ...[bosluk, _YapilarKarti(analiz: a)],
             bosluk,
             _TesislerKarti(analiz: a),
             bosluk,
-            KeyedSubtree(key: _bolumler['egim'], child: _EgimKarti(analiz: a)),
+            KeyedSubtree(
+              key: _bolumler['egim'],
+              child: (a['egim'] != null || a['bitti'] == true)
+                  ? _EgimKarti(analiz: a)
+                  : const _BekleKarti('Eğim hesaplanıyor...'),
+            ),
           ],
           bosluk,
           KeyedSubtree(
@@ -1224,6 +1459,8 @@ String erisimYazisi(Map? e) {
       return 'Tapuya göre kadastro yoluna cephesi yok';
     case 'bilinmiyor':
       return 'Kontrol edilemedi (Tapu Kadastro net yanıt vermedi)';
+    case 'bekliyor':
+      return 'Tapu Kadastro\'ya soruluyor...';
   }
   return '—';
 }
@@ -1247,22 +1484,24 @@ class _OzetKarti extends StatelessWidget {
     final alan = kayit.alan;
     final e = a?['erisim'] as Map?;
     final merkezler = (a?['merkezler'] as List? ?? const []);
-    Map? merkezBul(String bas) {
+    final bitti = a?['bitti'] == true;
+    Map? merkezBul(String grup) {
       for (final m in merkezler) {
-        if ((m['etiket'] ?? '').toString().startsWith(bas)) return m as Map;
+        if (m['grup'] == grup) return m as Map;
       }
       return null;
     }
 
     String merkezYazi(Map? m) {
-      if (m == null) return 'bulunamadı';
+      if (m == null) return (a?['merkezler'] == null && !bitti) ? 'hesaplanıyor...' : 'bulunamadı';
       return m['yolM'] != null
           ? '${m['ad']} · ${mesafe(m['yolM'])}, ${sure(m['dk'])}'
           : '${m['ad']} · kuş uçuşu ${mesafe(m['kusM'])}';
     }
 
-    final koy = merkezBul('Bağlı olduğu köy');
-    final ilce = merkezBul('İlçe merkezi');
+    final koy = merkezBul('koy');
+    final ilce = merkezBul('ilce');
+    final nufus = a?['koyNufus'] as Map?;
     final komsular = (a?['komsular'] as List? ?? const []);
     final yapiliKomsu = komsular.where((m) => !tarimNiteligi((m['nitelik'] ?? '').toString())).toList();
     final egim = a?['egim'] as Map?;
@@ -1335,7 +1574,9 @@ class _OzetKarti extends StatelessWidget {
         _OzetSatiri(
             ikon: Icons.holiday_village_rounded,
             renk: kMor,
-            baslik: 'Bağlı olduğu köy / mahalle',
+            baslik: nufus == null
+                ? 'Bağlı olduğu köy / mahalle'
+                : 'Bağlı olduğu köy · nüfus ${sayi(nufus['nufus'] as num)}${(nufus['yil'] ?? '').toString().isEmpty ? '' : ' (${nufus['yil']})'}',
             yazi: yuk ?? merkezYazi(koy),
             onTap: () => git('merkez')),
         _OzetSatiri(
@@ -1349,7 +1590,9 @@ class _OzetKarti extends StatelessWidget {
             renk: kKehribar,
             baslik: 'Çevredeki yapılı parseller (tapuya göre)',
             yazi: yuk ??
-                (yapiliKomsu.isEmpty
+                (a?['komsular'] == null && !bitti
+                    ? 'hesaplanıyor...'
+                    : yapiliKomsu.isEmpty
                     ? 'Yakın çevrede tapuda yapı kayıtlı parsel bulunamadı'
                     : '${mesafe(yapiliKomsu.first['m'])} · ${yapiliKomsu.first['nitelik']}'),
             onTap: () => git('cevre')),
@@ -1570,6 +1813,26 @@ class _TesislerKarti extends StatelessWidget {
         const Text(
           'Kaynak: OpenStreetMap. Haritaya işlenmemiş tesisler burada görünmez.',
           style: TextStyle(fontSize: 12.5, color: kSoluk, fontWeight: FontWeight.w600),
+        ),
+      ]),
+    );
+  }
+}
+
+
+class _BekleKarti extends StatelessWidget {
+  final String yazi;
+  const _BekleKarti(this.yazi);
+  @override
+  Widget build(BuildContext context) {
+    return _Kart(
+      child: Row(children: [
+        const SizedBox(
+            width: 22, height: 22, child: CircularProgressIndicator(color: kYesil, strokeWidth: 3)),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Text(yazi,
+              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 15)),
         ),
       ]),
     );
@@ -1949,54 +2212,6 @@ class _YollarKarti extends StatelessWidget {
           ),
         const Text(
           'Yolun parsele en yakın noktası Tapu Kadastro\'ya soruldu: orada parsel yoksa yol kamu alanındadır.',
-          style: TextStyle(fontSize: 12.5, color: kSoluk, fontWeight: FontWeight.w600),
-        ),
-      ]),
-    );
-  }
-}
-
-class _MerkezlerKarti extends StatelessWidget {
-  final Map<String, dynamic> analiz;
-  const _MerkezlerKarti({required this.analiz});
-  @override
-  Widget build(BuildContext context) {
-    final merkezler = (analiz['merkezler'] as List? ?? const []);
-    return _Kart(
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const _Baslik(Icons.near_me_rounded, kMor, 'Merkezlere uzaklık'),
-        if (merkezler.isEmpty)
-          const Text('Yerleşim bulunamadı.',
-              style: TextStyle(color: kSoluk, fontWeight: FontWeight.w700)),
-        for (final m in merkezler)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: Row(children: [
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text((m['ad'] ?? '').toString(),
-                      style: const TextStyle(
-                          color: Colors.white, fontWeight: FontWeight.w900, fontSize: 17)),
-                  Text((m['etiket'] ?? '').toString(),
-                      style: const TextStyle(
-                          color: kSoluk, fontWeight: FontWeight.w700, fontSize: 13)),
-                ]),
-              ),
-              Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                Text(
-                    m['yolM'] != null
-                        ? '${mesafe(m['yolM'])} · ${sure(m['dk'])}'
-                        : mesafe(m['kusM']),
-                    style: const TextStyle(
-                        color: Colors.white, fontWeight: FontWeight.w900, fontSize: 16)),
-                Text(m['yolM'] != null ? 'araçla' : 'kuş uçuşu',
-                    style: const TextStyle(
-                        color: kSoluk, fontWeight: FontWeight.w700, fontSize: 12)),
-              ]),
-            ]),
-          ),
-        const Text(
-          'İl ve ilçe merkezleri Tapu Kadastro\'nun resmi il/ilçe adlarıyla eşleştirildi; araç mesafesi OSRM ile yol ağı üzerinden hesaplandı.',
           style: TextStyle(fontSize: 12.5, color: kSoluk, fontWeight: FontWeight.w600),
         ),
       ]),
