@@ -402,13 +402,6 @@ class Analiz {
       case 'hut':
       case 'cabin':
         return 'Baraka / kulübe';
-      case 'mosque':
-        return 'Cami';
-      case 'school':
-        return 'Okul';
-      case 'commercial':
-      case 'retail':
-        return 'Ticari yapı';
       case 'construction':
         return 'İnşaat';
       case 'ruins':

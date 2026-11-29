@@ -836,6 +836,15 @@ class _AnaSayfaState extends State<AnaSayfa> {
               ),
             ),
             const SizedBox(height: 22),
+            if (_gecmis.length >= 2) ...[
+              _GradyanDugme(
+                yazi: 'Parselleri karşılaştır',
+                ikon: Icons.compare_arrows_rounded,
+                onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                    builder: (_) => KarsilastirmaSayfasi(kayitlar: _gecmis))),
+              ),
+              const SizedBox(height: 22),
+            ],
             if (_gecmis.isNotEmpty) ...[
               const Padding(
                 padding: EdgeInsets.only(left: 6, bottom: 10),
@@ -1350,7 +1359,8 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
                   ? _KomsularKarti(analiz: a)
                   : const _BekleKarti('Çevredeki parseller Tapu Kadastro\'ya soruluyor...'),
             ),
-            if (a['yapilar'] != null) ...[bosluk, _YapilarKarti(analiz: a)],
+            if (a['yapilar'] != null && !osmYok(a) && ((a['yapiSayisi'] as Map?)?['1000'] ?? 0) > 0)
+              ...[bosluk, _YapilarKarti(analiz: a)],
             bosluk,
             KeyedSubtree(key: _bolumler['altyapi'], child: _AltyapiKarti(analiz: a)),
             bosluk,
@@ -1386,6 +1396,13 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
           ),
           bosluk,
           _TkgmKarti(p: p),
+          bosluk,
+          _KucukDugme(
+            yazi: 'WhatsApp\'tan gönder',
+            ikon: Icons.send_rounded,
+            renk: kYesil,
+            onTap: () => whatsappGonder(context, k),
+          ),
           bosluk,
           _KucukDugme(
             yazi: 'İmar durumu (e-Plan)',
@@ -3022,6 +3039,283 @@ class _TkgmKarti extends StatelessWidget {
               fontSize: 13, color: kKehribar, fontWeight: FontWeight.w700),
         ),
       ]),
+    );
+  }
+}
+
+// ---------------------------------------------------------------- paylaşım ve karşılaştırma ortak değerleri
+Map? _merkez(Map? a, String grup) {
+  for (final m in (a?['merkezler'] as List? ?? const [])) {
+    if (m['grup'] == grup) return m as Map;
+  }
+  return null;
+}
+
+String _merkezKisa(Map? m) {
+  if (m == null) return '—';
+  return m['yolM'] != null
+      ? '${m['ad']} · ${mesafe(m['yolM'])} (${sure(m['dk'])})'
+      : '${m['ad']} · kuş uçuşu ${mesafe(m['kusM'])}';
+}
+
+String _kadastroKisa(Map? a) {
+  final e = a?['erisim'] as Map?;
+  if (e == null) return '—';
+  if (e['durum'] == 'bilinmiyor') return 'Kontrol edilemedi';
+  if (e['durum'] == 'kadastro') return 'Cephesi var';
+  if (e['kadastroYolM'] != null) return '${mesafe(e['kadastroYolM'])} uzakta';
+  return '1,5 km içinde bulunamadı';
+}
+
+String _asfaltKisa(Map? a) {
+  if (a == null) return '—';
+  if (osmYok(a)) return 'alınamadı';
+  final asf = (a['erisim'] as Map?)?['asfalt'] as Map?;
+  if (asf == null) return '8 km içinde yok';
+  return '${mesafe(asf['m'])} · ${asf['tur']}';
+}
+
+String _egimKisa(Map? a) {
+  final g = a?['egim'] as Map?;
+  if (g == null) return '—';
+  final y = sayiOku(g['yuzde']);
+  if (y == null) return '—';
+  return '%${y.toStringAsFixed(1)} · ${egimSinifi(y)}';
+}
+
+String _dereKisa(Map? a) {
+  if (a == null) return '—';
+  if (osmYok(a)) return 'alınamadı';
+  final l = (a['sular'] as List? ?? const []);
+  return l.isEmpty ? '3 km içinde kayıtlı yok' : suYazisi(l.first as Map);
+}
+
+String _nufusKisa(Map? n) {
+  if (n == null) return 'bilgi yok';
+  final yil = (n['yil'] ?? '').toString();
+  return '${sayi(n['nufus'] as num)}${yil.isEmpty ? '' : ' ($yil)'}';
+}
+
+String? _m2Fiyat(Kayit k) {
+  final f = k.fiyat, al = k.alan;
+  if (f == null || al == null || al <= 0) return null;
+  return '${sayi(f / al)} TL/m²';
+}
+
+String? _nitelik(Kayit k) {
+  final p = k.veri['properties'];
+  if (p is Map) {
+    final n = (p['nitelik'] ?? p['Nitelik'] ?? '').toString().trim();
+    if (n.isNotEmpty) return n;
+  }
+  return null;
+}
+
+/// WhatsApp'a gidecek özet: yalnızca analizde gerçekten bulunan bilgiler.
+String paylasimMetni(Kayit k) {
+  final a = k.analiz;
+  final b = StringBuffer();
+  b.writeln('📍 *${k.mahalle} ${k.ada}/${k.parsel}* – ${k.ilce} / ${k.il}');
+  final al = k.alan;
+  if (al != null) b.writeln('📐 Alan: ${sayi(al)} m²${_nitelik(k) != null ? ' · ${_nitelik(k)}' : ''}');
+  if (k.fiyat != null) {
+    b.writeln('💰 İlan: ${sayi(k.fiyat!)} TL${_m2Fiyat(k) != null ? ' (${_m2Fiyat(k)})' : ''}');
+  }
+  for (final x in (a?['sit'] as List? ?? const [])) {
+    final ad = (x['ad'] ?? '').toString();
+    b.writeln('⛔ *SİT / KORUMA ALANI İÇİNDE*: ${ad.isEmpty ? x['tur'] : '$ad (${x['tur']})'}');
+  }
+  if (a != null) {
+    b.writeln('🚗 Ulaşım: ${erisimYazisi(a['erisim'] as Map?)}');
+    b.writeln('🛣️ Kadastro yolu: ${_kadastroKisa(a)}');
+    b.writeln('🛤️ Asfalt: ${_asfaltKisa(a)}');
+    b.writeln('🏘️ Köy: ${_merkezKisa(_merkez(a, 'koy'))} · nüfus ${_nufusKisa(a['koyNufus'] as Map?)}');
+    if (a['koyYerlesim'] != null) {
+      b.writeln('🏠 Köy yerleşimi: ${koyYerlesimYazisi(a['koyYerlesim'] as Map?)}');
+    }
+    b.writeln('🏙️ İlçe: ${_merkezKisa(_merkez(a, 'ilce'))} · nüfus ${_nufusKisa(a['ilceNufus'] as Map?)}');
+    b.writeln('⛰️ Eğim: ${_egimKisa(a)}');
+    b.writeln('💧 Dere/çay: ${_dereKisa(a)}');
+    b.writeln('⚡ Elektrik: ${altyapiOzet(a, 'elektrik', true)}');
+    b.writeln('🚰 Su: ${altyapiOzet(a, 'su', true)}');
+    b.writeln('📜 Çevre düzeni planı: ${planOzet(a, true)}');
+  } else {
+    b.writeln('(Analiz henüz yapılmadı.)');
+  }
+  final r = halkalar(k.veri['geometry']).expand((x) => x).toList();
+  if (r.isNotEmpty) {
+    final lat = r.map((p) => p.latitude).reduce((x, y) => x + y) / r.length;
+    final lon = r.map((p) => p.longitude).reduce((x, y) => x + y) / r.length;
+    b.writeln('🗺️ Konum: https://www.google.com/maps?q=${lat.toStringAsFixed(6)},${lon.toStringAsFixed(6)}');
+  }
+  b.writeln('Kaynak: Tapu Kadastro, OpenStreetMap, ÇŞB planı (Tarla Analiz)');
+  return b.toString().trim();
+}
+
+Future<void> whatsappGonder(BuildContext context, Kayit k) async {
+  final metin = paylasimMetni(k);
+  final ok = await launchUrl(Uri.parse('https://wa.me/?text=${Uri.encodeComponent(metin)}'),
+      mode: LaunchMode.externalApplication);
+  if (!ok) {
+    await Clipboard.setData(ClipboardData(text: metin));
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('WhatsApp açılamadı; özet panoya kopyalandı.')));
+    }
+  }
+}
+
+// ---------------------------------------------------------------- karşılaştırma ekranı
+class KarsilastirmaSayfasi extends StatefulWidget {
+  final List<Kayit> kayitlar;
+  const KarsilastirmaSayfasi({super.key, required this.kayitlar});
+  @override
+  State<KarsilastirmaSayfasi> createState() => _KarsilastirmaSayfasiState();
+}
+
+class _KarsilastirmaSayfasiState extends State<KarsilastirmaSayfasi> {
+  late final Set<int> _secili;
+
+  @override
+  void initState() {
+    super.initState();
+    _secili = {};
+    for (var i = 0; i < widget.kayitlar.length && _secili.length < 3; i++) {
+      if (widget.kayitlar[i].analiz != null) _secili.add(i);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final secilenler = [for (var i = 0; i < widget.kayitlar.length; i++) if (_secili.contains(i)) widget.kayitlar[i]];
+    final sitVar = secilenler.any((k) => (k.analiz?['sit'] as List? ?? const []).isNotEmpty);
+    final satirlar = <(IconData, Color, String, String Function(Kayit))>[
+      if (sitVar)
+        (Icons.account_balance_rounded, kKirmizi, 'Sit / koruma', (k) {
+          final l = (k.analiz?['sit'] as List? ?? const []);
+          return l.isEmpty ? '' : 'İÇİNDE: ${l.first['tur']}';
+        }),
+      (Icons.straighten_rounded, kYesil, 'Alan', (k) => k.alan == null ? '—' : '${sayi(k.alan!)} m²'),
+      (Icons.grass_rounded, kYesil, 'Nitelik', (k) => _nitelik(k) ?? '—'),
+      (Icons.payments_rounded, kKehribar, 'İlan fiyatı', (k) => k.fiyat == null ? '—' : '${sayi(k.fiyat!)} TL'),
+      (Icons.price_change_rounded, kKehribar, 'm² fiyatı', (k) => _m2Fiyat(k) ?? '—'),
+      (Icons.directions_car_rounded, kMavi, 'Araçla ulaşım', (k) => erisimYazisi(k.analiz?['erisim'] as Map?)),
+      (Icons.signpost_rounded, kMavi, 'Kadastro yolu', (k) => _kadastroKisa(k.analiz)),
+      (Icons.add_road_rounded, kMavi, 'Asfalt', (k) => _asfaltKisa(k.analiz)),
+      (Icons.holiday_village_rounded, kMor, 'Köy', (k) => _merkezKisa(_merkez(k.analiz, 'koy'))),
+      (Icons.groups_rounded, kMor, 'Köy nüfusu', (k) => k.analiz == null ? '—' : _nufusKisa(k.analiz?['koyNufus'] as Map?)),
+      (Icons.cottage_rounded, kKehribar, 'Köy yerleşimine',
+          (k) => k.analiz?['koyYerlesim'] == null ? '—' : koyYerlesimYazisi(k.analiz?['koyYerlesim'] as Map?)),
+      (Icons.location_city_rounded, kMor, 'İlçe merkezi', (k) => _merkezKisa(_merkez(k.analiz, 'ilce'))),
+      (Icons.terrain_rounded, kYesil, 'Eğim', (k) => _egimKisa(k.analiz)),
+      (Icons.water_rounded, kMavi, 'Dere / çay', (k) => _dereKisa(k.analiz)),
+      (Icons.electric_bolt_rounded, kKehribar, 'Elektrik', (k) => k.analiz == null ? '—' : altyapiOzet(k.analiz, 'elektrik', true)),
+      (Icons.water_drop_rounded, kMavi, 'Su', (k) => k.analiz == null ? '—' : altyapiOzet(k.analiz, 'su', true)),
+      (Icons.architecture_rounded, kYesil, 'Çevre düzeni planı', (k) => k.analiz == null ? '—' : planOzet(k.analiz, true)),
+    ];
+    const sutun = 190.0;
+    return Scaffold(
+      appBar: AppBar(
+        title: const Row(children: [
+          _Simge(Icons.compare_arrows_rounded, kMavi, boy: 36),
+          SizedBox(width: 12),
+          Text('Karşılaştır', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
+        ]),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 40),
+        children: [
+          const Text('Karşılaştırılacak parselleri seç (en çok 4)',
+              style: TextStyle(color: kSoluk, fontWeight: FontWeight.w800, fontSize: 14)),
+          const SizedBox(height: 10),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            for (var i = 0; i < widget.kayitlar.length; i++)
+              FilterChip(
+                selected: _secili.contains(i),
+                showCheckmark: true,
+                backgroundColor: kYuzey2,
+                selectedColor: kMavi.withValues(alpha: 0.35),
+                side: BorderSide(color: _secili.contains(i) ? kMavi : kKenar),
+                label: Text(
+                    '${widget.kayitlar[i].mahalle} ${widget.kayitlar[i].ada}/${widget.kayitlar[i].parsel}',
+                    style: const TextStyle(fontWeight: FontWeight.w900, color: Colors.white)),
+                onSelected: (v) => setState(() {
+                  if (v && _secili.length < 4) {
+                    _secili.add(i);
+                  } else {
+                    _secili.remove(i);
+                  }
+                }),
+              ),
+          ]),
+          const SizedBox(height: 16),
+          if (secilenler.length < 2)
+            const _Kart(
+                child: Text('En az iki parsel seç.',
+                    style: TextStyle(color: kKehribar, fontWeight: FontWeight.w800, fontSize: 16)))
+          else
+            _Kart(
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Row(children: [
+                    const SizedBox(width: 130),
+                    for (final k in secilenler)
+                      SizedBox(
+                        width: sutun,
+                        child: Padding(
+                          padding: const EdgeInsets.only(right: 12, bottom: 10),
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Text('${k.mahalle} ${k.ada}/${k.parsel}',
+                                style: const TextStyle(
+                                    color: Colors.white, fontWeight: FontWeight.w900, fontSize: 16)),
+                            Text(k.ilce, style: const TextStyle(color: kSoluk, fontWeight: FontWeight.w700)),
+                            if (k.analiz == null)
+                              const Text('Analiz yok: parseli açıp analiz et',
+                                  style: TextStyle(color: kKehribar, fontWeight: FontWeight.w800, fontSize: 12)),
+                          ]),
+                        ),
+                      ),
+                  ]),
+                  for (final s in satirlar)
+                    Container(
+                      padding: const EdgeInsets.symmetric(vertical: 10),
+                      decoration: const BoxDecoration(
+                          border: Border(top: BorderSide(color: kKenar))),
+                      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        SizedBox(
+                          width: 130,
+                          child: Row(children: [
+                            _Simge(s.$1, s.$2, boy: 28),
+                            const SizedBox(width: 8),
+                            Expanded(
+                                child: Text(s.$3,
+                                    style: const TextStyle(
+                                        color: kSoluk, fontWeight: FontWeight.w800, fontSize: 13))),
+                          ]),
+                        ),
+                        for (final k in secilenler)
+                          SizedBox(
+                            width: sutun,
+                            child: Padding(
+                              padding: const EdgeInsets.only(right: 12),
+                              child: Text(s.$4(k),
+                                  style: TextStyle(
+                                      color: s.$2 == kKirmizi ? kKirmizi : Colors.white,
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 14.5)),
+                            ),
+                          ),
+                      ]),
+                    ),
+                ]),
+              ),
+            ),
+          const SizedBox(height: 10),
+          const Text('Her hücre ilgili parselin kendi analizinden gelir; "—" o bilgi yok demektir.',
+              style: TextStyle(color: kSoluk, fontWeight: FontWeight.w600, fontSize: 13)),
+        ],
+      ),
     );
   }
 }
