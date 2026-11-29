@@ -989,7 +989,7 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
     super.initState();
     _emsalYukle();
     final a = k.analiz;
-    if (a == null || a['surum'] != 6 || a['bitti'] != true) _calistir();
+    if (a == null || a['surum'] != 5 || a['bitti'] != true) _calistir();
   }
 
   void _git(String bolum) {
@@ -1056,7 +1056,7 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
     } catch (e) {
       sonuc = {
         ...?k.analiz,
-        'surum': 6,
+        'surum': 5,
         'bitti': true,
         'hatalar': ['Analiz yarıda kaldı: $e'],
       };
@@ -1461,6 +1461,23 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
             ),
       ]),
       MarkerLayer(markers: [
+        for (final n in ((a['koyYerlesim'] as Map?)?['noktalar'] as List? ?? const []))
+          Marker(
+            point: ll(n as Map),
+            width: 10,
+            height: 10,
+            child: Container(
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: n['d'] == 'parsel' ? Colors.white : kKehribar,
+                border: Border.all(color: Colors.black54, width: 1),
+              ),
+            ),
+          ),
+        if ((a['koyYerlesim'] as Map?)?['lat'] != null)
+          yuvarlak(ll(a['koyYerlesim'] as Map), kKehribar,
+              const Icon(Icons.cottage_rounded, color: Colors.black, size: 15),
+              boyut: 26),
         for (final kn in kenarlar)
           if (kn['durum'] == 'bos')
             yuvarlak(ll(kn as Map), kn['dere'] == true ? kMavi : const Color(0xFF2EE6A6),
@@ -1625,6 +1642,15 @@ class _OzetKarti extends StatelessWidget {
                 : 'Bağlı olduğu köy · nüfus ${sayi(nufus['nufus'] as num)}${(nufus['yil'] ?? '').toString().isEmpty ? '' : ' (${nufus['yil']})'}',
             yazi: yuk ?? merkezYazi(koy),
             onTap: () => git('merkez')),
+        if (koy != null)
+          _OzetSatiri(
+              ikon: Icons.cottage_rounded,
+              renk: kKehribar,
+              baslik: 'Köy yerleşiminin başladığı yer (tapuya göre)',
+              yazi: a?['koyYerlesim'] == null && bitti
+                  ? 'ölçülemedi'
+                  : koyYerlesimYazisi(a?['koyYerlesim'] as Map?),
+              onTap: () => git('cevre')),
         _OzetSatiri(
             ikon: Icons.location_city_rounded,
             renk: kMor,
@@ -1773,6 +1799,12 @@ class _KomsularKarti extends StatelessWidget {
     return _Kart(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         const _Baslik(Icons.grid_view_rounded, kKehribar, 'Çevredeki parseller (tapuya göre)'),
+        if (analiz['koyYerlesim'] != null)
+          _RenkliSatir(
+              ikon: Icons.cottage_rounded,
+              renk: kKehribar,
+              baslik: 'Köy yönünde ilk yapı / köy alanı',
+              yazi: koyYerlesimYazisi(analiz['koyYerlesim'] as Map)),
         if (l.isEmpty)
           const Text('Tapu Kadastro\'dan çevre parsel bilgisi alınamadı.',
               style: TextStyle(color: kKehribar, fontWeight: FontWeight.w800)),
@@ -1917,6 +1949,21 @@ String yoneBakar(String yon) {
 }
 
 bool osmYok(Map? a) => a?['osmTamam'] == false;
+
+String koyYerlesimYazisi(Map? k) {
+  if (k == null) return 'hesaplanıyor...';
+  switch (k['tur']) {
+    case 'icinde':
+      return 'Parsel köy merkezinin içinde';
+    case 'yapi':
+      return '${mesafe(k['m'])} · tapuda ${k['nitelik']} (${k['adaParsel']})';
+    case 'kadastrosuz':
+      return '${mesafe(k['m'])} · kadastrosu yapılmamış köy alanı başlıyor';
+    case 'bilinmiyor':
+      return 'Tapu Kadastro yanıt vermedi, ölçülemedi';
+  }
+  return 'Köye doğru ${mesafe(k['arananM'])} içinde yapı kaydı bulunamadı';
+}
 
 // ---------------------------------------------------------------- harita
 class _Harita extends StatefulWidget {

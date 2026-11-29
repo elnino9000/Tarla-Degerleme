@@ -432,7 +432,7 @@ class Analiz {
     void Function(Map<String, dynamic>)? ara,
   }) async {
     final s = <String, dynamic>{
-      'surum': 6,
+      'surum': 7,
       'zaman': DateTime.now().toIso8601String(),
       'hatalar': <String>[],
     };
@@ -696,6 +696,18 @@ class Analiz {
         hata('Araçla mesafe (OSRM) alınamadı, kuş uçuşu gösteriliyor: $e');
       }
       s['merkezler'] = m;
+      // köy yerleşiminin başladığı yer: parselden köy merkezine doğru tapuya sor
+      final koyM = m.where((x) => x['grup'] == 'koy').toList();
+      if (koyM.isNotEmpty) {
+        try {
+          s['koyYerlesim'] = await olc(
+              'koyHatti',
+              _koyHatti(y, parsel, kendisi, yollar,
+                  LatLng(koyM.first['lat'] as double, koyM.first['lon'] as double)));
+        } catch (e) {
+          teshis['koyHattiHata'] = '$e';
+        }
+      }
       // nüfus
       final koy = m.where((x) => x['grup'] == 'koy').toList();
       final ilce = m.where((x) => x['grup'] == 'ilce').toList();
@@ -938,6 +950,90 @@ class Analiz {
       }
     }
     return _TkgmSonuc(calisti, kenarlar, komsular);
+  }
+
+  /// Parselden köy merkezine giden çizgi üzerinde 25 m arayla Tapu Kadastro'ya sorar.
+  /// İlk yapı/arsa nitelikli parsel ya da kadastrosuz köy alanı (art arda boş, yol olmayan noktalar)
+  /// nerede başlıyorsa oraya parselin kenarından ölçülen mesafeyi verir.
+  static Future<Map<String, dynamic>> _koyHatti(Yerel y, List<List<XY>> parsel,
+      bool Function(YoklamaSonucu) kendisi, List<_Yol> yollar, LatLng koy) async {
+    final hedef = y.p(koy);
+    // parselin köye en yakın kenar noktası
+    var bas = parsel.first.first;
+    var enKisa = double.infinity;
+    for (final poly in parsel) {
+      for (var i = 0; i < poly.length; i++) {
+        final q = izdusum(hedef, poly[i], poly[(i + 1) % poly.length]);
+        final d = (hedef - q).boy;
+        if (d < enKisa) {
+          enKisa = d;
+          bas = q;
+        }
+      }
+    }
+    if (enKisa < 1) return {'m': 0.0, 'tur': 'icinde', 'noktalar': <dynamic>[]};
+    final yon = (hedef - bas) * (1 / enKisa);
+    final uzunluk = math.min(enKisa + 75, 1500.0);
+    final noktalar = <Map<String, dynamic>>[];
+    var ardBos = 0;
+    XY? ilkBos;
+    for (var d = 15.0; d <= uzunluk; d += 25) {
+      final p = bas + yon * d;
+      if (parselIcinde(p, parsel)) continue;
+      final ll = y.geri(p);
+      final r = await TkgmNokta.sor(ll);
+      var yolUstu = false;
+      for (final yol in yollar.take(80)) {
+        for (var i = 0; i + 1 < yol.cizgi.length; i++) {
+          if ((p - izdusum(p, yol.cizgi[i], yol.cizgi[i + 1])).boy < 10) {
+            yolUstu = true;
+            break;
+          }
+        }
+        if (yolUstu) break;
+      }
+      final grup = r.durum == Yoklama.parsel ? nitelikGrubu(r.nitelik) : '';
+      noktalar.add({
+        'lat': ll.latitude,
+        'lon': ll.longitude,
+        'd': r.durum.name,
+        if (r.durum == Yoklama.parsel) 'n': r.nitelik,
+        if (r.durum == Yoklama.parsel) 'p': r.adaParsel,
+      });
+      if (r.durum == Yoklama.parsel && !kendisi(r) && grup == 'yapi') {
+        return {
+          'm': noktaParsel(p, parsel),
+          'tur': 'yapi',
+          'nitelik': r.nitelik,
+          'adaParsel': r.adaParsel,
+          'lat': ll.latitude,
+          'lon': ll.longitude,
+          'noktalar': noktalar,
+        };
+      }
+      if (r.durum == Yoklama.bos && !yolUstu) {
+        ardBos++;
+        ilkBos ??= p;
+        if (ardBos >= 2) {
+          final ilk = ilkBos;
+          final ilkLl = y.geri(ilk);
+          return {
+            'm': noktaParsel(ilk, parsel),
+            'tur': 'kadastrosuz',
+            'lat': ilkLl.latitude,
+            'lon': ilkLl.longitude,
+            'noktalar': noktalar,
+          };
+        }
+      } else {
+        ardBos = 0;
+        ilkBos = null;
+      }
+      if (r.durum == Yoklama.bilinmiyor) {
+        return {'tur': 'bilinmiyor', 'noktalar': noktalar};
+      }
+    }
+    return {'tur': 'bulunamadi', 'arananM': uzunluk, 'noktalar': noktalar};
   }
 
   /// Bölgenin önemli yerleri (resmi adlarla eşleşen merkezler + plaj, tarihi yer, ulaşım, sanayi).
