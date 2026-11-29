@@ -578,7 +578,7 @@ class _OnemliYerlerKarti extends StatelessWidget {
             onTap: onEkle),
         const SizedBox(height: 8),
         Text(
-          'Eklediğin yerler bu ildeki bütün parsellerde görünür. Araç mesafesi OSRM ile yol ağından hesaplanır. Nüfus: ${koyNufus?['kaynak'] ?? ilceNufus?['kaynak'] ?? 'Wikidata'} (TÜİK kayıtlarından derlenmiş; yılı yanında yazar).',
+          'Eklediğin yerler bu ildeki bütün parsellerde görünür. Araç mesafesi OSRM ile yol ağından hesaplanır. Nüfus kaynağı: ${koyNufus?['kaynak'] ?? ilceNufus?['kaynak'] ?? '—'}; yılı yanında yazar, en son TÜİK rakamı olmayabilir.',
           style: const TextStyle(fontSize: 12.5, color: kSoluk, fontWeight: FontWeight.w600),
         ),
       ]),
@@ -989,7 +989,7 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
     super.initState();
     _emsalYukle();
     final a = k.analiz;
-    if (a == null || a['surum'] != 8 || a['bitti'] != true) _calistir();
+    if (a == null || a['surum'] != 9 || a['bitti'] != true) _calistir();
   }
 
   void _git(String bolum) {
@@ -1056,7 +1056,7 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
     } catch (e) {
       sonuc = {
         ...?k.analiz,
-        'surum': 8,
+        'surum': 9,
         'bitti': true,
         'hatalar': ['Analiz yarıda kaldı: $e'],
       };

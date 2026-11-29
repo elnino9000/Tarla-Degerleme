@@ -432,7 +432,7 @@ class Analiz {
     void Function(Map<String, dynamic>)? ara,
   }) async {
     final s = <String, dynamic>{
-      'surum': 8,
+      'surum': 9,
       'zaman': DateTime.now().toIso8601String(),
       'hatalar': <String>[],
     };
@@ -504,6 +504,9 @@ class Analiz {
         'lat': ll.latitude,
         'lon': ll.longitude,
         if (t['wikidata'] != null) 'wikidata': t['wikidata'],
+        if (t['population'] != null) 'nufusEtiket': t['population'],
+        if (t['population:date'] != null) 'nufusTarih': t['population:date'],
+        if (t['source:population'] != null) 'nufusKaynak': t['source:population'],
       });
     }
 
@@ -732,13 +735,29 @@ class Analiz {
       // nüfus
       final koy = m.where((x) => x['grup'] == 'koy').toList();
       final ilce = m.where((x) => x['grup'] == 'ilce').toList();
-      try {
+      Map<String, dynamic>? haritaNufus(Map? m) {
+        if (m == null) return null;
+        final n = int.tryParse('${m['nufusEtiket'] ?? ''}'.replaceAll('.', '').trim());
+        if (n == null) return null;
+        final tarih = '${m['nufusTarih'] ?? ''}';
+        final yil = RegExp(r'(19|20)\d\d').firstMatch(tarih)?.group(0) ?? '';
+        final kaynak = '${m['nufusKaynak'] ?? ''}';
+        return {
+          'nufus': n,
+          'yil': yil,
+          'kaynak': 'OpenStreetMap köy kaydı${kaynak.isEmpty ? '' : ' ($kaynak)'}',
+        };
+      }
+
+      s['koyNufus'] = haritaNufus(koy.isNotEmpty ? koy.first : null);
+      s['ilceNufus'] = haritaNufus(ilce.isNotEmpty ? ilce.first : null);
+      if (s['koyNufus'] == null) try {
         s['koyNufus'] = await olc('nufus', _nufus(
             koy.isNotEmpty ? koy.first['wikidata'] as String? : null, mahalleAd, ilceAd));
       } catch (e) {
         teshis['nufusHata'] = '$e';
       }
-      try {
+      if (s['ilceNufus'] == null) try {
         s['ilceNufus'] = await _nufus(
             ilce.isNotEmpty ? ilce.first['wikidata'] as String? : null, ilceAd, ilAd);
       } catch (_) {}
