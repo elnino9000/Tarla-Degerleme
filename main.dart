@@ -14,16 +14,16 @@ import 'analiz.dart';
 void main() => runApp(const TarlaApp());
 
 // ---------------------------------------------------------------- renkler
-const kArka = Color(0xFF0A0E1F);
-const kYuzey = Color(0xFF151A33);
-const kYuzey2 = Color(0xFF1E2550);
-const kKenar = Color(0xFF2A3160);
+const kArka = Color(0xFF05070F);
+const kYuzey = Color(0xFF12162A);
+const kYuzey2 = Color(0xFF1C2244);
+const kKenar = Color(0x1FFFFFFF);
 const kYesil = Color(0xFF2EE6A6);
 const kMavi = Color(0xFF3D8BFF);
 const kKehribar = Color(0xFFFFB84D);
 const kKirmizi = Color(0xFFFF5C6C);
 const kMor = Color(0xFFB57BFF);
-const kSoluk = Color(0xFF8E96C7);
+const kSoluk = Color(0xFFA3AAD6);
 const kGradyan = LinearGradient(
   begin: Alignment.topLeft,
   end: Alignment.bottomRight,
@@ -750,9 +750,10 @@ class _AnaSayfaState extends State<AnaSayfa> {
     return Scaffold(
       appBar: AppBar(
         title: const Row(children: [
-          Icon(Icons.landscape_rounded, color: kYesil, size: 30),
-          SizedBox(width: 10),
-          Text('Tarla Analiz'),
+          _Simge(Icons.landscape_rounded, kYesil, boy: 38),
+          SizedBox(width: 12),
+          Text('Tarla Analiz',
+              style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900, letterSpacing: -0.4)),
         ]),
         actions: [
           IconButton(
@@ -769,11 +770,15 @@ class _AnaSayfaState extends State<AnaSayfa> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Text('Parsel sorgula',
-                      style: TextStyle(
-                          fontSize: 22,
-                          fontWeight: FontWeight.w900,
-                          color: Colors.white)),
+                  const Row(children: [
+                    _Simge(Icons.travel_explore_rounded, kMavi, boy: 40),
+                    SizedBox(width: 12),
+                    Text('Parsel sorgula',
+                        style: TextStyle(
+                            fontSize: 22,
+                            fontWeight: FontWeight.w900,
+                            color: Colors.white)),
+                  ]),
                   const SizedBox(height: 14),
                   _SecimSatiri(
                     ikon: Icons.map_rounded,
@@ -834,11 +839,15 @@ class _AnaSayfaState extends State<AnaSayfa> {
             if (_gecmis.isNotEmpty) ...[
               const Padding(
                 padding: EdgeInsets.only(left: 6, bottom: 10),
-                child: Text('Son bakılanlar',
-                    style: TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w900,
-                        color: Colors.white)),
+                child: Row(children: [
+                  _Simge(Icons.history_rounded, kMor, boy: 34),
+                  SizedBox(width: 10),
+                  Text('Son bakılanlar',
+                      style: TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w900,
+                          color: Colors.white)),
+                ]),
               ),
               for (final k in _gecmis)
                 _GecmisSatiri(
@@ -989,7 +998,7 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
     super.initState();
     _emsalYukle();
     final a = k.analiz;
-    if (a == null || a['surum'] != 10 || a['bitti'] != true) _calistir();
+    if (a == null || a['surum'] != 11 || a['bitti'] != true) _calistir();
   }
 
   void _git(String bolum) {
@@ -1056,7 +1065,7 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
     } catch (e) {
       sonuc = {
         ...?k.analiz,
-        'surum': 10,
+        'surum': 11,
         'bitti': true,
         'hatalar': ['Analiz yarıda kaldı: $e'],
       };
@@ -1673,6 +1682,13 @@ class _OzetKarti extends StatelessWidget {
                     ? 'Sorulan çevre parsellerinde tapuda yapı kaydı yok'
                     : '${mesafe(yapiliKomsu.first['m'])} · ${yapiliKomsu.first['nitelik']}'),
             onTap: () => git('cevre')),
+        for (final x in (a?['sit'] as List? ?? const []))
+          _OzetSatiri(
+              ikon: Icons.account_balance_rounded,
+              renk: kKirmizi,
+              baslik: 'SİT / KORUMA ALANI İÇİNDE',
+              yazi: (x['ad'] ?? '').toString().isEmpty ? '${x['tur']}' : '${x['ad']} · ${x['tur']}',
+              onTap: () {}),
         _OzetSatiri(
             ikon: Icons.electric_bolt_rounded,
             renk: kKehribar,
@@ -1844,7 +1860,7 @@ class _KomsularKarti extends StatelessWidget {
             return Padding(
               padding: const EdgeInsets.only(bottom: 10),
               child: Row(children: [
-                Icon(ikon, color: renk, size: 22),
+                _Simge(ikon, renk, boy: 32),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -2146,14 +2162,14 @@ class _Baslik extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.only(bottom: 14),
       child: Row(children: [
-        Icon(ikon, color: renk, size: 28),
-        const SizedBox(width: 10),
+        _Simge(ikon, renk, boy: 40),
+        const SizedBox(width: 12),
         Expanded(
           child: Text(yazi,
               style: const TextStyle(
-                  fontSize: 22, fontWeight: FontWeight.w900, color: Colors.white)),
+                  fontSize: 22, fontWeight: FontWeight.w900, color: Colors.white, letterSpacing: -0.3)),
         ),
       ]),
     );
@@ -2286,16 +2302,17 @@ class _OzetSatiri extends StatelessWidget {
     return InkWell(
       borderRadius: BorderRadius.circular(14),
       onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 9),
+      child: Container(
+        margin: const EdgeInsets.symmetric(vertical: 4),
+        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 10),
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: 0.035),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: renk.withValues(alpha: 0.18)),
+        ),
         child: Row(children: [
-          Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-                color: renk.withValues(alpha: 0.18), borderRadius: BorderRadius.circular(12)),
-            child: Icon(ikon, color: renk, size: 22),
-          ),
-          const SizedBox(width: 12),
+          _Simge(ikon, renk, boy: 40),
+          const SizedBox(width: 14),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(baslik,
@@ -2303,10 +2320,10 @@ class _OzetSatiri extends StatelessWidget {
                       fontSize: 13, fontWeight: FontWeight.w800, color: kSoluk)),
               Text(yazi,
                   style: const TextStyle(
-                      fontSize: 16.5, fontWeight: FontWeight.w900, color: Colors.white)),
+                      fontSize: 17, fontWeight: FontWeight.w900, color: Colors.white)),
             ]),
           ),
-          const Icon(Icons.chevron_right_rounded, color: kSoluk),
+          Icon(Icons.chevron_right_rounded, color: renk.withValues(alpha: 0.8)),
         ]),
       ),
     );
@@ -2348,7 +2365,7 @@ class _UyariKarti extends StatelessWidget {
                 style: TextStyle(color: kYesil, fontWeight: FontWeight.w800)),
           ),
         const Text(
-          'Hisseli tapu, sit alanı, şerh ve ipotek bu servislerde görünmez. Satıcıdan e-Devlet tapu kaydını iste, beyanlar hanesine bak.',
+          'Şerh ve ipotek bu servislerde görünmez. Satıcıdan e-Devlet tapu kaydını iste, beyanlar hanesine bak.',
           style: TextStyle(color: kKehribar, fontWeight: FontWeight.w800, fontSize: 14),
         ),
       ]),
@@ -2635,7 +2652,7 @@ class _FiyatKarti extends StatelessWidget {
               Text('Kıyas: ${karar.$3}, ortanca ${sayi(karar.$4)} TL/m²',
                   style: const TextStyle(color: kSoluk, fontWeight: FontWeight.w700)),
               if (karar.$5 < -15)
-                const Text('Çok ucuzsa nedenini araştır (yol, hisse, imar).',
+                const Text('Çok ucuzsa nedenini araştır (yol, imar).',
                     style: TextStyle(color: kKehribar, fontWeight: FontWeight.w800)),
             ]),
           )
@@ -2712,10 +2729,10 @@ class _RenkliSatir extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Icon(ikon, color: renk, size: 26),
-        const SizedBox(width: 12),
+      padding: const EdgeInsets.symmetric(vertical: 7),
+      child: Row(children: [
+        _Simge(ikon, renk, boy: 36),
+        const SizedBox(width: 14),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(baslik,
@@ -2838,7 +2855,7 @@ class _TkgmKarti extends StatelessWidget {
           ...satirlar,
         const SizedBox(height: 8),
         const Text(
-          'Hisse, şerh, ipotek ve sit bilgisi bu serviste yok; tapu kaydından (e-Devlet) kontrol edilmeli.',
+          'Şerh ve ipotek bilgisi bu serviste yok; tapu kaydından (e-Devlet) kontrol edilmeli.',
           style: TextStyle(
               fontSize: 13, color: kKehribar, fontWeight: FontWeight.w700),
         ),
@@ -2854,13 +2871,48 @@ class _Kart extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(18),
+      padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: kYuzey,
-        borderRadius: BorderRadius.circular(26),
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFF181D38), Color(0xFF0E1124)],
+        ),
+        borderRadius: BorderRadius.circular(28),
         border: Border.all(color: kKenar),
+        boxShadow: const [
+          BoxShadow(color: Color(0x66000000), blurRadius: 24, offset: Offset(0, 10)),
+        ],
       ),
       child: child,
+    );
+  }
+}
+
+/// Parlak, degrade dolgulu, hafif ışıltılı simge kutusu
+class _Simge extends StatelessWidget {
+  final IconData ikon;
+  final Color renk;
+  final double boy;
+  const _Simge(this.ikon, this.renk, {this.boy = 42});
+  @override
+  Widget build(BuildContext context) {
+    final acik = Color.lerp(renk, Colors.white, 0.35)!;
+    return Container(
+      width: boy,
+      height: boy,
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [acik, renk],
+        ),
+        borderRadius: BorderRadius.circular(boy * 0.3),
+        boxShadow: [
+          BoxShadow(color: renk.withValues(alpha: 0.45), blurRadius: 14, offset: const Offset(0, 4)),
+        ],
+      ),
+      child: Icon(ikon, color: Colors.white, size: boy * 0.56),
     );
   }
 }
@@ -2920,16 +2972,8 @@ class _SecimSatiri extends StatelessWidget {
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
             child: Row(children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                    color: renk.withValues(alpha: aktif ? 0.22 : 0.08),
-                    borderRadius: BorderRadius.circular(12)),
-                child: Icon(ikon,
-                    color: aktif ? renk : renk.withValues(alpha: 0.4),
-                    size: 24),
-              ),
-              const SizedBox(width: 12),
+              Opacity(opacity: aktif ? 1 : 0.35, child: _Simge(ikon, renk, boy: 40)),
+              const SizedBox(width: 14),
               Expanded(
                 child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,

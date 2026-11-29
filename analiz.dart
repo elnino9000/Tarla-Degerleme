@@ -432,7 +432,7 @@ class Analiz {
     void Function(Map<String, dynamic>)? ara,
   }) async {
     final s = <String, dynamic>{
-      'surum': 10,
+      'surum': 11,
       'zaman': DateTime.now().toIso8601String(),
       'hatalar': <String>[],
     };
@@ -490,6 +490,7 @@ class Analiz {
     String? dereAd;
     final suListe = <Map<String, dynamic>>[];
     final altyapi = <Map<String, dynamic>>[];
+    final sitler = <Map<String, dynamic>>[];
     void altEkle(String grup, String tur, double m, Map t) {
       altyapi.add({
         'grup': grup,
@@ -529,6 +530,22 @@ class Analiz {
         final e = ham;
         final t = e['tags'] is Map ? Map<String, dynamic>.from(e['tags']) : <String, dynamic>{};
         final tip = e['type'];
+        if (tip == 'area') {
+          final ad = (t['name:tr'] ?? t['name'] ?? '').toString();
+          final tur = t['historic'] == 'archaeological_site'
+              ? 'Arkeolojik sit / ören yeri'
+              : t['boundary'] == 'national_park'
+                  ? 'Milli park'
+                  : t['leisure'] == 'nature_reserve'
+                      ? 'Tabiat koruma alanı'
+                      : t['heritage'] != null && t['boundary'] != 'protected_area'
+                          ? 'Kültürel miras / sit alanı'
+                          : 'Koruma alanı';
+          if (!sitler.any((x) => x['tur'] == tur && x['ad'] == ad)) {
+            sitler.add({'tur': tur, 'ad': ad});
+          }
+          continue;
+        }
         if (tip == 'way' && t['highway'] != null) {
           final c = _geom(e, y);
           if (c.length < 2) continue;
@@ -706,6 +723,7 @@ class Analiz {
       altSon.add(w);
     }
     s['altyapi'] = altSon;
+    s['sit'] = sitler;
     if (ormanM != null) s['orman'] = ormanM;
     if (demiryoluM != null) s['demiryolu'] = demiryoluM;
     if (dere != null) s['dere'] = {'m': dere, if (dereAd != null) 'ad': dereAd};
@@ -1435,6 +1453,14 @@ way[natural=wood](around:800,$a);
 out tags geom qt;
 way[building](around:700,$a);
 out tags center qt;
+is_in(${lat.toStringAsFixed(6)},${lon.toStringAsFixed(6)})->.ia;
+(
+  area.ia[boundary~"^(protected_area|national_park)\$"];
+  area.ia[leisure=nature_reserve];
+  area.ia[historic=archaeological_site];
+  area.ia[heritage];
+);
+out tags qt;
 ''';
   }
 
@@ -1527,7 +1553,7 @@ out tags center qt;
     if (landuse == 'quarry') return ['Maden / taş ocağı', -1];
     if (manMade == 'wastewater_plant') return ['Atık su arıtma tesisi', -1];
     if (landuse == 'military') return ['Askeri alan', -1];
-    if (t['historic'] == 'archaeological_site') return ['Arkeolojik alan (sit riski)', -1];
+    if (t['historic'] == 'archaeological_site') return ['Arkeolojik alan / ören yeri', -1];
     if (landuse == 'cemetery') return ['Mezarlık', 0];
     if ({'cowshed', 'barn', 'stable', 'sty', 'farm_auxiliary'}.contains(b)) {
       return ['Hayvancılık yapısı (ahır, ağıl)', 0];
@@ -1725,6 +1751,11 @@ out tags center qt;
         u.add('Tapu Kadastro\'ya göre parselin kenarlarının dışı başka parsellere ait: kadastro yoluna cephesi görünmüyor. Uydudan ve tapudan kontrol et.');
         break;
     }
+    for (final x in (s['sit'] as List? ?? const [])) {
+      final ad = (x['ad'] ?? '').toString();
+      u.insert(0,
+          'SİT / KORUMA ALANI: parsel haritada "${ad.isEmpty ? x['tur'] : '$ad (${x['tur']})'}" sınırı içinde görünüyor. e-Plan\'dan ve tapu beyanlarından doğrula.');
+    }
     final hat = s['hat'];
     if (hat is num && hat < 50) {
       u.add(hat == 0
@@ -1744,9 +1775,6 @@ out tags center qt;
     for (final c in (s['cevre'] as List? ?? const [])) {
       final m = (c['m'] as num).toDouble();
       final tur = c['tur'] as String;
-      if (tur.startsWith('Arkeolojik') && m < 1000) {
-        u.add('${m.round()} m içinde arkeolojik alan var: tapu beyanlarında sit kaydına mutlaka bak.');
-      }
       if ((tur.startsWith('Çöplük') || tur.startsWith('Maden') || tur.startsWith('Atık')) &&
           m < 2000) {
         u.add('$tur: ${m.round()} m.');
