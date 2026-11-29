@@ -1,0 +1,19 @@
+name: tarla_degerleme
+description: Ada-parsel ile tarla analizi (yatirimci gozuyle)
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.3.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  http: ^1.2.0
+  shared_preferences: ^2.2.0
+  url_launcher: ^6.2.0
+  flutter_map: '>=7.0.0 <9.0.0'
+  latlong2: ^0.9.1
+
+flutter:
+  uses-material-design: true

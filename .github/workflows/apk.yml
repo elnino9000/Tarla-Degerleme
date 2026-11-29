@@ -1,0 +1,49 @@
+name: APK olustur
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: zulu
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Dosyalari yerlestir
+        run: |
+          if [ -f main.dart ]; then mkdir -p lib && mv main.dart lib/main.dart; fi
+          flutter create --platforms=android --project-name tarla_degerleme --org com.tarladegerleme .
+          sed -i 's#android:label="[^"]*"#android:label="Tarla Analiz"#' android/app/src/main/AndroidManifest.xml
+          sed -i 's#<application#<uses-permission android:name="android.permission.INTERNET"/>\n    <application#' android/app/src/main/AndroidManifest.xml
+      - name: Sabit imza anahtari
+        run: |
+          mkdir -p ~/.android
+          cp imza/debug.keystore ~/.android/debug.keystore
+      - name: Uygulama simgesi
+        run: |
+          for d in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
+            cp icons/$d.png android/app/src/main/res/mipmap-$d/ic_launcher.png
+          done
+      - run: flutter pub get
+      - run: flutter build apk --release --build-name=1.0.${{ github.run_number }} --build-number=${{ github.run_number }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tarla-analiz-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
+      - name: Son surum olarak yayinla
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cp build/app/outputs/flutter-apk/app-release.apk tarla-analiz.apk
+          gh release delete son-surum --yes --cleanup-tag || true
+          gh release create son-surum tarla-analiz.apk \
+            --target "$GITHUB_SHA" \
+            --title "Tarla Analiz (son sürüm 1.0.${{ github.run_number }})" \
+            --notes "Telefondan indirip kur: tarla-analiz.apk"
