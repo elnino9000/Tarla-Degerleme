@@ -185,6 +185,14 @@ class TkgmNokta {
   };
   static DateTime _son = DateTime.fromMillisecondsSinceEpoch(0);
   static Future<void> _kuyruk = Future.value();
+  static int _ardArdaYanitsiz = 0;
+  static int sorguSayisi = 0;
+
+  /// Yeni analiz başında sayaçları sıfırla.
+  static void sifirla() {
+    _ardArdaYanitsiz = 0;
+    sorguSayisi = 0;
+  }
 
   /// Sorgular sıraya girer; aynı anda tek sorgu, aralarında kısa bekleme.
   static Future<YoklamaSonucu> sor(LatLng p) {
@@ -202,6 +210,15 @@ class TkgmNokta {
   }
 
   static Future<YoklamaSonucu> _sor(LatLng p) async {
+    // sunucu art arda 3 kez yanıt vermediyse beklemeden geç
+    if (_ardArdaYanitsiz >= 3) return YoklamaSonucu(Yoklama.bilinmiyor, const {}, 0, 'atlandı');
+    final sonuc = await _sorGercek(p);
+    _ardArdaYanitsiz = sonuc.durum == Yoklama.bilinmiyor ? _ardArdaYanitsiz + 1 : 0;
+    return sonuc;
+  }
+
+  static Future<YoklamaSonucu> _sorGercek(LatLng p) async {
+    sorguSayisi++;
     var kod = 0;
     var not = '';
     for (var deneme = 0; deneme < 2; deneme++) {
@@ -215,12 +232,12 @@ class TkgmNokta {
                 Uri.parse(
                     '$_adres${p.latitude.toStringAsFixed(7)}/${p.longitude.toStringAsFixed(7)}/'),
                 headers: _basliklar)
-            .timeout(const Duration(seconds: 20));
+            .timeout(const Duration(seconds: 8));
         kod = r.statusCode;
         final govde = utf8.decode(r.bodyBytes, allowMalformed: true);
         not = govde.length > 120 ? govde.substring(0, 120) : govde;
         if (kod == 429 || kod >= 500) {
-          await Future.delayed(const Duration(seconds: 4));
+          if (deneme == 0) await Future.delayed(const Duration(seconds: 2));
           continue;
         }
         if (kod == 200) {
@@ -410,13 +427,26 @@ class Analiz {
         '${r.ozellik['adaNo']}' == ada &&
         '${r.ozellik['parselNo']}' == parselNo;
 
+    TkgmNokta.sifirla();
+    final saat = Stopwatch()..start();
+    final sureler = <String, int>{};
+    s['sureler'] = sureler;
+    Future<T> olc<T>(String ad, Future<T> f) async {
+      final bas = saat.elapsedMilliseconds;
+      try {
+        return await f;
+      } finally {
+        sureler[ad] = ((saat.elapsedMilliseconds - bas) / 1000).round();
+      }
+    }
+
     durum?.call('Veriler aynı anda alınıyor: harita, Tapu Kadastro, eğim...');
 
     // ---- aynı anda başlayan işler
-    final fOsm = _overpassGetir(_sorgu(lat0, lon0));
-    final fBolge = _overpassGetir(_bolgeSorgu(lat0, lon0));
-    final fEgim = _egim(y, parsel, googleAnahtar);
-    final fTkgm = _tkgmCevre(y, parsel, kendisi, teshis);
+    final fOsm = olc('harita', _overpassGetir(_sorgu(lat0, lon0)));
+    final fBolge = olc('bolge', _overpassGetir(_bolgeSorgu(lat0, lon0)));
+    final fEgim = olc('egim', _egim(y, parsel, googleAnahtar));
+    final fTkgm = olc('tkgmKenarCevre', _tkgmCevre(y, parsel, kendisi, teshis));
 
     // ------------------------------------------------ 1) OpenStreetMap (yakın çevre)
     final yollar = <_Yol>[];
@@ -612,7 +642,7 @@ class Analiz {
         });
       }
       ozel.sort((a, b) => (a['kusM'] as double).compareTo(b['kusM'] as double));
-      final m = await _merkezler(
+      final m = await olc('merkezAdres', _merkezler(
         y: y,
         parsel: parsel,
         yerler: yerler,
@@ -625,9 +655,9 @@ class Analiz {
         ilAdlari: ilAdlari,
         teshis: teshis,
         hata: hata,
-      );
+      ));
       try {
-        await _rota(lat0, lon0, m);
+        await olc('rota', _rota(lat0, lon0, m));
       } catch (e) {
         hata('Araçla mesafe (OSRM) alınamadı, kuş uçuşu gösteriliyor: $e');
       }
@@ -636,8 +666,8 @@ class Analiz {
       final koy = m.where((x) => x['grup'] == 'koy').toList();
       final ilce = m.where((x) => x['grup'] == 'ilce').toList();
       try {
-        s['koyNufus'] = await _nufus(
-            koy.isNotEmpty ? koy.first['wikidata'] as String? : null, mahalleAd, ilceAd);
+        s['koyNufus'] = await olc('nufus', _nufus(
+            koy.isNotEmpty ? koy.first['wikidata'] as String? : null, mahalleAd, ilceAd));
       } catch (e) {
         teshis['nufusHata'] = '$e';
       }
@@ -796,6 +826,8 @@ class Analiz {
     await fMerkez;
     await fEgimBitti;
     _uyarilar(s);
+    sureler['toplam'] = (saat.elapsedMilliseconds / 1000).round();
+    sureler['tkgmSorgu'] = TkgmNokta.sorguSayisi;
     s['bitti'] = true;
     return s;
   }
@@ -993,7 +1025,7 @@ SELECT ?item WHERE {
       final r = await http
           .get(Uri.https('query.wikidata.org', '/sparql', {'format': 'json', 'query': sparql}),
               headers: ua)
-          .timeout(const Duration(seconds: 25));
+          .timeout(const Duration(seconds: 10));
       if (r.statusCode != 200) return null;
       final j = jsonDecode(utf8.decode(r.bodyBytes));
       final b = (j['results']?['bindings'] as List?) ?? const [];
@@ -1002,7 +1034,7 @@ SELECT ?item WHERE {
     }
     final r = await http
         .get(Uri.parse('https://www.wikidata.org/wiki/Special:EntityData/$id.json'), headers: ua)
-        .timeout(const Duration(seconds: 25));
+        .timeout(const Duration(seconds: 10));
     if (r.statusCode != 200) return null;
     final j = jsonDecode(utf8.decode(r.bodyBytes));
     final ent = (j['entities'] as Map).values.first as Map;
@@ -1043,7 +1075,14 @@ SELECT ?item WHERE {
   static Future<void> rotaHesapla(double lat, double lon, List<Map<String, dynamic>> yerler) =>
       _rota(lat, lon, yerler);
 
+  static DateTime _sonAdres = DateTime.fromMillisecondsSinceEpoch(0);
   static Future<Map<String, dynamic>?> _nominatim(String sorgu) async {
+    // adres servisi saniyede en fazla 1 sorgu istiyor
+    final gecen = DateTime.now().difference(_sonAdres);
+    if (gecen < const Duration(seconds: 1)) {
+      await Future.delayed(const Duration(seconds: 1) - gecen);
+    }
+    _sonAdres = DateTime.now();
     final r = await http.get(
         Uri.https('nominatim.openstreetmap.org', '/search', {
           'format': 'jsonv2',
@@ -1052,8 +1091,7 @@ SELECT ?item WHERE {
           'accept-language': 'tr',
           'q': sorgu,
         }),
-        headers: {'User-Agent': 'TarlaAnaliz/1.0 (kisisel kullanim)'}).timeout(const Duration(seconds: 20));
-    await Future.delayed(const Duration(milliseconds: 1100));
+        headers: {'User-Agent': 'TarlaAnaliz/1.0 (kisisel kullanim)'}).timeout(const Duration(seconds: 10));
     if (r.statusCode != 200) return null;
     final j = jsonDecode(utf8.decode(r.bodyBytes));
     if (j is! List || j.isEmpty) return null;
@@ -1080,7 +1118,7 @@ SELECT ?item WHERE {
   static String _sorgu(double lat, double lon) {
     final a = '${lat.toStringAsFixed(6)},${lon.toStringAsFixed(6)}';
     return '''
-[out:json][timeout:90];
+[out:json][timeout:25];
 way[highway~"^(motorway|trunk|primary|secondary|tertiary|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)\$"](around:8000,$a);
 out tags geom qt;
 way[highway~"^(unclassified|residential|track|service|road|living_street)\$"](around:1500,$a);
@@ -1104,11 +1142,11 @@ way[railway~"^(rail|light_rail)\$"](around:5000,$a);
 out tags geom qt;
 way[waterway~"^(river|stream|canal|ditch)\$"](around:1200,$a);
 out tags geom qt;
-way[landuse=forest](around:1500,$a);
+way[landuse=forest](around:800,$a);
 out tags geom qt;
-way[natural=wood](around:1500,$a);
+way[natural=wood](around:800,$a);
 out tags geom qt;
-way[building](around:1500,$a);
+way[building](around:700,$a);
 out tags center qt;
 ''';
   }
@@ -1116,8 +1154,8 @@ out tags center qt;
   static String _bolgeSorgu(double lat, double lon) {
     final a = '${lat.toStringAsFixed(6)},${lon.toStringAsFixed(6)}';
     return '''
-[out:json][timeout:90];
-node[place~"^(city|town)\$"](around:200000,$a);
+[out:json][timeout:25];
+node[place~"^(city|town)\$"](around:150000,$a);
 out tags qt;
 nwr[natural=beach][name](around:40000,$a);
 out tags center qt;
@@ -1134,28 +1172,44 @@ out tags center qt;
 ''';
   }
 
+  static Future<List> _overpassTek(String adres, String sorgu) async {
+    final r = await http
+        .post(Uri.parse(adres),
+            headers: {
+              'User-Agent': 'TarlaAnaliz/1.0 (kisisel kullanim)',
+              'Content-Type': 'application/x-www-form-urlencoded',
+            },
+            body: {'data': sorgu})
+        .timeout(const Duration(seconds: 15));
+    if (r.statusCode != 200) throw Exception('sunucu yanıtı ${r.statusCode}');
+    final j = jsonDecode(utf8.decode(r.bodyBytes));
+    if (j is Map && j['elements'] is List) return j['elements'] as List;
+    throw Exception('beklenmeyen yanıt');
+  }
+
+  /// İki sunucuya aynı anda sorar, ilk gelen doğru yanıtı kullanır; olmazsa üçüncüyü dener.
   static Future<List> _overpassGetir(String sorgu) async {
+    final tamam = Completer<List>();
+    var kalan = 2;
     Object? son;
-    for (final adres in _overpass) {
-      try {
-        final r = await http
-            .post(Uri.parse(adres),
-                headers: {
-                  'User-Agent': 'TarlaAnaliz/1.0 (kisisel kullanim)',
-                  'Content-Type': 'application/x-www-form-urlencoded',
-                },
-                body: {'data': sorgu})
-            .timeout(const Duration(seconds: 100));
-        if (r.statusCode == 200) {
-          final j = jsonDecode(utf8.decode(r.bodyBytes));
-          if (j is Map && j['elements'] is List) return j['elements'] as List;
-        }
-        son = 'sunucu yanıtı ${r.statusCode}';
-      } catch (e) {
+    for (final adres in _overpass.take(2)) {
+      _overpassTek(adres, sorgu).then((l) {
+        if (!tamam.isCompleted) tamam.complete(l);
+      }).catchError((Object e) {
         son = e;
+        kalan--;
+        if (kalan == 0 && !tamam.isCompleted) tamam.completeError(e);
+      });
+    }
+    try {
+      return await tamam.future;
+    } catch (_) {
+      try {
+        return await _overpassTek(_overpass[2], sorgu);
+      } catch (e) {
+        throw Exception(son ?? e);
       }
     }
-    throw Exception(son ?? 'yanıt yok');
   }
 
   static List<XY> _geom(Map e, Yerel y) {
@@ -1221,7 +1275,7 @@ out tags center qt;
     final r = await http.get(
         Uri.parse(
             'https://router.project-osrm.org/table/v1/driving/$koordinat?sources=0&annotations=duration,distance'),
-        headers: {'User-Agent': 'TarlaAnaliz/1.0 (kisisel kullanim)'}).timeout(const Duration(seconds: 30));
+        headers: {'User-Agent': 'TarlaAnaliz/1.0 (kisisel kullanim)'}).timeout(const Duration(seconds: 15));
     if (r.statusCode != 200) throw Exception('sunucu yanıtı ${r.statusCode}');
     final j = jsonDecode(r.body);
     final sure = (j['durations'] as List).first as List;
@@ -1240,7 +1294,7 @@ out tags center qt;
         .join('|');
     final r = await http
         .get(Uri.parse('https://api.opentopodata.org/v1/$veri?locations=$loc'))
-        .timeout(const Duration(seconds: 30));
+        .timeout(const Duration(seconds: 15));
     if (r.statusCode != 200) throw Exception('OpenTopoData yanıtı ${r.statusCode}');
     final j = jsonDecode(r.body);
     return (j['results'] as List)
@@ -1288,7 +1342,7 @@ out tags center qt;
       final r = await http
           .get(Uri.parse(
               'https://maps.googleapis.com/maps/api/elevation/json?locations=$loc&key=${googleAnahtar!.trim()}'))
-          .timeout(const Duration(seconds: 30));
+          .timeout(const Duration(seconds: 15));
       final j = jsonDecode(r.body);
       if (j['status'] != 'OK') {
         throw Exception('Google: ${j['status']} ${j['error_message'] ?? ''}');
@@ -1299,7 +1353,7 @@ out tags center qt;
       z = await _opentopo('eudem25m', ll);
       kaynak = 'EU-DEM 25 m (OpenTopoData)';
       if (z.any((e) => e == null)) {
-        await Future.delayed(const Duration(milliseconds: 1200));
+        await Future.delayed(const Duration(milliseconds: 1000));
         z = await _opentopo('srtm30m', ll);
         kaynak = 'SRTM 30 m (OpenTopoData)';
       }

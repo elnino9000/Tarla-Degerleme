@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -974,6 +975,8 @@ class SonucSayfasi extends StatefulWidget {
 class _SonucSayfasiState extends State<SonucSayfasi> {
   bool _calisiyor = false;
   String? _durum;
+  int _sn = 0;
+  Timer? _saat;
   List<Emsal> _emsaller = [];
   final _bolumler = {
     for (final k in ['yol', 'merkez', 'cevre', 'egim', 'fiyat']) k: GlobalKey()
@@ -1002,7 +1005,18 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
     if (mounted) setState(() => _emsaller = l);
   }
 
+  @override
+  void dispose() {
+    _saat?.cancel();
+    super.dispose();
+  }
+
   Future<void> _calistir() async {
+    _saat?.cancel();
+    _sn = 0;
+    _saat = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() => _sn++);
+    });
     setState(() {
       _calisiyor = true;
       _durum = 'Analiz başlıyor...';
@@ -1047,6 +1061,7 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
         'hatalar': ['Analiz yarıda kaldı: $e'],
       };
     }
+    _saat?.cancel();
     k.analiz = sonuc;
     await Gecmis.kaydet(k, basaAl: false);
     if (mounted) {
@@ -1149,6 +1164,7 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
       'yapilar': a?['yapilar'],
       'komsular': a?['komsular'],
       'hatalar': a?['hatalar'],
+      'sureler': a?['sureler'],
       'teshis': a?['teshis'],
     };
     Clipboard.setData(ClipboardData(text: jsonEncode(rapor)));
@@ -1301,7 +1317,7 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
               ),
             ]),
           bosluk,
-          if (_calisiyor) ...[_IlerlemeKarti(durum: _durum), bosluk],
+          if (_calisiyor) ...[_IlerlemeKarti(durum: '${_durum ?? 'Analiz ediliyor...'}  ($_sn sn)'), bosluk],
           _OzetKarti(kayit: k, p: p, analiz: a, emsaller: _emsaller, git: _git),
           bosluk,
           _UyariKarti(analiz: a),
@@ -1366,6 +1382,12 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
             _HataKarti(hatalar: (a['hatalar'] as List).map((e) => e.toString()).toList()),
           ],
           bosluk,
+          if (a?['sureler'] is Map && (a!['sureler'] as Map)['toplam'] != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Text('Analiz süresi: ${(a['sureler'] as Map)['toplam']} sn',
+                  style: const TextStyle(color: kSoluk, fontWeight: FontWeight.w800)),
+            ),
           _KucukDugme(
             yazi: 'Teşhis raporunu kopyala',
             ikon: Icons.bug_report_rounded,
