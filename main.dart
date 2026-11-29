@@ -1563,6 +1563,11 @@ class _OzetKarti extends StatelessWidget {
     final koy = merkezBul('koy');
     final ilce = merkezBul('ilce');
     final nufus = a?['koyNufus'] as Map?;
+    String nufusYazi(Map? n) {
+      if (n == null) return bitti ? 'nüfus bilgisi yok' : 'nüfus aranıyor...';
+      final yil = (n['yil'] ?? '').toString();
+      return 'nüfus ${sayi(n['nufus'] as num)}${yil.isEmpty ? '' : ' ($yil)'}';
+    }
     final komsular = (a?['komsular'] as List? ?? const []);
     final yapiliKomsu = komsular.where((m) => m['grup'] == 'yapi').toList();
     final ormanKomsu = komsular.where((m) => m['grup'] == 'orman').toList();
@@ -1637,9 +1642,7 @@ class _OzetKarti extends StatelessWidget {
         _OzetSatiri(
             ikon: Icons.holiday_village_rounded,
             renk: kMor,
-            baslik: nufus == null
-                ? 'Bağlı olduğu köy / mahalle'
-                : 'Bağlı olduğu köy · nüfus ${sayi(nufus['nufus'] as num)}${(nufus['yil'] ?? '').toString().isEmpty ? '' : ' (${nufus['yil']})'}',
+            baslik: 'Bağlı olduğu köy · ${nufusYazi(nufus)}',
             yazi: yuk ?? merkezYazi(koy),
             onTap: () => git('merkez')),
         if (koy != null)
@@ -1654,7 +1657,7 @@ class _OzetKarti extends StatelessWidget {
         _OzetSatiri(
             ikon: Icons.location_city_rounded,
             renk: kMor,
-            baslik: 'İlçe merkezine',
+            baslik: 'İlçe merkezine · ${nufusYazi(a?['ilceNufus'] as Map?)}',
             yazi: yuk ?? merkezYazi(ilce),
             onTap: () => git('merkez')),
         _OzetSatiri(
