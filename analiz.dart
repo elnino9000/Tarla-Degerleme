@@ -432,7 +432,7 @@ class Analiz {
     void Function(Map<String, dynamic>)? ara,
   }) async {
     final s = <String, dynamic>{
-      'surum': 11,
+      'surum': 13,
       'zaman': DateTime.now().toIso8601String(),
       'hatalar': <String>[],
     };
@@ -479,6 +479,14 @@ class Analiz {
     final fBolge = olc('bolge', _overpassGetir(_bolgeSorgu(lat0, lon0)));
     final fEgim = olc('egim', _egim(y, parsel, googleAnahtar));
     final fTkgm = olc('tkgmKenarCevre', _tkgmCevre(y, parsel, kendisi, teshis));
+    final fPlan = () async {
+      try {
+        s['plan'] = await olc('plan', cevreDuzeni(ilAd, lat0, lon0));
+      } catch (e) {
+        s['plan'] = {'hata': 'Plan servisi cevap vermedi: $e'};
+      }
+      yayinla();
+    }();
 
     // ------------------------------------------------ 1) OpenStreetMap (yakın çevre)
     final yollar = <_Yol>[];
@@ -491,6 +499,7 @@ class Analiz {
     final suListe = <Map<String, dynamic>>[];
     final altyapi = <Map<String, dynamic>>[];
     final sitler = <Map<String, dynamic>>[];
+    final projeler = <Map<String, dynamic>>[];
     void altEkle(String grup, String tur, double m, Map t) {
       altyapi.add({
         'grup': grup,
@@ -530,6 +539,51 @@ class Analiz {
         final e = ham;
         final t = e['tags'] is Map ? Map<String, dynamic>.from(e['tags']) : <String, dynamic>{};
         final tip = e['type'];
+        {
+          final hw = t['highway'], rw = t['railway'], lu = t['landuse'], ins = '${t['construction'] ?? ''}';
+          final ptLu = t['proposed:landuse'];
+          String? tur;
+          const yolTur = {
+            'motorway': 'otoyol', 'trunk': 'devlet yolu', 'primary': 'ana yol',
+            'secondary': 'il yolu', 'tertiary': 'bağlantı yolu',
+          };
+          String yolAdi(String v) => yolTur[v] ?? 'yol';
+          if (hw == 'construction') {
+            tur = 'Yapımı süren ${yolAdi(ins)}';
+          } else if (hw == 'proposed') {
+            tur = 'Planlanan ${yolAdi('${t['proposed'] ?? ''}')}';
+          } else if (rw == 'construction') {
+            tur = 'Yapımı süren demiryolu';
+          } else if (rw == 'proposed') {
+            tur = 'Planlanan demiryolu';
+          } else if (ins == 'dam' || ins == 'reservoir') {
+            tur = 'Yapımı süren baraj / gölet';
+          } else if (ins == 'industrial' || (lu == 'industrial' && t['proposed'] != null)) {
+            tur = 'Yapımı süren / planlanan sanayi alanı';
+          } else if (lu == 'construction') {
+            tur = 'İnşaat alanı';
+          } else if (ptLu != null) {
+            tur = 'Planlanan alan (${ptLu == 'industrial' ? 'sanayi' : ptLu == 'residential' ? 'konut' : ptLu})';
+          }
+          if (tur != null) {
+            double? d;
+            if (tip == 'way') {
+              final c = _geom(e, y);
+              if (c.length >= 3 && c.first.x == c.last.x && c.first.y == c.last.y) {
+                d = alanParsel(c, parsel);
+              } else if (c.length >= 2) {
+                d = cizgiParsel(c, parsel).$1;
+              }
+            } else if (tip == 'node') {
+              final p = _nokta(e, y);
+              if (p != null) d = noktaParsel(p, parsel);
+            }
+            if (d != null) {
+              projeler.add({'tur': tur, 'ad': (t['name:tr'] ?? t['name'] ?? '').toString(), 'm': d});
+            }
+            continue;
+          }
+        }
         if (tip == 'area') {
           final ad = (t['name:tr'] ?? t['name'] ?? '').toString();
           final tur = t['historic'] == 'archaeological_site'
@@ -724,6 +778,14 @@ class Analiz {
     }
     s['altyapi'] = altSon;
     s['sit'] = sitler;
+    projeler.sort((a, b) => (a['m'] as double).compareTo(b['m'] as double));
+    final projeSon = <Map<String, dynamic>>[];
+    for (final w in projeler) {
+      if (projeSon.any((x) => x['tur'] == w['tur'] && x['ad'] == w['ad'])) continue;
+      projeSon.add(w);
+      if (projeSon.length >= 6) break;
+    }
+    s['projeler'] = projeSon;
     if (ormanM != null) s['orman'] = ormanM;
     if (demiryoluM != null) s['demiryolu'] = demiryoluM;
     if (dere != null) s['dere'] = {'m': dere, if (dereAd != null) 'ad': dereAd};
@@ -1010,6 +1072,7 @@ class Analiz {
     durum?.call('Son veriler bekleniyor (merkezler, eğim)...');
     await fMerkez;
     await fEgimBitti;
+    await fPlan;
     _uyarilar(s);
     sureler['toplam'] = (saat.elapsedMilliseconds / 1000).round();
     sureler['tkgmSorgu'] = TkgmNokta.sorguSayisi;
@@ -1453,6 +1516,15 @@ way[natural=wood](around:800,$a);
 out tags geom qt;
 way[building](around:700,$a);
 out tags center qt;
+(
+  way[highway~"^(construction|proposed)\$"](around:5000,$a);
+  way[railway~"^(construction|proposed)\$"](around:8000,$a);
+  way[landuse=construction](around:3000,$a);
+  nwr[construction~"^(dam|reservoir|industrial)\$"](around:10000,$a);
+  way["proposed:landuse"](around:5000,$a);
+  way[landuse=industrial][proposed](around:5000,$a);
+);
+out tags geom qt;
 is_in(${lat.toStringAsFixed(6)},${lon.toStringAsFixed(6)})->.ia;
 (
   area.ia[boundary~"^(protected_area|national_park)\$"];
@@ -1786,4 +1858,162 @@ out tags center qt;
     }
     s['uyarilar'] = u;
   }
+}
+
+
+// ---------------------------------------------------------------- çevre düzeni planı (ÇŞB, ULASAV açık veri WMS)
+const _cdpIller = {
+  'csb_cdp_asd': ['adıyaman', 'şanlıurfa', 'diyarbakır'],
+  'csb_cdp_amasya': ['amasya'],
+  'csb_cdp_abi': ['antalya', 'burdur', 'ısparta'],
+  'csb_cdp_akia': ['ardahan', 'kars', 'ığdır', 'ağrı'],
+  'csb_cdp_amd': ['aydın', 'muğla', 'denizli'],
+  'csb_cdp_cb': ['balıkesir', 'çanakkale'],
+  'csb_cdp_bilecik': ['bilecik'],
+  'csb_cdp_bolu': ['bolu'],
+  'csb_cdp_eeb': ['erzurum', 'erzincan', 'bayburt'],
+  'csb_cdp_im': ['izmir', 'manisa'],
+  'csb_cdp_kirikkale': ['kırıkkale'],
+  'csb_cdp_knna': ['kırşehir', 'niğde', 'nevşehir', 'aksaray'],
+  'csb_cdp_kilis': ['kilis'],
+  'csb_cdp_kk': ['konya', 'karaman'],
+  'csb_cdp_mebt': ['malatya', 'elazığ', 'bingöl', 'tunceli'],
+  'csb_cdp_mbssh': ['mardin', 'batman', 'siirt', 'şırnak', 'hakkari'],
+  'csb_cdp_ma': ['mersin', 'adana'],
+  'csb_cdp_mbv': ['muş', 'bitlis', 'van'],
+  'csb_cdp_otrgga': ['ordu', 'trabzon', 'rize', 'gümüşhane', 'giresun', 'artvin'],
+  'csb_cdp_osmaniye': ['osmaniye'],
+  'csb_cdp_sct': ['samsun', 'çorum', 'tokat'],
+  'csb_cdp_skc': ['sinop', 'kastamonu', 'çankırı'],
+  'csb_cdp_ergene': ['tekirdağ', 'kırklareli', 'edirne'],
+  'csb_cdp_usak': ['uşak'],
+  'csb_cdp_yalova': ['yalova'],
+  'csb_cdp_ysk': ['yozgat', 'sivas', 'kayseri'],
+  'csb_cdp_zbk': ['zonguldak', 'bartın', 'karabük'],
+};
+
+const _cdpAdlari = {
+  'csb_cdp_asd': 'Adıyaman-Şanlıurfa-Diyarbakır', 'csb_cdp_amasya': 'Amasya',
+  'csb_cdp_abi': 'Antalya-Burdur-Isparta', 'csb_cdp_akia': 'Ardahan-Kars-Iğdır-Ağrı',
+  'csb_cdp_amd': 'Aydın-Muğla-Denizli', 'csb_cdp_cb': 'Balıkesir-Çanakkale',
+  'csb_cdp_bilecik': 'Bilecik', 'csb_cdp_bolu': 'Bolu', 'csb_cdp_eeb': 'Erzurum-Erzincan-Bayburt',
+  'csb_cdp_im': 'İzmir-Manisa', 'csb_cdp_kirikkale': 'Kırıkkale',
+  'csb_cdp_knna': 'Kırşehir-Niğde-Nevşehir-Aksaray', 'csb_cdp_kilis': 'Kilis',
+  'csb_cdp_kk': 'Konya-Karaman', 'csb_cdp_mebt': 'Malatya-Elazığ-Bingöl-Tunceli',
+  'csb_cdp_mbssh': 'Mardin-Batman-Siirt-Şırnak-Hakkari', 'csb_cdp_ma': 'Mersin-Adana',
+  'csb_cdp_mbv': 'Muş-Bitlis-Van', 'csb_cdp_otrgga': 'Doğu Karadeniz',
+  'csb_cdp_osmaniye': 'Osmaniye', 'csb_cdp_sct': 'Samsun-Çorum-Tokat',
+  'csb_cdp_skc': 'Sinop-Kastamonu-Çankırı', 'csb_cdp_ergene': 'Tekirdağ-Kırklareli-Edirne (Ergene)',
+  'csb_cdp_usak': 'Uşak', 'csb_cdp_yalova': 'Yalova', 'csb_cdp_ysk': 'Yozgat-Sivas-Kayseri',
+  'csb_cdp_zbk': 'Zonguldak-Bartın-Karabük',
+};
+
+String? cdpServisi(String ilAd) {
+  final il = trKucuk(ilAd).trim();
+  for (final e in _cdpIller.entries) {
+    if (e.value.contains(il)) return e.key;
+  }
+  return null;
+}
+
+String cdpAdresi(String servis) => 'https://tucbs-public-api.csb.gov.tr/${servis}_wms';
+
+final _cdpKatmanOnbellek = <String, List<String>>{};
+
+/// GetCapabilities'ten katman adlarını çıkarır (yaprak katmanlar).
+Future<List<String>> cdpKatmanlari(String servis) async {
+  final hazir = _cdpKatmanOnbellek[servis];
+  if (hazir != null) return hazir;
+  final r = await http
+      .get(Uri.parse('${cdpAdresi(servis)}?service=WMS&request=GetCapabilities'))
+      .timeout(const Duration(seconds: 15));
+  if (r.statusCode != 200) throw 'GetCapabilities HTTP ${r.statusCode}';
+  final xml = utf8.decode(r.bodyBytes, allowMalformed: true);
+  final adlar = <String>[];
+  final sorgulanir = <String>[];
+  // her <Layer ...> bloğunun hemen ardından gelen <Name>
+  final re = RegExp(r'<Layer([^>]*)>\s*(?:<[^N][^>]*>[^<]*</[^>]+>\s*)*<Name>([^<]+)</Name>', multiLine: true);
+  for (final m in re.allMatches(xml)) {
+    final ad = m.group(2)!.trim();
+    if (ad.isEmpty || adlar.contains(ad)) continue;
+    adlar.add(ad);
+    if ((m.group(1) ?? '').contains('queryable="1"')) sorgulanir.add(ad);
+  }
+  if (adlar.isEmpty) {
+    for (final m in RegExp(r'<Name>([^<]+)</Name>').allMatches(xml)) {
+      final ad = m.group(1)!.trim();
+      if (ad != 'WMS' && !adlar.contains(ad)) adlar.add(ad);
+    }
+  }
+  final son = sorgulanir.isNotEmpty ? sorgulanir : adlar;
+  _cdpKatmanOnbellek[servis] = son;
+  return son;
+}
+
+/// Parselin merkezinde çevre düzeni planının ne dediğini sorar.
+Future<Map<String, dynamic>> cevreDuzeni(String ilAd, double lat, double lon) async {
+  final servis = cdpServisi(ilAd);
+  if (servis == null) {
+    return {'yok': true, 'not': '$ilAd için Bakanlığın açık çevre düzeni planı servisi yok.'};
+  }
+  final sonuc = <String, dynamic>{
+    'servis': servis,
+    'ad': '${_cdpAdlari[servis]} Çevre Düzeni Planı',
+    'adres': cdpAdresi(servis),
+  };
+  final katmanlar = await cdpKatmanlari(servis);
+  sonuc['katmanlar'] = katmanlar;
+  if (katmanlar.isEmpty) {
+    sonuc['hata'] = 'Plan servisinde katman bulunamadı.';
+    return sonuc;
+  }
+  const d = 0.0006;
+  final bbox = '${lon - d},${lat - d},${lon + d},${lat + d}';
+  final k = katmanlar.join(',');
+  final bilgiler = <String>[];
+  for (final bicim in ['application/json', 'text/plain', 'text/html']) {
+    try {
+      final u = Uri.parse('${cdpAdresi(servis)}?service=WMS&version=1.1.1&request=GetFeatureInfo'
+          '&layers=$k&query_layers=$k&styles=&srs=EPSG:4326&bbox=$bbox'
+          '&width=101&height=101&x=50&y=50&feature_count=10&info_format=${Uri.encodeComponent(bicim)}');
+      final r = await http.get(u).timeout(const Duration(seconds: 15));
+      if (r.statusCode != 200) continue;
+      final govde = utf8.decode(r.bodyBytes, allowMalformed: true).trim();
+      if (govde.isEmpty || govde.contains('ServiceException')) continue;
+      if (bicim == 'application/json') {
+        final j = jsonDecode(govde);
+        for (final f in (j['features'] as List? ?? const [])) {
+          final p = (f is Map ? f['properties'] : null);
+          if (p is! Map) continue;
+          final satir = p.entries
+              .where((e) => e.value != null && '${e.value}'.trim().isNotEmpty)
+              .where((e) => !RegExp(r'^(objectid|fid|gid|id|shape.*|globalid)$', caseSensitive: false)
+                  .hasMatch('${e.key}'))
+              .map((e) => '${e.key}: ${e.value}')
+              .join(' · ');
+          if (satir.isNotEmpty) bilgiler.add(satir);
+        }
+        sonuc['bicim'] = bicim;
+        break;
+      } else {
+        final duz = govde
+            .replaceAll(RegExp(r'<(script|style)[\s\S]*?</\1>'), ' ')
+            .replaceAll(RegExp(r'<[^>]+>'), ' ')
+            .replaceAll(RegExp(r'&nbsp;'), ' ')
+            .replaceAll(RegExp(r'[ \t]+'), ' ')
+            .split('\n')
+            .map((x) => x.trim())
+            .where((x) => x.isNotEmpty && !x.startsWith('GetFeatureInfo results'))
+            .toList();
+        if (duz.isEmpty) continue;
+        bilgiler.addAll(duz.take(30));
+        sonuc['bicim'] = bicim;
+        break;
+      }
+    } catch (_) {
+      continue;
+    }
+  }
+  sonuc['bilgi'] = bilgiler;
+  return sonuc;
 }

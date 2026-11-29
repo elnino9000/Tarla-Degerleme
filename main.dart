@@ -988,7 +988,7 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
   Timer? _saat;
   List<Emsal> _emsaller = [];
   final _bolumler = {
-    for (final k in ['yol', 'merkez', 'cevre', 'altyapi', 'egim', 'fiyat']) k: GlobalKey()
+    for (final k in ['yol', 'merkez', 'cevre', 'altyapi', 'imar', 'egim', 'fiyat']) k: GlobalKey()
   };
 
   Kayit get k => widget.kayit;
@@ -998,7 +998,7 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
     super.initState();
     _emsalYukle();
     final a = k.analiz;
-    if (a == null || a['surum'] != 11 || a['bitti'] != true) _calistir();
+    if (a == null || a['surum'] != 13 || a['bitti'] != true) _calistir();
   }
 
   void _git(String bolum) {
@@ -1065,7 +1065,7 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
     } catch (e) {
       sonuc = {
         ...?k.analiz,
-        'surum': 11,
+        'surum': 13,
         'bitti': true,
         'hatalar': ['Analiz yarıda kaldı: $e'],
       };
@@ -1353,6 +1353,9 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
             if (a['yapilar'] != null) ...[bosluk, _YapilarKarti(analiz: a)],
             bosluk,
             KeyedSubtree(key: _bolumler['altyapi'], child: _AltyapiKarti(analiz: a)),
+            bosluk,
+            KeyedSubtree(
+                key: _bolumler['imar'], child: _ImarKarti(analiz: a, rings: rings)),
             bosluk,
             _TesislerKarti(analiz: a),
             bosluk,
@@ -1689,6 +1692,12 @@ class _OzetKarti extends StatelessWidget {
               baslik: 'SİT / KORUMA ALANI İÇİNDE',
               yazi: (x['ad'] ?? '').toString().isEmpty ? '${x['tur']}' : '${x['ad']} · ${x['tur']}',
               onTap: () {}),
+        _OzetSatiri(
+            ikon: Icons.architecture_rounded,
+            renk: kYesil,
+            baslik: 'Çevre düzeni planında',
+            yazi: planOzet(a, bitti),
+            onTap: () => git('imar')),
         _OzetSatiri(
             ikon: Icons.electric_bolt_rounded,
             renk: kKehribar,
@@ -2066,6 +2075,159 @@ class _AltyapiKarti extends StatelessWidget {
               'su için belediye/köy muhtarlığına ve DSİ\'ye sor.',
               style: TextStyle(color: kSoluk, fontWeight: FontWeight.w600, fontSize: 13)),
         ],
+      ]),
+    );
+  }
+}
+
+String planOzet(Map? a, bool bitti) {
+  final p = a?['plan'] as Map?;
+  if (p == null) return bitti ? 'alınamadı' : 'resmi plana soruluyor...';
+  if (p['yok'] == true) return 'Bu il için açık plan servisi yok';
+  if (p['hata'] != null) return 'Plan servisi cevap vermedi';
+  final b = (p['bilgi'] as List? ?? const []);
+  if (b.isEmpty) return 'Yazılı bilgi gelmedi, plan haritasına bak';
+  final s = '${b.first}';
+  return s.length > 90 ? '${s.substring(0, 90)}…' : s;
+}
+
+class _ImarKarti extends StatelessWidget {
+  final Map<String, dynamic> analiz;
+  final List<List<LatLng>> rings;
+  const _ImarKarti({required this.analiz, required this.rings});
+  @override
+  Widget build(BuildContext context) {
+    final p = analiz['plan'] as Map?;
+    final bitti = analiz['bitti'] == true;
+    final komsular = (analiz['komsular'] as List? ?? const []);
+    final arsalar = komsular
+        .where((k) => trKucuk('${k['nitelik'] ?? ''}').contains('arsa'))
+        .toList()
+      ..sort((x, y) => (x['m'] as num).compareTo(y['m'] as num));
+    final merkezler = (analiz['merkezler'] as List? ?? const []);
+    Map? ilce;
+    for (final x in merkezler) {
+      if (x['grup'] == 'ilce') {
+        ilce = x as Map;
+        break;
+      }
+    }
+    final projeler = (analiz['projeler'] as List? ?? const []);
+    final katmanlar = (p?['katmanlar'] as List? ?? const []).map((e) => '$e').toList();
+    const yaziStil = TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 15);
+    return _Kart(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const _Baslik(Icons.architecture_rounded, kYesil, 'İmar ihtimali'),
+        // ---- resmi plan
+        const Text('Resmi çevre düzeni planı',
+            style: TextStyle(color: kSoluk, fontWeight: FontWeight.w800, fontSize: 13)),
+        const SizedBox(height: 6),
+        if (p == null)
+          Text(bitti ? 'Plan bilgisi alınamadı.' : 'Bakanlık plan servisine soruluyor...',
+              style: const TextStyle(color: kSoluk, fontWeight: FontWeight.w700))
+        else if (p['yok'] == true)
+          Text('${p['not']}', style: const TextStyle(color: kKehribar, fontWeight: FontWeight.w800))
+        else ...[
+          Text('${p['ad']}', style: const TextStyle(color: kYesil, fontWeight: FontWeight.w900, fontSize: 16)),
+          const SizedBox(height: 6),
+          if (p['hata'] != null)
+            Text('${p['hata']}', style: const TextStyle(color: kKehribar, fontWeight: FontWeight.w800))
+          else if ((p['bilgi'] as List? ?? const []).isEmpty)
+            const Text('Servis bu nokta için yazılı bilgi döndürmedi. Aşağıdaki plan haritasında parselin üstündeki renge bak.',
+                style: TextStyle(color: kSoluk, fontWeight: FontWeight.w700))
+          else
+            for (final b in (p['bilgi'] as List))
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  const Padding(
+                    padding: EdgeInsets.only(top: 3),
+                    child: Icon(Icons.description_rounded, color: kYesil, size: 18),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text('$b', style: yaziStil)),
+                ]),
+              ),
+          if (katmanlar.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            _Harita(
+              rings: rings,
+              yukseklik: 300,
+              ekler: [
+                Opacity(
+                  opacity: 0.6,
+                  child: TileLayer(
+                    wmsOptions: WMSTileLayerOptions(
+                      baseUrl: '${p['adres']}?',
+                      layers: katmanlar,
+                      format: 'image/png',
+                      transparent: true,
+                    ),
+                    userAgentPackageName: 'com.tarladegerleme.tarla_degerleme',
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            const Text('Renkli pafta: Çevre, Şehircilik ve İklim Değişikliği Bakanlığı · ULASAV Açık Veri',
+                style: TextStyle(color: kSoluk, fontSize: 12, fontWeight: FontWeight.w700)),
+          ],
+        ],
+        const SizedBox(height: 14),
+        // ---- göstergeler
+        const Text('Yakın çevrede imarı gösteren ölçümler',
+            style: TextStyle(color: kSoluk, fontWeight: FontWeight.w800, fontSize: 13)),
+        const SizedBox(height: 4),
+        _RenkliSatir(
+            ikon: Icons.home_work_rounded,
+            renk: kKehribar,
+            baslik: '"Arsa" nitelikli parsel (tapuya göre)',
+            yazi: analiz['komsular'] == null
+                ? (bitti ? 'bilgi yok' : 'hesaplanıyor...')
+                : arsalar.isEmpty
+                    ? 'Sorgulanan yakın parsellerde (≈200 m) yok'
+                    : '${mesafe(arsalar.first['m'])} · ${arsalar.first['adaParsel']}${arsalar.length > 1 ? ' (+${arsalar.length - 1} tane daha)' : ''}'),
+        _RenkliSatir(
+            ikon: Icons.cottage_rounded,
+            renk: kKehribar,
+            baslik: 'Köy yerleşimine',
+            yazi: analiz['koyYerlesim'] == null
+                ? (bitti ? 'ölçülemedi' : 'hesaplanıyor...')
+                : koyYerlesimYazisi(analiz['koyYerlesim'] as Map?)),
+        _RenkliSatir(
+            ikon: Icons.location_city_rounded,
+            renk: kMor,
+            baslik: 'İlçe merkezine',
+            yazi: ilce == null
+                ? (bitti ? 'bulunamadı' : 'hesaplanıyor...')
+                : ilce['yolM'] != null
+                    ? '${ilce['ad']} · ${mesafe(ilce['yolM'])}, ${sure(ilce['dk'])}'
+                    : '${ilce['ad']} · kuş uçuşu ${mesafe(ilce['kusM'])}'),
+        const SizedBox(height: 10),
+        const Text('Yapımı süren / planlanan projeler (haritaya göre)',
+            style: TextStyle(color: kSoluk, fontWeight: FontWeight.w800, fontSize: 13)),
+        const SizedBox(height: 4),
+        if (osmYok(analiz))
+          const Text('Harita verisi alınamadı.', style: TextStyle(color: kKehribar, fontWeight: FontWeight.w800))
+        else if (analiz['projeler'] == null && !bitti)
+          const Text('hesaplanıyor...', style: TextStyle(color: kSoluk, fontWeight: FontWeight.w700))
+        else if (projeler.isEmpty)
+          const Text('Yakında haritada kayıtlı proje yok.',
+              style: TextStyle(color: kSoluk, fontWeight: FontWeight.w700))
+        else
+          for (final x in projeler)
+            _RenkliSatir(
+                ikon: Icons.construction_rounded,
+                renk: kKehribar,
+                baslik: '${x['tur']}',
+                yazi: '${mesafe(x['m'])}${(x['ad'] ?? '').toString().isEmpty ? '' : ' – ${x['ad']}'}'),
+        const SizedBox(height: 10),
+        const Text(
+            'Not: 1/100.000 ölçekli çevre düzeni planı şematiktir, plan hükümlerine göre ölçü alınarak uygulanmaz. '
+            'Parsel iki renk sınırına yakınsa belediyeye ya da il müdürlüğüne sor. '
+            'Nazım ve uygulama imar planları (1/5000, 1/1000) bu serviste yok; onlar için e-Plan düğmesini kullan. '
+            'Bu kart tahmin yürütmez; yalnızca ölçülen ve resmi kaynaktan okunan bilgileri gösterir.',
+            style: TextStyle(color: kSoluk, fontWeight: FontWeight.w600, fontSize: 13)),
       ]),
     );
   }
