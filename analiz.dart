@@ -143,6 +143,36 @@ double noktaParsel(XY p, List<List<XY>> parsel) {
   return (enKucuk, nokta);
 }
 
+/// İki parselin sınırları arasındaki en kısa mesafe (bitişikse ~0).
+double parselParsel(List<List<XY>> a, List<List<XY>> b) {
+  var m = double.infinity;
+  for (final p in a.expand((e) => e)) {
+    m = math.min(m, noktaParsel(p, b));
+  }
+  for (final q in b.expand((e) => e)) {
+    m = math.min(m, noktaParsel(q, a));
+  }
+  return m;
+}
+
+/// Tapu niteliğini gruba ayırır: yapi, orman, kamu, tarim, diger.
+String nitelikGrubu(String n) {
+  final t = trKucuk(n);
+  if (t.isEmpty) return 'diger';
+  if (t.contains('orman')) return 'orman';
+  const yapi = ['ev', 'ahır', 'bina', 'depo', 'samanlık', 'kargir', 'ahşap', 'fabrika',
+    'dükkan', 'arsa', 'avlu', 'ağıl', 'kümes', 'okul', 'cami', 'işyeri', 'atölye', 'tesis'];
+  if (yapi.any((k) => RegExp('(^|[^a-zçğıöşü])$k').hasMatch(t))) return 'yapi';
+  if (['mera', 'hazine', 'yol', 'dere', 'harman', 'çayırlık'].any((k) => t.contains(k))) {
+    return 'kamu';
+  }
+  if (['tarla', 'bağ', 'bahçe', 'zeytin', 'fındık', 'çayır', 'fidan', 'sebze']
+      .any((k) => t.contains(k))) {
+    return 'tarim';
+  }
+  return 'diger';
+}
+
 /// Alanın (orman vb.) parsele uzaklığı; iç içeyse 0.
 double alanParsel(List<XY> alan, List<List<XY>> parsel) {
   for (final poly in parsel) {
@@ -162,7 +192,9 @@ class YoklamaSonucu {
   final Map<String, dynamic> ozellik;
   final int kod;
   final String not;
-  YoklamaSonucu(this.durum, [this.ozellik = const {}, this.kod = 0, this.not = '']);
+  final dynamic geometri;
+  YoklamaSonucu(this.durum,
+      [this.ozellik = const {}, this.kod = 0, this.not = '', this.geometri]);
   String get nitelik => (ozellik['nitelik'] ?? '').toString();
   String get adaParsel => '${ozellik['adaNo'] ?? ''}/${ozellik['parselNo'] ?? ''}';
   Map<String, dynamic> kisa() => {
@@ -248,8 +280,8 @@ class TkgmNokta {
             return YoklamaSonucu(Yoklama.bos, const {}, kod, not);
           }
           if (j is Map && j['type'] == 'Feature' && j['properties'] is Map) {
-            return YoklamaSonucu(
-                Yoklama.parsel, Map<String, dynamic>.from(j['properties']), kod);
+            return YoklamaSonucu(Yoklama.parsel,
+                Map<String, dynamic>.from(j['properties']), kod, '', j['geometry']);
           }
           return YoklamaSonucu(Yoklama.bos, const {}, kod, not);
         }
@@ -400,7 +432,7 @@ class Analiz {
     void Function(Map<String, dynamic>)? ara,
   }) async {
     final s = <String, dynamic>{
-      'surum': 5,
+      'surum': 6,
       'zaman': DateTime.now().toIso8601String(),
       'hatalar': <String>[],
     };
@@ -477,6 +509,7 @@ class Analiz {
     try {
       final el = await fOsm;
       teshis['osmOge'] = el.length;
+      s['osmTamam'] = true;
       for (final ham in el) {
         if (ham is! Map) continue;
         final e = ham;
@@ -548,6 +581,7 @@ class Analiz {
         }
       }
     } catch (e) {
+      s['osmTamam'] = false;
       hata('Harita verisi (OpenStreetMap) alınamadı: $e');
     }
     yollar.sort((a, b) => a.m.compareTo(b.m));
@@ -774,18 +808,8 @@ class Analiz {
     s['yapilar'] = yapiKayit;
     s['tkgmCalisti'] = tkgmCalisti;
 
-    // komşular
-    final komsular = Map<String, Map<String, dynamic>>.from(tk.komsular);
-    for (final k in kenarlar) {
-      if (k['durum'] != 'parsel' || (k['komsu'] as String).isEmpty) continue;
-      komsular.putIfAbsent('|${k['komsuParsel']}', () => {
-            'nitelik': k['komsu'],
-            'adaParsel': k['komsuParsel'],
-            'm': 0.0,
-            'yon': 'bitişik',
-          });
-    }
-    s['komsular'] = komsular.values.toList()
+    // komşular (gerçek sınır mesafesiyle)
+    s['komsular'] = tk.komsular.values.toList()
       ..sort((a, b) => (a['m'] as double).compareTo(b['m'] as double));
 
     // yol cephesi özeti
@@ -871,23 +895,46 @@ class Analiz {
     }
     final komsular = <String, Map<String, dynamic>>{};
     const yonAd = ['kuzey', 'kuzeydoğu', 'doğu', 'güneydoğu', 'güney', 'güneybatı', 'batı', 'kuzeybatı'];
-    for (var i = 0; i < 8; i++) {
-      final aci = i * math.pi / 4;
-      final p = XY(math.sin(aci), math.cos(aci)) * (yaricap + 80);
-      final r = await TkgmNokta.sor(y.geri(p));
-      if (r.durum == Yoklama.parsel) calisti = true;
-      (teshis['halka'] ??= <dynamic>[]).add({'yon': yonAd[i], ...r.kisa()});
-      if (r.durum != Yoklama.parsel || kendisi(r)) continue;
+    String yonu(XY p) {
+      final aci = (math.atan2(p.x, p.y) * 180 / math.pi + 360) % 360;
+      return yonAd[((aci + 22.5) % 360 ~/ 45)];
+    }
+
+    void komsuEkle(YoklamaSonucu r) {
+      if (r.durum != Yoklama.parsel || kendisi(r)) return;
       final anahtar = '${r.ozellik['mahalleAd']}|${r.adaParsel}';
-      final mesafeM = noktaParsel(p, parsel);
-      final eski = komsular[anahtar];
-      if (eski == null || (eski['m'] as double) > mesafeM) {
-        komsular[anahtar] = {
-          'nitelik': r.nitelik,
-          'adaParsel': r.adaParsel,
-          'm': mesafeM,
-          'yon': yonAd[i],
-        };
+      if (komsular.containsKey(anahtar)) return;
+      final halka = halkalar(r.geometri);
+      final xy = halka.map((h) => h.map(y.p).toList()).toList();
+      if (xy.isEmpty || xy.first.length < 3) return; // sınırı gelmediyse ölçü uydurma
+      final m = parselParsel(xy, parsel);
+      final tum = xy.expand((e) => e).toList();
+      final mx = tum.map((e) => e.x).reduce((a, b) => a + b) / tum.length;
+      final my = tum.map((e) => e.y).reduce((a, b) => a + b) / tum.length;
+      komsular[anahtar] = {
+        'nitelik': r.nitelik,
+        'grup': nitelikGrubu(r.nitelik),
+        'adaParsel': r.adaParsel,
+        'm': m < 1 ? 0.0 : m,
+        'yon': m < 1 ? 'bitişik' : yonu(XY(mx, my)),
+        'cizgi': [
+          for (final p in halka.first) [p.latitude, p.longitude]
+        ],
+      };
+    }
+
+    for (final k in kenarlar) {
+      final r = k.sonuc;
+      if (r != null) komsuEkle(r);
+    }
+    for (final ek in [60.0, 160.0]) {
+      for (var i = 0; i < 8; i++) {
+        final aci = i * math.pi / 4;
+        final p = XY(math.sin(aci), math.cos(aci)) * (yaricap + ek);
+        final r = await TkgmNokta.sor(y.geri(p));
+        if (r.durum == Yoklama.parsel) calisti = true;
+        (teshis['halka'] ??= <dynamic>[]).add({'yon': yonAd[i], 'r': (yaricap + ek).round(), ...r.kisa()});
+        komsuEkle(r);
       }
     }
     return _TkgmSonuc(calisti, kenarlar, komsular);
@@ -1118,7 +1165,7 @@ SELECT ?item WHERE {
   static String _sorgu(double lat, double lon) {
     final a = '${lat.toStringAsFixed(6)},${lon.toStringAsFixed(6)}';
     return '''
-[out:json][timeout:25];
+[out:json][timeout:40];
 way[highway~"^(motorway|trunk|primary|secondary|tertiary|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)\$"](around:8000,$a);
 out tags geom qt;
 way[highway~"^(unclassified|residential|track|service|road|living_street)\$"](around:1500,$a);
@@ -1154,7 +1201,7 @@ out tags center qt;
   static String _bolgeSorgu(double lat, double lon) {
     final a = '${lat.toStringAsFixed(6)},${lon.toStringAsFixed(6)}';
     return '''
-[out:json][timeout:25];
+[out:json][timeout:40];
 node[place~"^(city|town)\$"](around:150000,$a);
 out tags qt;
 nwr[natural=beach][name](around:40000,$a);
