@@ -989,7 +989,7 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
     super.initState();
     _emsalYukle();
     final a = k.analiz;
-    if (a == null || a['surum'] != 5 || a['bitti'] != true) _calistir();
+    if (a == null || a['surum'] != 7 || a['bitti'] != true) _calistir();
   }
 
   void _git(String bolum) {
@@ -1056,7 +1056,7 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
     } catch (e) {
       sonuc = {
         ...?k.analiz,
-        'surum': 5,
+        'surum': 7,
         'bitti': true,
         'hatalar': ['Analiz yarıda kaldı: $e'],
       };
