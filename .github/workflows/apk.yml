@@ -18,7 +18,7 @@ jobs:
           channel: stable
       - name: Dosyalari yerlestir
         run: |
-          if [ -f main.dart ]; then mkdir -p lib && mv main.dart lib/main.dart; fi
+          if [ -f main.dart ]; then mkdir -p lib && mv *.dart lib/; fi
           flutter create --platforms=android --project-name tarla_degerleme --org com.tarladegerleme .
           sed -i 's#android:label="[^"]*"#android:label="Tarla Analiz"#' android/app/src/main/AndroidManifest.xml
           sed -i 's#<application#<uses-permission android:name="android.permission.INTERNET"/>\n    <application#' android/app/src/main/AndroidManifest.xml
@@ -32,7 +32,19 @@ jobs:
             cp icons/$d.png android/app/src/main/res/mipmap-$d/ic_launcher.png
           done
       - run: flutter pub get
-      - run: flutter build apk --release --build-name=1.0.${{ github.run_number }} --build-number=${{ github.run_number }}
+      - name: APK derle
+        shell: bash
+        run: |
+          set -o pipefail
+          flutter build apk --release --build-name=1.0.${{ github.run_number }} --build-number=${{ github.run_number }} 2>&1 | tee derleme.log
+      - name: Hata kaydini yayinla
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          touch derleme.log
+          gh release delete derleme-hatasi --yes --cleanup-tag || true
+          gh release create derleme-hatasi derleme.log --target "$GITHUB_SHA" --title "Derleme hatası" --notes "Son derleme hatası kaydı" --prerelease
       - uses: actions/upload-artifact@v4
         with:
           name: tarla-analiz-apk
