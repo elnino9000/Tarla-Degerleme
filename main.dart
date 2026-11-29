@@ -989,7 +989,7 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
     super.initState();
     _emsalYukle();
     final a = k.analiz;
-    if (a == null || a['surum'] != 7 || a['bitti'] != true) _calistir();
+    if (a == null || a['surum'] != 8 || a['bitti'] != true) _calistir();
   }
 
   void _git(String bolum) {
@@ -1056,7 +1056,7 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
     } catch (e) {
       sonuc = {
         ...?k.analiz,
-        'surum': 7,
+        'surum': 8,
         'bitti': true,
         'hatalar': ['Analiz yarıda kaldı: $e'],
       };
@@ -1668,6 +1668,19 @@ class _OzetKarti extends StatelessWidget {
                     ? 'Sorulan çevre parsellerinde tapuda yapı kaydı yok'
                     : '${mesafe(yapiliKomsu.first['m'])} · ${yapiliKomsu.first['nitelik']}'),
             onTap: () => git('cevre')),
+        _OzetSatiri(
+            ikon: Icons.water_rounded,
+            renk: kMavi,
+            baslik: 'Dere / çay / nehir',
+            yazi: yuk ??
+                (osmYok(a)
+                    ? 'Harita verisi alınamadı'
+                    : (a?['sular'] as List? ?? const []).isEmpty
+                        ? (a?['sular'] == null && !bitti
+                            ? 'hesaplanıyor...'
+                            : '3 km içinde haritada su yolu yok')
+                        : suYazisi((a!['sular'] as List).first as Map)),
+            onTap: () => git('cevre')),
         if (ormanKomsu.isNotEmpty)
           _OzetSatiri(
               ikon: Icons.forest_rounded,
@@ -1857,12 +1870,18 @@ class _TesislerKarti extends StatelessWidget {
               renk: kKehribar,
               baslik: 'Elektrik hattı',
               yazi: mesafe(analiz['hat'])),
-        if (dere != null)
+        for (final w in (analiz['sular'] as List? ?? const []))
           _RenkliSatir(
               ikon: Icons.water_rounded,
               renk: kMavi,
-              baslik: 'Dere / kanal',
-              yazi: '${mesafe(dere['m'])}${dere['ad'] != null ? ' (${dere['ad']})' : ''}'),
+              baslik: 'Su yolu',
+              yazi: suYazisi(w as Map)),
+        if (dere == null && !osmYok(analiz))
+          const _RenkliSatir(
+              ikon: Icons.water_rounded,
+              renk: kMavi,
+              baslik: 'Su yolu',
+              yazi: '3 km içinde haritada dere, çay, nehir yok'),
         if (analiz['orman'] != null)
           _RenkliSatir(
               ikon: Icons.forest_rounded,
@@ -1963,6 +1982,12 @@ String koyYerlesimYazisi(Map? k) {
       return 'Tapu Kadastro yanıt vermedi, ölçülemedi';
   }
   return 'Köye doğru ${mesafe(k['arananM'])} içinde yapı kaydı bulunamadı';
+}
+
+String suYazisi(Map w) {
+  final ad = (w['ad'] ?? '').toString();
+  final ms = w['mevsimlik'] == true ? ' (mevsimlik)' : '';
+  return '${mesafe(w['m'])} · ${w['tur']}${ad.isEmpty ? '' : ' – $ad'}$ms';
 }
 
 // ---------------------------------------------------------------- harita

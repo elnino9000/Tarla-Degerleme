@@ -432,7 +432,7 @@ class Analiz {
     void Function(Map<String, dynamic>)? ara,
   }) async {
     final s = <String, dynamic>{
-      'surum': 7,
+      'surum': 8,
       'zaman': DateTime.now().toIso8601String(),
       'hatalar': <String>[],
     };
@@ -488,6 +488,7 @@ class Analiz {
     final cevre = <Map<String, dynamic>>[];
     double? hat, ormanM, demiryoluM, dere;
     String? dereAd;
+    final suListe = <Map<String, dynamic>>[];
     final gorulen = <String>{};
     void yerEkle(Map e, Map<String, dynamic> t) {
       final ad = (t['name:tr'] ?? t['name'] ?? '').toString();
@@ -547,6 +548,13 @@ class Analiz {
           if (c.length >= 2) {
             sular.add(c);
             final (d, _) = cizgiParsel(c, parsel);
+            const turAdi = {'river': 'Nehir / çay', 'stream': 'Dere', 'canal': 'Kanal', 'ditch': 'Arık / hendek'};
+            suListe.add({
+              'tur': turAdi[t['waterway']] ?? 'Su yolu',
+              'ad': (t['name:tr'] ?? t['name'] ?? '').toString(),
+              'm': d,
+              'mevsimlik': t['intermittent'] == 'yes',
+            });
             if (dere == null || d < dere) {
               dere = d;
               dereAd = t['name']?.toString();
@@ -607,6 +615,19 @@ class Analiz {
     if (ormanM != null) s['orman'] = ormanM;
     if (demiryoluM != null) s['demiryolu'] = demiryoluM;
     if (dere != null) s['dere'] = {'m': dere, if (dereAd != null) 'ad': dereAd};
+    // su yolları: aynı ad ya da aynı türün tekrarlarını at, yakından uzağa
+    suListe.sort((a, b) => (a['m'] as double).compareTo(b['m'] as double));
+    final suSon = <Map<String, dynamic>>[];
+    for (final w in suListe) {
+      final ad = w['ad'] as String;
+      if (ad.isNotEmpty && suSon.any((x) => x['ad'] == ad)) continue;
+      if (ad.isEmpty && suSon.where((x) => x['tur'] == w['tur'] && (x['ad'] as String).isEmpty).isNotEmpty) {
+        continue;
+      }
+      suSon.add(w);
+      if (suSon.length >= 5) break;
+    }
+    s['sular'] = suSon;
     final asfaltlar = yollar.where((e) => asfaltMi(e.tags)).toList();
     final erisim = <String, dynamic>{'durum': 'bekliyor'};
     if (asfaltlar.isNotEmpty) {
@@ -1283,7 +1304,7 @@ way[power=line](around:600,$a);
 out tags geom qt;
 way[railway~"^(rail|light_rail)\$"](around:5000,$a);
 out tags geom qt;
-way[waterway~"^(river|stream|canal|ditch)\$"](around:1200,$a);
+way[waterway~"^(river|stream|canal|ditch)\$"](around:3000,$a);
 out tags geom qt;
 way[landuse=forest](around:800,$a);
 out tags geom qt;
