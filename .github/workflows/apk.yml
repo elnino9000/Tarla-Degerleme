@@ -36,7 +36,14 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          flutter build apk --release --build-name=1.0.${{ github.run_number }} --build-number=${{ github.run_number }} 2>&1 | tee derleme.log
+          for deneme in 1 2 3; do
+            if flutter build apk --release --build-name=1.0.${{ github.run_number }} --build-number=${{ github.run_number }} 2>&1 | tee derleme.log; then
+              exit 0
+            fi
+            echo "Deneme $deneme basarisiz, 20 sn sonra tekrar"
+            sleep 20
+          done
+          exit 1
       - name: Hata kaydini yayinla
         if: failure()
         env:
