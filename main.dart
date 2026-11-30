@@ -1361,10 +1361,6 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
             renk: kMor,
             onTap: () => _ac(Uri.parse('https://e-plan.gov.tr/e-plan/html/imarDurumu.html')),
           ),
-          if (a != null && (a['hatalar'] as List? ?? const []).isNotEmpty) ...[
-            bosluk,
-            _HataKarti(hatalar: (a['hatalar'] as List).map((e) => e.toString()).toList()),
-          ],
           bosluk,
           if (a?['sureler'] is Map && (a!['sureler'] as Map)['toplam'] != null)
             Padding(
