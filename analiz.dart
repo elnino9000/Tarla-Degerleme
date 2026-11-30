@@ -430,7 +430,7 @@ class Analiz {
     void Function(Map<String, dynamic>)? ara,
   }) async {
     final s = <String, dynamic>{
-      'surum': 15,
+      'surum': 16,
       'zaman': DateTime.now().toIso8601String(),
       'hatalar': <String>[],
     };
@@ -828,16 +828,26 @@ class Analiz {
         hata('Bölge verisi alınamadı: $e');
       }
       final ozel = <Map<String, dynamic>>[];
+      final konaklama = <String, int>{};
+      String? sonYerAd;
       for (final ham in bolge) {
         if (ham is! Map) continue;
         final t = ham['tags'] is Map ? Map<String, dynamic>.from(ham['tags']) : <String, dynamic>{};
+        if (ham['type'] == 'count') {
+          final top = int.tryParse('${t['total'] ?? ''}');
+          if (sonYerAd != null && top != null) konaklama[sonYerAd] = top;
+          sonYerAd = null;
+          continue;
+        }
         if (t['place'] != null && ham['type'] == 'node') {
           yerEkle(ham, t);
+          sonYerAd = (t['name:tr'] ?? t['name'] ?? '').toString();
           continue;
         }
         final p = _nokta(ham, y);
         if (p == null) continue;
-        final ad = (t['name:tr'] ?? t['name'] ?? '').toString();
+        var ad = (t['name:tr'] ?? t['name'] ?? '').toString();
+        if (ad.isEmpty && t['natural'] == 'beach') ad = 'Plaj (adı haritada yok)';
         if (ad.isEmpty) continue;
         String? tur;
         if (t['natural'] == 'beach') {
@@ -862,6 +872,11 @@ class Analiz {
         });
       }
       ozel.sort((a, b) => (a['kusM'] as double).compareTo(b['kusM'] as double));
+      for (final yer in yerler) {
+        final k = konaklama[yer['ad']];
+        if (k != null) yer['konaklama'] = k;
+      }
+      teshis['konaklama'] = konaklama;
       final m = await olc('merkezAdres', _merkezler(
         y: y,
         parsel: parsel,
@@ -1380,6 +1395,24 @@ class Analiz {
       sayac[tur] = n + 1;
       ekle(o, tur, 'bolge');
     }
+    // turizm merkezleri: 4 km içinde haritada en az 25 konaklama yeri olan ilçe/kasabalar (100 km)
+    var turizm = 0;
+    for (final m in yerler) {
+      if (turizm >= 3) break;
+      if ((m['kusM'] as double) > 100000) break;
+      if (m['place'] != 'town' && m['place'] != 'city') continue;
+      final k = (m['konaklama'] as int?) ?? 0;
+      if (k < 25) continue;
+      final etiket = 'Turizm merkezi ($k konaklama yeri kayıtlı)';
+      final var_ = secilen.indexWhere((x) =>
+          x['ad'] == m['ad'] && ((x['lat'] as double) - (m['lat'] as double)).abs() < 0.01);
+      if (var_ >= 0) {
+        secilen[var_]['etiket'] = '${secilen[var_]['etiket']} · $etiket';
+      } else {
+        ekle(m, etiket, 'bolge');
+      }
+      turizm++;
+    }
     // kullanıcının eklediği yerler
     for (final o in ozelYerler) {
       final lat = (o['lat'] as num).toDouble(), lon = (o['lon'] as num).toDouble();
@@ -1593,8 +1626,14 @@ out tags qt;
 [out:json][timeout:40];
 node[place~"^(city|town)\$"](around:150000,$a);
 out tags qt;
-nwr[natural=beach][name](around:40000,$a);
+nwr[natural=beach](around:40000,$a);
 out tags center qt;
+node[place~"^(city|town)\$"](around:100000,$a)->.tz;
+foreach.tz->.k(
+  .k out tags qt;
+  nwr(around.k:4000)[tourism~"^(hotel|resort|guest_house|apartment|motel|hostel)\$"];
+  out count;
+);
 nwr[tourism~"^(attraction|museum)\$"][wikidata](around:50000,$a);
 out tags center qt;
 nwr[historic~"^(archaeological_site|castle|ruins)\$"][wikidata](around:50000,$a);

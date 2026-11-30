@@ -489,7 +489,9 @@ class _OnemliYerlerKarti extends StatelessWidget {
           break;
         case 'bolge':
           final tur = (m['etiket'] ?? '').toString();
-          ikon = tur.startsWith('Plaj')
+          ikon = tur.startsWith('Turizm')
+              ? Icons.hotel_rounded
+              : tur.startsWith('Plaj')
               ? Icons.beach_access_rounded
               : tur.startsWith('Havalimanı')
                   ? Icons.flight_rounded
@@ -498,7 +500,7 @@ class _OnemliYerlerKarti extends StatelessWidget {
                       : tur.startsWith('Organize')
                           ? Icons.factory_rounded
                           : Icons.account_balance_rounded;
-          renk = kMavi;
+          renk = tur.startsWith('Turizm') ? kKehribar : kMavi;
           break;
         case 'ozel':
           ikon = Icons.star_rounded;
@@ -514,12 +516,7 @@ class _OnemliYerlerKarti extends StatelessWidget {
       return Padding(
         padding: const EdgeInsets.only(bottom: 12),
         child: Row(children: [
-          Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-                color: renk.withValues(alpha: 0.18), borderRadius: BorderRadius.circular(12)),
-            child: Icon(ikon, color: renk, size: 22),
-          ),
+          _Simge(ikon, renk, boy: 38),
           const SizedBox(width: 12),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -1011,7 +1008,7 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
     super.initState();
     _emsalYukle();
     final a = k.analiz;
-    if (a == null || a['surum'] != 15 || a['bitti'] != true) _calistir();
+    if (a == null || a['surum'] != 16 || a['bitti'] != true) _calistir();
   }
 
   void _git(String bolum) {
@@ -1078,7 +1075,7 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
     } catch (e) {
       sonuc = {
         ...?k.analiz,
-        'surum': 15,
+        'surum': 16,
         'bitti': true,
         'hatalar': ['Analiz yarıda kaldı: $e'],
       };
