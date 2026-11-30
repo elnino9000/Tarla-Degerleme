@@ -1011,7 +1011,7 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
     super.initState();
     _emsalYukle();
     final a = k.analiz;
-    if (a == null || a['surum'] != 14 || a['bitti'] != true) _calistir();
+    if (a == null || a['surum'] != 15 || a['bitti'] != true) _calistir();
   }
 
   void _git(String bolum) {
@@ -1078,7 +1078,7 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
     } catch (e) {
       sonuc = {
         ...?k.analiz,
-        'surum': 14,
+        'surum': 15,
         'bitti': true,
         'hatalar': ['Analiz yarıda kaldı: $e'],
       };
@@ -1436,13 +1436,17 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
         if (nit.isNotEmpty) etiketler.add(etiket(orta(pts), nit, Colors.white));
       }
     }
+    var oncekiBos = false;
     for (final kn in kenarlar) {
-      if (kn['durum'] != 'bos' || kn['dere'] == true || kn['yolParsel'] == true) continue;
       final c = kn['cizgi'];
-      if (c is! List || c.length < 2) continue;
+      if (kn['durum'] != 'bos' || kn['dere'] == true || kn['yolParsel'] == true || c is! List || c.length < 2) {
+        oncekiBos = false;
+        continue;
+      }
       final pts = [for (final p in c) ll(p)];
       yolCizgi.add(Polyline(points: pts, color: yesil, strokeWidth: 6));
-      etiketler.add(etiket(orta(pts), 'Kadastro yolu', yesil));
+      if (!oncekiBos) etiketler.add(etiket(orta(pts), 'Kadastro yolu', yesil));
+      oncekiBos = true;
     }
     for (final y in yollar) {
       final c = y['cizgi'];
@@ -1523,8 +1527,12 @@ class _ParselKutusu extends StatelessWidget {
               renk: kYesil),
         if (nitelik.isNotEmpty) hucre('Nitelik', nitelik),
         if (mevki.isNotEmpty) hucre('Mevki', mevki),
-        if (egim != null)
-          hucre('Eğim', '%${egim.toStringAsFixed(1)} · ${egimSinifi(egim)}'
+        if (egim != null && g?['yeterli'] == false)
+          hucre('Eğim',
+              'Ölçülemez: parsel, uydu yükseklik verisi (${(sayiOku(g!['cozunurluk']) ?? 25).round()} m çözünürlük) için çok dar. Yerinde ya da Google Earth\'te bak.',
+              renk: kSoluk)
+        else if (egim != null)
+          hucre('Eğim', 'yaklaşık %${egim.round()} · ${egimSinifi(egim)}'
               '${(g?['baki'] ?? '').toString().isEmpty ? '' : ' · ${yoneBakar('${g!['baki']}')}'}',
               renk: egimRenk(egim))
         else if (analiz != null && analiz!['bitti'] != true)
@@ -1572,7 +1580,7 @@ class _OlcumKarti extends StatelessWidget {
     // kadastro yolu
     if (e?['durum'] == 'kadastro') {
       ekle(Icons.signpost_rounded, const Color(0xFF2EE6A6), 'Kadastro yolu',
-          'Parselin kadastro yoluna cephesi var (${mesafe(e!['cepheM'])} kenar)');
+          'Kadastro yoluna ${mesafe(e!['cepheM'])} cephesi var (tapuya göre)');
     } else if (e?['kadastroYolM'] != null) {
       ekle(Icons.signpost_rounded, const Color(0xFF2EE6A6), 'Kadastro yolu',
           'Kadastro yola ${mesafe(e!['kadastroYolM'])}');
@@ -2944,7 +2952,8 @@ String _egimKisa(Map? a) {
   if (g == null) return '—';
   final y = sayiOku(g['yuzde']);
   if (y == null) return '—';
-  return '%${y.toStringAsFixed(1)} · ${egimSinifi(y)}';
+  if (g['yeterli'] == false) return 'Ölçülemez (parsel dar)';
+  return 'yaklaşık %${y.round()} · ${egimSinifi(y)}';
 }
 
 String _dereKisa(Map? a) {

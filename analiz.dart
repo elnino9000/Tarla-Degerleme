@@ -430,7 +430,7 @@ class Analiz {
     void Function(Map<String, dynamic>)? ara,
   }) async {
     final s = <String, dynamic>{
-      'surum': 14,
+      'surum': 15,
       'zaman': DateTime.now().toIso8601String(),
       'hatalar': <String>[],
     };
@@ -1102,16 +1102,28 @@ class Analiz {
         final a = poly[i], b = poly[(i + 1) % poly.length];
         final d = b - a;
         final l = d.boy;
-        if (l < 5) continue;
+        if (l < 3) continue;
         var n = XY(-d.y / l, d.x / l);
         final orta = a + d * 0.5;
         if (parselIcinde(orta + n * 1.5, parsel)) n = n * -1;
         kenarAdaylari.add((l, orta, n));
       }
     }
-    kenarAdaylari.sort((a, b) => b.$1.compareTo(a.$1));
+    // Her kenar 10–15 m'lik parçalara bölünür; her parçanın ortasının hemen dışı tapuya sorulur.
+    // Böylece yolun kenarın hangi kısmına baktığı ölçülür (en çok 28 sorgu).
+    final cevre = kenarAdaylari.fold<double>(0, (t, e) => t + e.$1);
+    final adim = math.max(12.0, cevre / 28);
+    final parcalar = <(double, XY, XY)>[];
+    for (final (l, orta, n) in kenarAdaylari) {
+      final yon0 = XY(-n.y, n.x);
+      final bas = orta - yon0 * (l / 2);
+      final adet = math.max(1, (l / adim).round());
+      for (var i = 0; i < adet; i++) {
+        parcalar.add((l / adet, bas + yon0 * (l / adet * (i + 0.5)), n));
+      }
+    }
     final kenarlar = <_Kenar>[];
-    for (final (l, orta, n) in kenarAdaylari.take(6)) {
+    for (final (l, orta, n) in parcalar) {
       final denemeler = <Map<String, dynamic>>[];
       YoklamaSonucu? sonuc;
       for (final m in [4.0, 10.0]) {
@@ -1847,6 +1859,9 @@ out tags center qt;
       'nokta': zz.length,
       'kaynak': kaynak,
       'guven': guven,
+      // parsel, yükseklik verisinin en az iki karesi genişliğinde değilse eğim güvenilir değildir
+      'yeterli': darlik >= cozunurluk * 2,
+      'cozunurluk': cozunurluk,
     };
   }
 
