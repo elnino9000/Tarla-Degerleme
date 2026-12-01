@@ -1050,77 +1050,25 @@ class SonucSayfasi extends StatefulWidget {
 }
 
 class _SonucSayfasiState extends State<SonucSayfasi> {
-  int _sekme = 0;
-
-  /// Detay kartları tek tek gösterilir: üstte sekmeler, kart sağa-sola kaydırılınca da sekme değişir.
+  /// Detay kartları iki sütun halinde yan yana (sekme yok).
   List<Widget> _sekmeliKartlar(Map<String, dynamic> a, Map<String, dynamic> p) {
-    final sekmeler = analizSekmeleri(a, onEkle: _yerEkle, onSil: _yerSil);
-    if (sekmeler.isEmpty) return const [];
-    final secili = _sekme >= sekmeler.length ? sekmeler.length - 1 : _sekme;
+    final kartlar = analizSekmeleri(a, onEkle: _yerEkle, onSil: _yerSil).map((s) => s.$4).toList();
+    if (kartlar.isEmpty) return const [];
+    final sol = <Widget>[], sag = <Widget>[];
+    for (var i = 0; i < kartlar.length; i++) {
+      (i.isEven ? sol : sag).addAll([kartlar[i], const SizedBox(height: 10)]);
+    }
     return [
       if ((a['sit'] as List? ?? const []).isNotEmpty) ...[_SitKarti(analiz: a), const SizedBox(height: 12)],
-      SizedBox(
-        height: 46,
-        child: ListView.separated(
-          scrollDirection: Axis.horizontal,
-          itemCount: sekmeler.length,
-          separatorBuilder: (_, __) => const SizedBox(width: 8),
-          itemBuilder: (_, i) {
-            final s = sekmeler[i];
-            final aktif = i == secili;
-            return GestureDetector(
-              onTap: () => setState(() => _sekme = i),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 200),
-                padding: const EdgeInsets.fromLTRB(6, 6, 14, 6),
-                decoration: BoxDecoration(
-                  gradient: aktif
-                      ? LinearGradient(colors: [s.$3.withValues(alpha: 0.55), s.$3.withValues(alpha: 0.25)])
-                      : null,
-                  color: aktif ? null : kYuzey,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: aktif ? s.$3 : kKenar, width: 1.5),
-                ),
-                child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  _Simge(s.$2, s.$3, boy: 30),
-                  const SizedBox(width: 8),
-                  Text(s.$1,
-                      style: TextStyle(
-                          color: aktif ? Colors.white : kSoluk, fontWeight: FontWeight.w900, fontSize: 15)),
-                ]),
-              ),
-            );
-          },
-        ),
-      ),
-      const SizedBox(height: 10),
-      GestureDetector(
-        onHorizontalDragEnd: (d) {
-          final v = d.primaryVelocity ?? 0;
-          if (v < -200 && secili < sekmeler.length - 1) setState(() => _sekme = secili + 1);
-          if (v > 200 && secili > 0) setState(() => _sekme = secili - 1);
-        },
-        child: AnimatedSwitcher(
-          duration: const Duration(milliseconds: 220),
-          child: KeyedSubtree(key: ValueKey(sekmeler[secili].$1), child: sekmeler[secili].$4),
-        ),
-      ),
-      const SizedBox(height: 6),
-      Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-        for (var i = 0; i < sekmeler.length; i++)
-          Container(
-            width: i == secili ? 18 : 7,
-            height: 7,
-            margin: const EdgeInsets.symmetric(horizontal: 3),
-            decoration: BoxDecoration(
-              color: i == secili ? kYesil : kKenar,
-              borderRadius: BorderRadius.circular(4),
-            ),
-          ),
+      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: sol)),
+        const SizedBox(width: 10),
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: sag)),
       ]),
-      const SizedBox(height: 12),
+      const SizedBox(height: 2),
     ];
   }
+
 
   bool _calisiyor = false;
   String? _durum;
@@ -2594,12 +2542,12 @@ class _Baslik extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 14),
       child: Row(children: [
-        _Simge(ikon, renk, boy: 40),
-        const SizedBox(width: 12),
+        _Simge(ikon, renk, boy: 32),
+        const SizedBox(width: 10),
         Expanded(
           child: Text(yazi,
               style: const TextStyle(
-                  fontSize: 22, fontWeight: FontWeight.w900, color: Colors.white, letterSpacing: -0.3)),
+                  fontSize: 18, fontWeight: FontWeight.w900, color: Colors.white, letterSpacing: -0.3, height: 1.1)),
         ),
       ]),
     );
@@ -3427,16 +3375,16 @@ class _RenkliSatir extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 7),
       child: Row(children: [
-        _Simge(ikon, renk, boy: 36),
-        const SizedBox(width: 14),
+        _Simge(ikon, renk, boy: 30),
+        const SizedBox(width: 10),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(baslik,
                 style: const TextStyle(
-                    fontSize: 13, fontWeight: FontWeight.w800, color: kSoluk)),
+                    fontSize: 12.5, fontWeight: FontWeight.w800, color: kSoluk)),
             Text(yazi,
                 style: const TextStyle(
-                    fontSize: 16, fontWeight: FontWeight.w900, color: Colors.white)),
+                    fontSize: 15, fontWeight: FontWeight.w900, color: Colors.white)),
           ]),
         ),
       ]),
@@ -4230,7 +4178,7 @@ class _Kart extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         gradient: const LinearGradient(
           begin: Alignment.topLeft,
