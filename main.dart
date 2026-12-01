@@ -1050,6 +1050,78 @@ class SonucSayfasi extends StatefulWidget {
 }
 
 class _SonucSayfasiState extends State<SonucSayfasi> {
+  int _sekme = 0;
+
+  /// Detay kartları tek tek gösterilir: üstte sekmeler, kart sağa-sola kaydırılınca da sekme değişir.
+  List<Widget> _sekmeliKartlar(Map<String, dynamic> a, Map<String, dynamic> p) {
+    final sekmeler = analizSekmeleri(a, onEkle: _yerEkle, onSil: _yerSil);
+    if (sekmeler.isEmpty) return const [];
+    final secili = _sekme >= sekmeler.length ? sekmeler.length - 1 : _sekme;
+    return [
+      if ((a['sit'] as List? ?? const []).isNotEmpty) ...[_SitKarti(analiz: a), const SizedBox(height: 12)],
+      SizedBox(
+        height: 46,
+        child: ListView.separated(
+          scrollDirection: Axis.horizontal,
+          itemCount: sekmeler.length,
+          separatorBuilder: (_, __) => const SizedBox(width: 8),
+          itemBuilder: (_, i) {
+            final s = sekmeler[i];
+            final aktif = i == secili;
+            return GestureDetector(
+              onTap: () => setState(() => _sekme = i),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 200),
+                padding: const EdgeInsets.fromLTRB(6, 6, 14, 6),
+                decoration: BoxDecoration(
+                  gradient: aktif
+                      ? LinearGradient(colors: [s.$3.withValues(alpha: 0.55), s.$3.withValues(alpha: 0.25)])
+                      : null,
+                  color: aktif ? null : kYuzey,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: aktif ? s.$3 : kKenar, width: 1.5),
+                ),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  _Simge(s.$2, s.$3, boy: 30),
+                  const SizedBox(width: 8),
+                  Text(s.$1,
+                      style: TextStyle(
+                          color: aktif ? Colors.white : kSoluk, fontWeight: FontWeight.w900, fontSize: 15)),
+                ]),
+              ),
+            );
+          },
+        ),
+      ),
+      const SizedBox(height: 10),
+      GestureDetector(
+        onHorizontalDragEnd: (d) {
+          final v = d.primaryVelocity ?? 0;
+          if (v < -200 && secili < sekmeler.length - 1) setState(() => _sekme = secili + 1);
+          if (v > 200 && secili > 0) setState(() => _sekme = secili - 1);
+        },
+        child: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 220),
+          child: KeyedSubtree(key: ValueKey(sekmeler[secili].$1), child: sekmeler[secili].$4),
+        ),
+      ),
+      const SizedBox(height: 6),
+      Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+        for (var i = 0; i < sekmeler.length; i++)
+          Container(
+            width: i == secili ? 18 : 7,
+            height: 7,
+            margin: const EdgeInsets.symmetric(horizontal: 3),
+            decoration: BoxDecoration(
+              color: i == secili ? kYesil : kKenar,
+              borderRadius: BorderRadius.circular(4),
+            ),
+          ),
+      ]),
+      const SizedBox(height: 12),
+    ];
+  }
+
   bool _calisiyor = false;
   String? _durum;
   int _sn = 0;
@@ -1359,7 +1431,7 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 48),
         children: [
-          _Harita(rings: rings, yukseklik: 360, ekler: a == null ? const [] : _katmanlar(a)),
+          _Harita(rings: rings, yukseklik: 280, ekler: a == null ? const [] : _katmanlar(a)),
           bosluk,
           if (mk != null)
             Row(children: [
@@ -1387,9 +1459,7 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
           _ParselKutusu(kayit: k, p: p, analiz: a),
           bosluk,
           if (_calisiyor) ...[_IlerlemeKarti(durum: '${_durum ?? 'Analiz ediliyor...'}  ($_sn sn)'), bosluk],
-          if (a != null)
-            for (final grup in analizKartGruplari(a, k, p, onEkle: _yerEkle, onSil: _yerSil))
-              for (final kart in grup) ...[kart, bosluk],
+          if (a != null) ..._sekmeliKartlar(a, p),
           bosluk,
           _KucukDugme(
             yazi: 'WhatsApp\'tan gönder',
@@ -1499,6 +1569,21 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
 }
 
 /// Analiz kartları, mantıklı sırayla ve her bilgi tek yerde. Rapor görselinde her grup bir sayfa olur.
+/// Sonuç ekranındaki sekmeler: (ad, simge, renk, kart). Yalnızca bilgisi olanlar.
+List<(String, IconData, Color, Widget)> analizSekmeleri(Map<String, dynamic> a,
+    {VoidCallback? onEkle, void Function(Map)? onSil}) {
+  return [
+    if (_erisimVeriVar(a)) ('Yol cephesi', Icons.signpost_rounded, kYesil, _ErisimKarti(analiz: a)),
+    if (a['merkezler'] != null)
+      ('Yakın yerler', Icons.near_me_rounded, kMor, _OnemliYerlerKarti(analiz: a, onEkle: onEkle, onSil: onSil)),
+    if (_degerVar(a)) ('Projeler', Icons.trending_up_rounded, kYesil, _DegerKarti(analiz: a)),
+    if (_altyapiVar(a)) ('Altyapı', Icons.bolt_rounded, kKehribar, _AltyapiKarti(analiz: a)),
+    if ((a['yollar'] as List? ?? const []).isNotEmpty)
+      ('Yollar', Icons.route_rounded, kMavi, _YollarKarti(analiz: a)),
+    if (_tesisVar(a)) ('Çevre', Icons.factory_rounded, kMor, _TesislerKarti(analiz: a)),
+  ];
+}
+
 List<List<Widget>> analizKartGruplari(Map<String, dynamic> a, Kayit k, Map<String, dynamic> p,
     {VoidCallback? onEkle, void Function(Map)? onSil}) {
   final g = <List<Widget>>[
@@ -1666,22 +1751,12 @@ class _ParselKutusu extends StatelessWidget {
     final alan = kayit.alan;
     final nitelik = '${p['nitelik'] ?? ''}'.trim();
     final mevki = '${p['mevkii'] ?? p['mevki'] ?? p['Mevkii'] ?? ''}'.trim();
-    Widget hucre(String baslik, String deger, {Color renk = Colors.white}) => Padding(
-          padding: const EdgeInsets.symmetric(vertical: 7),
-          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            SizedBox(
-              width: 112,
-              child: Text(baslik,
-                  style: const TextStyle(color: kSoluk, fontWeight: FontWeight.w800, fontSize: 15)),
-            ),
-            Expanded(
-              child: Text(deger,
-                  style: TextStyle(color: renk, fontWeight: FontWeight.w900, fontSize: 17)),
-            ),
-          ]),
-        );
-    return _Kart(
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+    Widget hucre(String baslik, String deger, {Color renk = Colors.white}) =>
+        _Hucre(baslik, deger, renk, genis: deger.length > 24);
+    return LayoutBuilder(
+      builder: (context, kutu) {
+        final ikili = (kutu.maxWidth - 10) / 2;
+        final hepsi = [
         hucre('Ada / Parsel', '${kayit.ada} / ${kayit.parsel}'),
         hucre('Yer', '${kayit.mahalle} · ${kayit.ilce} / ${kayit.il}'),
         if (alan != null)
@@ -1690,7 +1765,12 @@ class _ParselKutusu extends StatelessWidget {
         if (nitelik.isNotEmpty) hucre('Nitelik', nitelik),
         if (mevki.isNotEmpty) hucre('Mevki', mevki),
         ..._ekSatirlar(hucre),
-      ]),
+        ];
+        return Wrap(spacing: 10, runSpacing: 10, children: [
+          for (final w in hepsi)
+            SizedBox(width: (w is _Hucre && !w.genis) ? ikili : kutu.maxWidth, child: w),
+        ]);
+      },
     );
   }
 
@@ -1716,7 +1796,7 @@ class _ParselKutusu extends StatelessWidget {
           renk: kd.$2));
       if (yk.$1 <= 300) {
         l.add(const Padding(
-          padding: EdgeInsets.only(left: 112, bottom: 4),
+          padding: EdgeInsets.symmetric(horizontal: 4),
           child: Text(
               'Valilik köy yerleşik alanı sınırını belirlemişse, en dış evlerden 100 m (il kararıyla 300 m) içinde ruhsatsız ev yapılabilir (İmar Kanunu m.27). Sınırı il özel idaresinden sor.',
               style: TextStyle(color: kSoluk, fontWeight: FontWeight.w700, fontSize: 12.5)),
@@ -1750,6 +1830,38 @@ class _ParselKutusu extends StatelessWidget {
       }
     }
     return l;
+  }
+}
+
+/// Parsel bilgisi kutucuğu (iki sütunlu düzen; uzun bilgi tam genişlik).
+class _Hucre extends StatelessWidget {
+  final String baslik, deger;
+  final Color renk;
+  final bool genis;
+  const _Hucre(this.baslik, this.deger, this.renk, {this.genis = false});
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 11, 14, 12),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            renk == Colors.white ? const Color(0xFF1C2244) : renk.withValues(alpha: 0.18),
+            const Color(0xFF10142A),
+          ],
+        ),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+            color: renk == Colors.white ? kKenar : renk.withValues(alpha: 0.5), width: 1.2),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(baslik, style: const TextStyle(color: kSoluk, fontWeight: FontWeight.w800, fontSize: 13)),
+        const SizedBox(height: 3),
+        Text(deger, style: TextStyle(color: renk, fontWeight: FontWeight.w900, fontSize: 17, height: 1.2)),
+      ]),
+    );
   }
 }
 
