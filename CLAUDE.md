@@ -11,4 +11,5 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
 5. Tapuda niteliği arsa, ev/bina/kargir/ahşap/konut, depo, ahır, ağıl olan parseller kullanıcının kararıyla
    "İmar izinli yerler" listesinde gösterilir (kaynak: tapu kaydı, mesafe ve ada/parsel ile).
    Bu liste, sorgulanan parselin kendisi için imar / köy içi hükmü vermez.
-6. Yasal kurallar (bağ evi, bölünme sınırı) yalnızca şartın sağlandığını söyler, "yapılabilir" kararı vermez.
+6. Alan büyüklüğü ya da kadastro yolu cephesinden imar / yapı izni sonucu çıkarılmaz (bağ evi satırı yoktur).
+   Parselin niteliği her yerde tapuda ne yazıyorsa o yazılır.
