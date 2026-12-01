@@ -1008,7 +1008,7 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
     super.initState();
     _emsalYukle();
     final a = k.analiz;
-    if (a == null || a['surum'] != 16 || a['bitti'] != true) _calistir();
+    if (a == null || a['surum'] != 17 || a['bitti'] != true) _calistir();
   }
 
   void _git(String bolum) {
@@ -1334,6 +1334,10 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
           if (_calisiyor) ...[_IlerlemeKarti(durum: '${_durum ?? 'Analiz ediliyor...'}  ($_sn sn)'), bosluk],
           _OlcumKarti(analiz: a),
           if (a != null) ...[
+            bosluk,
+            _EgimKarti(analiz: a),
+            bosluk,
+            _YapilasmaKarti(analiz: a, kayit: k, p: p),
             if (_erisimVeriVar(a)) ...[bosluk, _ErisimKarti(analiz: a)],
             if ((a['yollar'] as List? ?? const []).isNotEmpty) ...[bosluk, _YollarKarti(analiz: a)],
             if (a['merkezler'] != null) ...[
@@ -1526,7 +1530,8 @@ class _ParselKutusu extends StatelessWidget {
               renk: kSoluk)
         else if (egim != null)
           hucre('Eğim', 'yaklaşık %${egim.round()} · ${egimSinifi(egim)}'
-              '${(g?['baki'] ?? '').toString().isEmpty ? '' : ' · ${yoneBakar('${g!['baki']}')}'}',
+              '${g?['tahmini'] == true ? ' (tahmini)' : ''}'
+              '${(g?['baki'] ?? '').toString().isEmpty || g?['baki'] == 'düz' ? '' : ' · ${yoneBakar('${g!['baki']}')}'}',
               renk: egimRenk(egim))
         else if (analiz != null && analiz!['bitti'] != true)
           hucre('Eğim', 'hesaplanıyor...', renk: kSoluk),
@@ -2568,6 +2573,7 @@ class _EgimKarti extends StatelessWidget {
   Widget build(BuildContext context) {
     final e = analiz['egim'] as Map?;
     if (e == null) {
+      if (analiz['bitti'] != true) return const _BekleKarti('Eğim ölçülüyor...');
       return const _Kart(
           child: Text('Eğim hesaplanamadı. Yenile düğmesiyle tekrar dene.',
               style: TextStyle(color: kKehribar, fontWeight: FontWeight.w800)));
@@ -2578,6 +2584,48 @@ class _EgimKarti extends StatelessWidget {
     final bakiYazi = baki == 'düz' || baki.isEmpty
         ? 'Düz (belirgin yön yok)'
         : '${baki[0].toUpperCase()}${baki.substring(1)} (${yoneBakar(baki)})';
+    final genel = sayiOku(e['genelYuzde']);
+    final dik = sayiOku(e['enDik']);
+    final dag = e['dagilim'] as Map?;
+    Widget dagilimCubugu(Map d) {
+      final parcalar = [
+        ('Düz / hafif', sayiOku(d['duz']) ?? 0, kYesil),
+        ('Orta', sayiOku(d['orta']) ?? 0, kKehribar),
+        ('Dik', sayiOku(d['dik']) ?? 0, const Color(0xFFFF8A4D)),
+        ('Çok dik', sayiOku(d['cokDik']) ?? 0, kKirmizi),
+      ].where((p) => p.$2 >= 0.5).toList();
+      return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('Arazinin ne kadarı ne eğimde',
+            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: kSoluk)),
+        const SizedBox(height: 8),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(10),
+          child: SizedBox(
+            height: 18,
+            child: Row(children: [
+              for (final p in parcalar)
+                Expanded(flex: (p.$2 * 10).round() < 1 ? 1 : (p.$2 * 10).round(), child: Container(color: p.$3)),
+            ]),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Wrap(spacing: 14, runSpacing: 6, children: [
+          for (final p in parcalar)
+            Row(mainAxisSize: MainAxisSize.min, children: [
+              Container(
+                  width: 12,
+                  height: 12,
+                  decoration: BoxDecoration(color: p.$3, borderRadius: BorderRadius.circular(4))),
+              const SizedBox(width: 6),
+              Text('${p.$1} %${p.$2.round()}',
+                  style: const TextStyle(
+                      fontSize: 14, fontWeight: FontWeight.w900, color: Colors.white)),
+            ]),
+        ]),
+        const SizedBox(height: 10),
+      ]);
+    }
+
     return _Kart(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         const _Baslik(Icons.terrain_rounded, kYesil, 'Eğim'),
@@ -2586,13 +2634,32 @@ class _EgimKarti extends StatelessWidget {
               style: TextStyle(
                   fontSize: 46, height: 1, fontWeight: FontWeight.w900, color: renk)),
           const SizedBox(width: 10),
-          Padding(
-            padding: const EdgeInsets.only(bottom: 4),
-            child: Text(egimSinifi(y),
-                style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: renk)),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Text('${egimSinifi(y)}${e['tahmini'] == true ? ' (tahmini)' : ''}',
+                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: renk)),
+            ),
           ),
         ]),
-        const SizedBox(height: 12),
+        const Padding(
+          padding: EdgeInsets.only(top: 4, bottom: 8),
+          child: Text('Ortalama eğim',
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: kSoluk)),
+        ),
+        if (dag != null) dagilimCubugu(dag),
+        if (dik != null)
+          _RenkliSatir(
+              ikon: Icons.trending_up_rounded,
+              renk: egimRenk(dik),
+              baslik: 'En dik bölüm',
+              yazi: 'yaklaşık %${dik.round()} · ${egimSinifi(dik)}'),
+        if (genel != null)
+          _RenkliSatir(
+              ikon: Icons.straighten_rounded,
+              renk: kMavi,
+              baslik: 'Uçtan uca genel eğim',
+              yazi: '%${sayi(genel, ondalik: 1)}'),
         _RenkliSatir(
             ikon: Icons.explore_rounded, renk: kMavi, baslik: 'Baktığı yön', yazi: bakiYazi),
         _RenkliSatir(
@@ -2611,14 +2678,208 @@ class _EgimKarti extends StatelessWidget {
             baslik: 'Güvenilirlik',
             yazi: (e['guven'] ?? '').toString()),
         const SizedBox(height: 6),
-        Text('Kaynak: ${e['kaynak']} · ${e['nokta']} nokta ölçüldü',
+        Text(
+            'Kaynak: ${e['kaynak']} · ${e['nokta']} nokta'
+            '${e['aralik'] == null ? '' : ', her ${(sayiOku(e['aralik']) ?? 0).round()} m\'de bir'} ölçüldü',
             style: const TextStyle(fontSize: 13, color: kSoluk, fontWeight: FontWeight.w700)),
         const SizedBox(height: 4),
         const Text(
-            'Haritada kırmızı ok en yüksek, mavi ok en alçak ölçüm noktası. Google anahtarı Ayarlar\'dan girilirse Google verisi kullanılır.',
+            'Uydu yükseklik verisinden hesaplanır, yaklaşık değerdir. Google anahtarı Ayarlar\'dan girilirse Google verisi kullanılır.',
             style: TextStyle(fontSize: 12.5, color: kSoluk, fontWeight: FontWeight.w600)),
       ]),
     );
+  }
+}
+
+const _buyuksehirler = {
+  'adana', 'ankara', 'antalya', 'aydın', 'balıkesir', 'bursa', 'denizli', 'diyarbakır',
+  'erzurum', 'eskişehir', 'gaziantep', 'hatay', 'istanbul', 'izmir', 'kahramanmaraş',
+  'kayseri', 'kocaeli', 'konya', 'malatya', 'manisa', 'mardin', 'mersin', 'muğla', 'ordu',
+  'sakarya', 'samsun', 'şanlıurfa', 'tekirdağ', 'trabzon', 'van',
+};
+
+/// durum: 1 uygun, 0 kontrol et, -1 uygun değil
+class _KuralSatiri extends StatelessWidget {
+  final int durum;
+  final String baslik, yazi;
+  const _KuralSatiri(this.durum, this.baslik, this.yazi);
+  @override
+  Widget build(BuildContext context) {
+    final (ikon, renk) = durum > 0
+        ? (Icons.check_circle_rounded, kYesil)
+        : durum < 0
+            ? (Icons.cancel_rounded, kKirmizi)
+            : (Icons.error_rounded, kKehribar);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 7),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Icon(ikon, color: renk, size: 30),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(baslik,
+                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: kSoluk)),
+            Text(yazi,
+                style: const TextStyle(
+                    fontSize: 16, fontWeight: FontWeight.w900, color: Colors.white)),
+          ]),
+        ),
+      ]),
+    );
+  }
+}
+
+class _YapilasmaKarti extends StatelessWidget {
+  final Map<String, dynamic> analiz;
+  final Kayit kayit;
+  final Map<String, dynamic> p;
+  const _YapilasmaKarti({required this.analiz, required this.kayit, required this.p});
+
+  @override
+  Widget build(BuildContext context) {
+    final a = analiz;
+    final bitti = a['bitti'] == true;
+    final alan = kayit.alan;
+    const not = TextStyle(fontSize: 13, color: kSoluk, fontWeight: FontWeight.w700);
+    const altBaslik = TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: Colors.white);
+    final c = <Widget>[
+      const _Baslik(Icons.home_work_rounded, kMor, 'Yapılaşma ve imar'),
+    ];
+
+    // ---------------- bağ evi
+    c.add(const Text('Tarlaya bağ evi yapılabilir mi?', style: altBaslik));
+    if (alan == null) {
+      c.add(const _KuralSatiri(0, 'Parsel büyüklüğü', 'Tapu alanı bilgisi yok'));
+    } else if (alan >= 5000) {
+      c.add(_KuralSatiri(1, 'Parsel en az 5.000 m² olmalı', '${sayi(alan)} m² · şart sağlanıyor'));
+    } else {
+      c.add(_KuralSatiri(-1, 'Parsel en az 5.000 m² olmalı',
+          '${sayi(alan)} m² · küçük, bağ evi izni çıkmaz'));
+    }
+    final e = a['erisim'] as Map?;
+    final durum = e?['durum'];
+    final cephe = sayiOku(e?['cepheM']);
+    if (durum == 'kadastro' && cephe != null) {
+      c.add(_KuralSatiri(
+          cephe >= 25 ? 1 : 0,
+          'Kadastro yoluna cephe',
+          cephe >= 25
+              ? '${sayi(cephe)} m cephe var (tapuya göre)'
+              : '${sayi(cephe)} m cephe var; kaynaklarda en az 25 m geçiyor, belediyeye sor'));
+    } else if (durum == 'fiili' || durum == 'yok') {
+      c.add(const _KuralSatiri(-1, 'Kadastro yoluna cephe',
+          'Cephe görünmüyor. Komşudan geçit hakkı bu şartı karşılamaz'));
+    } else if (!bitti) {
+      c.add(const _KuralSatiri(0, 'Kadastro yoluna cephe', 'ölçülüyor...'));
+    } else {
+      c.add(const _KuralSatiri(0, 'Kadastro yoluna cephe', 'Tapu Kadastro yanıt vermedi, ölçülemedi'));
+    }
+    if (alan != null && alan >= 5000) {
+      final hak = alan * 0.05 < 250 ? alan * 0.05 : 250.0;
+      c.add(_KuralSatiri(1, 'Yapılabilecek ev',
+          'En çok ${sayi(hak)} m² (parselin %5\'i, en çok 250 m²) · en çok 6,50 m yükseklik'));
+    }
+    c.add(const Padding(
+      padding: EdgeInsets.only(top: 2, bottom: 12),
+      child: Text(
+          'Yola ve komşu parsele en az 5 m çekme. Önce Tarım Müdürlüğü uygun görüşü, sonra belediye ruhsatı gerekir. Çevre düzeni planı varsa onun kuralı geçerlidir.',
+          style: not),
+    ));
+
+    // ---------------- köy yerleşik alanı ve civarı
+    c.add(const Text('Köy yerleşik alanı ve civarı', style: altBaslik));
+    final ky = a['koyYerlesim'] as Map?;
+    final m = sayiOku(ky?['m']);
+    final tur = ky?['tur'];
+    if (tur == 'icinde' || (m != null && m < 1)) {
+      c.add(const _KuralSatiri(1, 'Köy evlerine uzaklık', 'Parsel köy yerleşim alanının içinde görünüyor'));
+    } else if (m != null) {
+      final ne = tur == 'kadastrosuz' ? 'kadastrosu yapılmamış köy alanına' : 'köydeki ilk yapı parseline';
+      if (m <= 100) {
+        c.add(_KuralSatiri(1, 'Köy evlerine uzaklık',
+            'Yaklaşık ${mesafe(m)} ($ne) · köy civarı sınırı (100 m) içinde olabilir'));
+      } else if (m <= 300) {
+        c.add(_KuralSatiri(0, 'Köy evlerine uzaklık',
+            'Yaklaşık ${mesafe(m)} ($ne) · ancak il genel meclisi civarı 300 m\'ye çıkardıysa köy civarında'));
+      } else {
+        c.add(_KuralSatiri(-1, 'Köy evlerine uzaklık',
+            'Yaklaşık ${mesafe(m)} ($ne) · köy civarı sınırının (en çok 300 m) dışında'));
+      }
+    } else if (!bitti) {
+      c.add(const _KuralSatiri(0, 'Köy evlerine uzaklık', 'ölçülüyor...'));
+    } else {
+      c.add(_KuralSatiri(0, 'Köy evlerine uzaklık',
+          tur == 'bilinmiyor' ? 'Tapu Kadastro yanıt vermedi, ölçülemedi' : 'Köye doğru yapı kaydı bulunamadı · bilgi yok'));
+    }
+    c.add(const Padding(
+      padding: EdgeInsets.only(top: 2, bottom: 6),
+      child: Text(
+          'Köy yerleşik alanı: köyün en dıştaki evlerinin dış kenarından çizilen çizginin içi. Köy civarı: bu çizgiden en çok 300 m dışarısı (300 m için valilik tespiti ve il genel meclisi kararı gerekir, yoksa 100 m). Burada konut için ruhsat aranmaz; valilik proje onayı ve muhtarlığa bildirim yeterli. En çok 2 kat, parselin en çok %40\'ı.',
+          style: not),
+    ));
+    if (alan != null && alan >= 1500) {
+      c.add(const _KuralSatiri(1, 'Köy alanındaysa hisseli parselde',
+          '1.500 m² üstü hisseli parselde hissedar sayısınca en çok 3 ev (her biri en çok 250 m²)'));
+    }
+    if (_buyuksehirler.contains(trKucuk(kayit.il).trim())) {
+      c.add(Padding(
+        padding: const EdgeInsets.only(top: 4),
+        child: Text(
+            '${kayit.il} büyükşehir: köyler mahalle oldu. Nüfusu 5.000\'in altındaki mahallenin kırsal sayılmasına büyükşehir meclisi karar verir; kırsal sayılmazsa bu köy kuralları uygulanmaz.',
+            style: const TextStyle(fontSize: 13.5, color: kKehribar, fontWeight: FontWeight.w800)),
+      ));
+    }
+    c.add(const Padding(
+      padding: EdgeInsets.only(top: 4, bottom: 12),
+      child: Text('Mesafe tapuda köy yönündeki ilk yapı parseline göre yaklaşık ölçüldü. Resmi sınırı valilik / il özel idaresi belirler.',
+          style: not),
+    ));
+
+    // ---------------- bölünebilirlik
+    c.add(const Text('Bölünebilir mi? (satarken önemli)', style: altBaslik));
+    if (alan == null) {
+      c.add(const _KuralSatiri(0, 'Bölünme', 'Tapu alanı bilgisi yok'));
+    } else {
+      for (final s in const [
+        (20000.0, 'Mutlak / marjinal tarım arazisi ise (20 dönüm sınırı)'),
+        (5000.0, 'Dikili arazi ise: bağ, bahçe, meyve (5 dönüm sınırı)'),
+        (3000.0, 'Örtü altı ise: sera (3 dönüm sınırı)'),
+      ]) {
+        final parca = (alan / s.$1).floor();
+        c.add(_KuralSatiri(
+            parca >= 2 ? 1 : -1,
+            s.$2,
+            parca >= 2 ? 'En çok $parca parçaya bölünebilir' : 'Bölünemez'));
+      }
+    }
+    c.add(const Padding(
+      padding: EdgeInsets.only(top: 2, bottom: 12),
+      child: Text('Arazinin türünü (mutlak, dikili vb.) Tarım Müdürlüğü belirler. Bakanlık bu sınırları yükseltebilir.',
+          style: not),
+    ));
+
+    // ---------------- nüfus
+    c.add(const Text('Köy nüfusu', style: altBaslik));
+    final n = a['koyNufus'] as Map?;
+    if (n == null) {
+      c.add(_KuralSatiri(0, 'Nüfus', bitti ? 'bilgi yok' : 'aranıyor...'));
+    } else {
+      final yil = int.tryParse('${n['yil'] ?? ''}');
+      final say = sayi(n['nufus'] as num);
+      if (yil != null && yil >= 2025) {
+        c.add(_KuralSatiri(1, 'Nüfus ($yil)', '$say kişi · ${n['kaynak'] ?? ''}'));
+      } else {
+        c.add(_KuralSatiri(0, 'Nüfus (${yil ?? 'yılı belirsiz'})',
+            '$say kişi · eski veri. TÜİK\'in 31.12.2025 sonuçları henüz uygulamaya bağlanmadı'));
+      }
+    }
+    c.add(const Padding(
+      padding: EdgeInsets.only(top: 10),
+      child: Text(
+          'Dayanak: Plansız Alanlar İmar Yönetmeliği (11.07.2021 değişikliği), İmar Kanunu m.27, 5403 sayılı Kanun m.8. Bunlar genel kurallardır; almadan önce belediye, Tarım Müdürlüğü ya da bir avukata danış.',
+          style: TextStyle(fontSize: 12.5, color: kSoluk, fontWeight: FontWeight.w600)),
+    ));
+    return _Kart(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: c));
   }
 }
 

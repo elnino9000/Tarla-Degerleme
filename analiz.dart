@@ -430,7 +430,7 @@ class Analiz {
     void Function(Map<String, dynamic>)? ara,
   }) async {
     final s = <String, dynamic>{
-      'surum': 16,
+      'surum': 17,
       'zaman': DateTime.now().toIso8601String(),
       'hatalar': <String>[],
     };
@@ -1777,6 +1777,48 @@ out tags center qt;
         .toList();
   }
 
+  /// Yükseklikleri parça parça ister (Google 200'lük, OpenTopoData 100'lük paket).
+  static Future<(List<double?>, String)> _yukseklikler(List<LatLng> ll, String? googleAnahtar) async {
+    final google = googleAnahtar != null && googleAnahtar.trim().isNotEmpty;
+    if (google) {
+      final z = <double?>[];
+      for (var i = 0; i < ll.length; i += 200) {
+        final parca = ll.sublist(i, math.min(i + 200, ll.length));
+        final loc = parca
+            .map((p) => '${p.latitude.toStringAsFixed(6)},${p.longitude.toStringAsFixed(6)}')
+            .join('|');
+        final r = await http
+            .get(Uri.parse(
+                'https://maps.googleapis.com/maps/api/elevation/json?locations=$loc&key=${googleAnahtar!.trim()}'))
+            .timeout(const Duration(seconds: 20));
+        final j = jsonDecode(r.body);
+        if (j['status'] != 'OK') {
+          throw Exception('Google: ${j['status']} ${j['error_message'] ?? ''}');
+        }
+        z.addAll((j['results'] as List).map((e) => (e['elevation'] as num?)?.toDouble()));
+      }
+      return (z, 'Google Elevation');
+    }
+    Future<List<double?>> hepsi(String veri) async {
+      final z = <double?>[];
+      for (var i = 0; i < ll.length; i += 100) {
+        if (i > 0) await Future.delayed(const Duration(milliseconds: 1100));
+        z.addAll(await _opentopo(veri, ll.sublist(i, math.min(i + 100, ll.length))));
+      }
+      return z;
+    }
+
+    var z = await hepsi('eudem25m');
+    if (z.where((e) => e == null).length > z.length ~/ 10) {
+      await Future.delayed(const Duration(milliseconds: 1100));
+      return (await hepsi('srtm30m'), 'SRTM 30 m (OpenTopoData)');
+    }
+    return (z, 'EU-DEM 25 m (OpenTopoData)');
+  }
+
+  /// Eğim: parselin üstüne düzenli bir ızgara atılır, her noktada komşularıyla
+  /// yerel eğim hesaplanır (ortalama, en dik bölüm, dağılım). Ayrıca tüm parsele
+  /// oturtulan düzlemden genel eğim ve baktığı yön çıkarılır.
   static Future<Map<String, dynamic>> _egim(
       Yerel y, List<List<XY>> parsel, String? googleAnahtar) async {
     final tum = parsel.expand((p) => p).toList();
@@ -1788,62 +1830,58 @@ out tags center qt;
       minY = math.min(minY, p.y);
       maxY = math.max(maxY, p.y);
     }
-    final genislik = math.max(maxX - minX, maxY - minY);
     final darlik = math.min(maxX - minX, maxY - minY);
     final google = googleAnahtar != null && googleAnahtar.trim().isNotEmpty;
     final cozunurluk = google ? 30.0 : 25.0;
 
-    var noktalar = <XY>[];
-    final adim = math.max(8.0, genislik / 9);
-    for (var x = minX; x <= maxX + 0.01; x += adim) {
-      for (var yy = minY; yy <= maxY + 0.01; yy += adim) {
-        final p = XY(x, yy);
-        if (parselIcinde(p, parsel)) noktalar.add(p);
-      }
+    // ızgara aralığı: veri çözünürlüğü kadar, dar parselde daha sık (en az 8 m)
+    var s = math.max(8.0, math.min(cozunurluk, darlik / 3));
+    final sinir = google ? 400 : 300;
+    int nx() => ((maxX - minX) / s).ceil() + 3;
+    int ny() => ((maxY - minY) / s).ceil() + 3;
+    while (nx() * ny() > sinir) {
+      s *= 1.15;
     }
-    noktalar.addAll(tum);
-    if (noktalar.length > 100) {
-      final k = (noktalar.length / 100).ceil();
-      noktalar = [for (var i = 0; i < noktalar.length; i += k) noktalar[i]];
+    final gx = nx(), gy = ny();
+    final x0 = minX - s, y0 = minY - s;
+    final izgara = <XY>[
+      for (var j = 0; j < gy; j++)
+        for (var i = 0; i < gx; i++) XY(x0 + i * s, y0 + j * s)
+    ];
+    final (zHam, kaynak) = await _yukseklikler(izgara.map(y.geri).toList(), googleAnahtar);
+    double? z(int i, int j) {
+      if (i < 0 || j < 0 || i >= gx || j >= gy) return null;
+      final k = j * gx + i;
+      return k < zHam.length ? zHam[k] : null;
     }
-    final ll = noktalar.map(y.geri).toList();
 
-    List<double?> z;
-    String kaynak;
-    if (google) {
-      final loc = ll
-          .map((p) => '${p.latitude.toStringAsFixed(6)},${p.longitude.toStringAsFixed(6)}')
-          .join('|');
-      final r = await http
-          .get(Uri.parse(
-              'https://maps.googleapis.com/maps/api/elevation/json?locations=$loc&key=${googleAnahtar!.trim()}'))
-          .timeout(const Duration(seconds: 15));
-      final j = jsonDecode(r.body);
-      if (j['status'] != 'OK') {
-        throw Exception('Google: ${j['status']} ${j['error_message'] ?? ''}');
-      }
-      z = (j['results'] as List).map((e) => (e['elevation'] as num?)?.toDouble()).toList();
-      kaynak = 'Google Elevation';
-    } else {
-      z = await _opentopo('eudem25m', ll);
-      kaynak = 'EU-DEM 25 m (OpenTopoData)';
-      if (z.any((e) => e == null)) {
-        await Future.delayed(const Duration(milliseconds: 1000));
-        z = await _opentopo('srtm30m', ll);
-        kaynak = 'SRTM 30 m (OpenTopoData)';
-      }
-    }
+    // parsele ait noktalar: içinde ya da kenara yarım aralıktan yakın
+    final yerel = <double>[];
     final pts = <XY>[];
     final zz = <double>[];
-    for (var i = 0; i < z.length && i < noktalar.length; i++) {
-      final v = z[i];
-      if (v != null) {
-        pts.add(noktalar[i]);
+    var dikMax = -1.0;
+    XY? dikNokta;
+    for (var j = 0; j < gy; j++) {
+      for (var i = 0; i < gx; i++) {
+        final p = izgara[j * gx + i];
+        final v = z(i, j);
+        if (v == null || noktaParsel(p, parsel) > s / 2) continue;
+        pts.add(p);
         zz.add(v);
+        final dx1 = z(i + 1, j), dx0 = z(i - 1, j), dy1 = z(i, j + 1), dy0 = z(i, j - 1);
+        if (dx1 == null || dx0 == null || dy1 == null || dy0 == null) continue;
+        final gxz = (dx1 - dx0) / (2 * s), gyz = (dy1 - dy0) / (2 * s);
+        final e = math.sqrt(gxz * gxz + gyz * gyz) * 100;
+        yerel.add(e);
+        if (e > dikMax) {
+          dikMax = e;
+          dikNokta = p;
+        }
       }
     }
     if (zz.length < 3) throw Exception('yükseklik verisi gelmedi');
 
+    // genel düzlem (yön için)
     double sxx = 0, sxy = 0, syy = 0, sx = 0, sy = 0, sz = 0, sxz = 0, syz = 0;
     final n = zz.length.toDouble();
     for (var i = 0; i < zz.length; i++) {
@@ -1867,22 +1905,40 @@ out tags center qt;
       a = det3([sxz, sxy, sx, syz, syy, sy, sz, sy, n]) / d;
       b = det3([sxx, sxz, sx, sxy, syz, sy, sx, sz, n]) / d;
     }
-    final yuzde = math.sqrt(a * a + b * b) * 100;
+    final genel = math.sqrt(a * a + b * b) * 100;
     final azimut = (math.atan2(-a, -b) * 180 / math.pi + 360) % 360;
     const yonler = [
       'kuzey', 'kuzeydoğu', 'doğu', 'güneydoğu',
       'güney', 'güneybatı', 'batı', 'kuzeybatı'
     ];
     final yon = yonler[((azimut + 22.5) % 360 ~/ 45)];
+
+    // yerel eğim istatistiği
+    double? ortalama, enDik;
+    final dagilim = <String, double>{};
+    if (yerel.isNotEmpty) {
+      ortalama = yerel.reduce((x, y) => x + y) / yerel.length;
+      final sirali = [...yerel]..sort();
+      enDik = sirali[((sirali.length - 1) * 0.9).round()];
+      int say(bool Function(double) f) => yerel.where(f).length;
+      final top = yerel.length.toDouble();
+      dagilim['duz'] = say((e) => e < 6) * 100 / top;
+      dagilim['orta'] = say((e) => e >= 6 && e < 12) * 100 / top;
+      dagilim['dik'] = say((e) => e >= 12 && e < 20) * 100 / top;
+      dagilim['cokDik'] = say((e) => e >= 20) * 100 / top;
+    }
+    final yuzde = ortalama ?? genel;
+
     var iMin = 0, iMax = 0;
     for (var i = 1; i < zz.length; i++) {
       if (zz[i] < zz[iMin]) iMin = i;
       if (zz[i] > zz[iMax]) iMax = i;
     }
     final enAlcak = y.geri(pts[iMin]), enYuksek = y.geri(pts[iMax]);
+    final tahmini = darlik < cozunurluk * 2;
     String guven;
-    if (darlik < cozunurluk * 2) {
-      guven = 'Zayıf: parsel bu veri için dar (${cozunurluk.round()} m çözünürlük). Google Earth\'te kontrol et.';
+    if (tahmini) {
+      guven = 'Tahmini: parsel dar (${darlik.round()} m), eğim çevresiyle birlikte ölçüldü. Genel fikir verir; yerinde kontrol et.';
     } else if (darlik < cozunurluk * 5) {
       guven = 'Orta: genel eğimi verir, küçük çukur ve tümsekleri göstermez.';
     } else {
@@ -1890,16 +1946,25 @@ out tags center qt;
     }
     return {
       'yuzde': yuzde,
-      'baki': yuzde < 2 ? 'düz' : yon,
+      'genelYuzde': genel,
+      if (enDik != null) 'enDik': enDik,
+      if (dikNokta != null) 'enDikNokta': {
+        'lat': y.geri(dikNokta).latitude,
+        'lon': y.geri(dikNokta).longitude,
+      },
+      if (dagilim.isNotEmpty) 'dagilim': dagilim,
+      'baki': genel < 2 ? 'düz' : yon,
       'fark': zz[iMax] - zz[iMin],
       'rakim': sz / n,
       'enYuksek': {'z': zz[iMax], 'lat': enYuksek.latitude, 'lon': enYuksek.longitude},
       'enAlcak': {'z': zz[iMin], 'lat': enAlcak.latitude, 'lon': enAlcak.longitude},
       'nokta': zz.length,
+      'aralik': s,
       'kaynak': kaynak,
       'guven': guven,
-      // parsel, yükseklik verisinin en az iki karesi genişliğinde değilse eğim güvenilir değildir
-      'yeterli': darlik >= cozunurluk * 2,
+      'tahmini': tahmini,
+      // eski kayıtlarla uyum: artık dar parselde de tahmini değer veriliyor
+      'yeterli': true,
       'cozunurluk': cozunurluk,
     };
   }
