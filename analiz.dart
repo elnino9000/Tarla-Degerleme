@@ -438,7 +438,7 @@ class Analiz {
     void Function(Map<String, dynamic>)? ara,
   }) async {
     final s = <String, dynamic>{
-      'surum': 21,
+      'surum': 22,
       'zaman': DateTime.now().toIso8601String(),
       'hatalar': <String>[],
     };
@@ -1294,6 +1294,7 @@ class Analiz {
         'nitelik': r.nitelik,
         'grup': nitelikGrubu(r.nitelik),
         'adaParsel': r.adaParsel,
+        'mevki': (r.ozellik['mevkii'] ?? r.ozellik['mevki'] ?? '').toString(),
         'm': m < 1 ? 0.0 : m,
         'yon': m < 1 ? 'bitişik' : yonu(XY(mx, my)),
         'cizgi': [

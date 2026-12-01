@@ -13,3 +13,6 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
    Bu liste, sorgulanan parselin kendisi için imar / köy içi hükmü vermez.
 6. Alan büyüklüğü ya da kadastro yolu cephesinden imar / yapı izni sonucu çıkarılmaz (bağ evi satırı yoktur).
    Parselin niteliği her yerde tapuda ne yazıyorsa o yazılır.
+7. **Köy içi** bilgisi yalnızca Tapu Kadastro'daki **mevki = "Köyiçi"** kaydından alınır (parselin kendisi ve
+   komşuları için). Mevkisi Köyiçi olan parseller "İmar izinli yerler" listesine girer. Başka hiçbir
+   işaretten (çevredeki ev, arsa, mesafe) köy içi sonucu çıkarılmaz.

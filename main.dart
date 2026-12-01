@@ -1094,7 +1094,7 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
     super.initState();
     _emsalYukle();
     final a = k.analiz;
-    if (a == null || a['surum'] != 21 || a['bitti'] != true) _calistir();
+    if (a == null || a['surum'] != 22 || a['bitti'] != true) _calistir();
   }
 
   void _git(String bolum) {
@@ -1776,7 +1776,16 @@ class _BilgiListesi extends StatelessWidget {
       c.add(_satir(Icons.straighten_rounded, kYesil, 'Alan',
           '${sayi(al)} m² · ${sayi(al / 1000, ondalik: 2)} dönüm${nitelik.isEmpty ? '' : ' · $nitelik'}'));
     }
-    if (mevki.isNotEmpty) c.add(_satir(Icons.place_rounded, kMor, 'Mevki', mevki));
+    if (koyiciMevki(mevki)) {
+      c.add(_satir(Icons.cottage_rounded, kYesil, 'Köy içi', 'tapuda mevki: $mevki',
+          degerRenk: kYesil,
+          not: 'Köy yerleşik alanında konut için yapı ruhsatı aranmaz; valilik proje onayı ve muhtarlığa '
+              'bildirim gerekir. En çok 2 kat (7,50 m), taban alanı parselin %40\'ı (İmar Kanunu m.27, '
+              'Plansız Alanlar İmar Yönetmeliği). Belediye / mücavir alan ve büyükşehir mahallelerinde '
+              'belediyeye sorulur.'));
+    } else if (mevki.isNotEmpty) {
+      c.add(_satir(Icons.place_rounded, kMor, 'Mevki', mevki));
+    }
     final g = a['egim'] as Map?;
     final ey = sayiOku(g?['yuzde']);
     if (ey != null) {
@@ -2258,14 +2267,23 @@ final _evNiteligi = RegExp(r'(^|[^a-zçğıöşü])(ev|evi|bina|binası|kargir|a
 final _imarIzinliNitelik = RegExp(
     r'(^|[^a-zçğıöşü])(arsa|arsası|ev|evi|bina|binası|kargir|ahşap|konut|depo|deposu|ahır|ahırı|ağıl|ağılı)([^a-zçğıöşü]|$)');
 
+/// Tapu Kadastro'da mevki "Köyiçi" / "Köy içi" mi? (köy içi bilgisinin tek kaynağı budur)
+bool koyiciMevki(dynamic mevki) {
+  final t = trKucuk('${mevki ?? ''}').replaceAll(RegExp(r'[\s.\-]'), '');
+  return t.contains('köyiçi') || t.contains('koyici') || t.contains('köyici');
+}
+
 List<(double, String, String)> imarIzinliYerler(Map? a, {int enFazla = 5}) {
   if (a == null) return const [];
   final l = <(double, String, String)>[];
   final gorulen = <String>{};
-  void ekle(dynamic nitelik, dynamic ap, dynamic m) {
-    final n = '${nitelik ?? ''}'.trim();
+  void ekle(dynamic nitelik, dynamic ap, dynamic m, [dynamic mevki]) {
+    var n = '${nitelik ?? ''}'.trim();
     final d = sayiOku(m);
-    if (n.isEmpty || d == null || !_imarIzinliNitelik.hasMatch(trKucuk(n))) return;
+    final koyici = koyiciMevki(mevki);
+    if (d == null) return;
+    if (!koyici && (n.isEmpty || !_imarIzinliNitelik.hasMatch(trKucuk(n)))) return;
+    if (koyici) n = n.isEmpty ? 'Köyiçi' : '$n · Köyiçi';
     final anahtar = '${ap ?? n}';
     if (!gorulen.add(anahtar)) return;
     l.add((d, n, '${ap ?? ''}'));
@@ -2274,7 +2292,7 @@ List<(double, String, String)> imarIzinliYerler(Map? a, {int enFazla = 5}) {
   final ky = a['koyYerlesim'] as Map?;
   if (ky?['tur'] == 'yapi') ekle(ky?['nitelik'], ky?['adaParsel'], ky?['m']);
   for (final x in (a['komsular'] as List? ?? const [])) {
-    ekle(x['nitelik'], x['adaParsel'], x['m']);
+    ekle(x['nitelik'], x['adaParsel'], x['m'], x['mevki']);
   }
   l.sort((x, y) => x.$1.compareTo(y.$1));
   return l.take(enFazla).toList();
@@ -3282,6 +3300,12 @@ List<_IlanSatir> ilanSatirlari(Kayit k, Map a) {
         '${(sayiOku(e!['cepheM']) ?? 0).round()} metre'));
   } else if (e?['kadastroYolM'] != null) {
     l.add((Icons.signpost_rounded, kKehribar, 'En yakın kadastro yolu', mesafe(e!['kadastroYolM'])));
+  }
+  final kendiMevki = (k.veri['properties'] is Map)
+      ? (k.veri['properties']['mevkii'] ?? k.veri['properties']['mevki'])
+      : null;
+  if (koyiciMevki(kendiMevki)) {
+    l.add((Icons.cottage_rounded, kYesil, 'Köy içi', 'tapuda mevki: $kendiMevki'));
   }
   final izinli = imarIzinliYerler(a, enFazla: 1);
   if (izinli.isNotEmpty) {
