@@ -8,5 +8,7 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
 3. **Sorgulanmamış, teyit edilmemiş hiçbir bilgi gösterilmez.** Bilgi yoksa "bilgi yok" yazılır.
 4. **Veriler kaynağından geldiği gibi gösterilir** ve kaynağı belirtilir; kendi kuralımızla elenmez,
    yanlışsa kaynak sorgulanır.
-5. Tapu niteliği (ör. "Arsa", "Kargir ev") yalnızca tapu kaydıdır; imar durumu yerine kullanılmaz.
+5. Tapuda niteliği arsa, ev/bina/kargir/ahşap/konut, depo, ahır, ağıl olan parseller kullanıcının kararıyla
+   "İmar izinli yerler" listesinde gösterilir (kaynak: tapu kaydı, mesafe ve ada/parsel ile).
+   Bu liste, sorgulanan parselin kendisi için imar / köy içi hükmü vermez.
 6. Yasal kurallar (bağ evi, bölünme sınırı) yalnızca şartın sağlandığını söyler, "yapılabilir" kararı vermez.

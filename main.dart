@@ -1785,16 +1785,6 @@ class _BilgiListesi extends StatelessWidget {
     } else if (!bitti) {
       c.add(_satir(Icons.terrain_rounded, kSoluk, 'Eğim', 'ölçülüyor...', degerRenk: kSoluk));
     }
-    final yk = koyYakinligi(a);
-    if (yk != null) {
-      final kd = koyDurumuMesafe(yk.$1);
-      c.add(_satir(Icons.cottage_rounded, kd.$2, 'En yakın ev (tapuda)', '${mesafe(yk.$1)} · ${yk.$2}',
-          degerRenk: kd.$2 == kSoluk ? Colors.white : kd.$2,
-          not: 'Yalnızca tapu niteliğidir; imar ya da köy içi olduğunu göstermez.'));
-    } else if (bitti) {
-      c.add(_satir(Icons.cottage_rounded, kSoluk, 'En yakın ev (tapuda)',
-          'yakın çevrede tapuda ev kaydı bulunamadı', degerRenk: kSoluk));
-    }
     final e = a['erisim'] as Map?;
     if (al != null && al >= 5000 && e?['durum'] == 'kadastro') {
       final hak = al * 0.05 < 250 ? al * 0.05 : 250.0;
@@ -1811,6 +1801,18 @@ class _BilgiListesi extends StatelessWidget {
           break;
         }
       }
+    }
+
+    final izinli = imarIzinliYerler(a);
+    if (izinli.isNotEmpty) {
+      c.add(_bolum('İmar izinli yerler (tapu niteliği)'));
+      for (final x in izinli) {
+        c.add(_satir(Icons.home_work_rounded, x.$1 <= 100 ? kYesil : (x.$1 <= 300 ? kKehribar : kMor),
+            x.$2, '${mesafe(x.$1)}${x.$3.isEmpty ? '' : ' · ${x.$3}'}'));
+      }
+    } else if (bitti) {
+      c.add(_satir(Icons.home_work_rounded, kSoluk, 'İmar izinli yer',
+          'yakın çevrede tapuda arsa / yapı nitelikli parsel bulunamadı', degerRenk: kSoluk));
     }
 
     // ---------------- ulaşım
@@ -2463,6 +2465,33 @@ final _evNiteligi = RegExp(r'(^|[^a-zçğıöşü])(ev|evi|bina|binası|kargir|a
     }
   }
   return m == null ? null : (m, ne);
+}
+
+/// Tapuda arsa, ev/bina, depo, ahır, ağıl nitelikli yakın parseller (kullanıcının kararı: bunlar imar izinli yerlerdir).
+/// Kaynak yalnızca tapu kaydı; en yakından uzağa, tekrarsız.
+final _imarIzinliNitelik = RegExp(
+    r'(^|[^a-zçğıöşü])(arsa|arsası|ev|evi|bina|binası|kargir|ahşap|konut|depo|deposu|ahır|ahırı|ağıl|ağılı)([^a-zçğıöşü]|$)');
+
+List<(double, String, String)> imarIzinliYerler(Map? a, {int enFazla = 5}) {
+  if (a == null) return const [];
+  final l = <(double, String, String)>[];
+  final gorulen = <String>{};
+  void ekle(dynamic nitelik, dynamic ap, dynamic m) {
+    final n = '${nitelik ?? ''}'.trim();
+    final d = sayiOku(m);
+    if (n.isEmpty || d == null || !_imarIzinliNitelik.hasMatch(trKucuk(n))) return;
+    final anahtar = '${ap ?? n}';
+    if (!gorulen.add(anahtar)) return;
+    l.add((d, n, '${ap ?? ''}'));
+  }
+
+  final ky = a['koyYerlesim'] as Map?;
+  if (ky?['tur'] == 'yapi') ekle(ky?['nitelik'], ky?['adaParsel'], ky?['m']);
+  for (final x in (a['komsular'] as List? ?? const [])) {
+    ekle(x['nitelik'], x['adaParsel'], x['m']);
+  }
+  l.sort((x, y) => x.$1.compareTo(y.$1));
+  return l.take(enFazla).toList();
 }
 
 /// Yalnızca ölçülen mesafeyi sınıflar; köy içi / köy civarı hükmü vermez (resmi sınırı valilik belirler).
@@ -3864,8 +3893,8 @@ String paylasimMetni(Kayit k) {
     b.writeln('🛤️ Asfalt: ${_asfaltKisa(a)}');
     b.writeln('🏘️ Köy: ${_merkezKisa(_merkez(a, 'koy'))} · nüfus ${_nufusKisa(a['koyNufus'] as Map?)}');
     if (a['koyYerlesim'] != null) {
-      final yk = koyYakinligi(a);
-      if (yk != null) b.writeln('🏠 En yakın ev (tapuda): ${mesafe(yk.$1)} · ${yk.$2}');
+      final iz = imarIzinliYerler(a, enFazla: 1);
+      if (iz.isNotEmpty) b.writeln('🏠 En yakın imar izinli yer: ${mesafe(iz.first.$1)} · ${iz.first.$2} ${iz.first.$3}');
     }
     b.writeln('🏙️ İlçe: ${_merkezKisa(_merkez(a, 'ilce'))} · nüfus ${_nufusKisa(a['ilceNufus'] as Map?)}');
     if (_egimKisa(a) != '—') b.writeln('⛰️ Eğim: ${_egimKisa(a)}');
@@ -3929,10 +3958,11 @@ List<_IlanSatir> ilanSatirlari(Kayit k, Map a) {
   } else if (e?['kadastroYolM'] != null) {
     l.add((Icons.signpost_rounded, kKehribar, 'En yakın kadastro yolu', mesafe(e!['kadastroYolM'])));
   }
-  final yk = koyYakinligi(a);
-  if (yk != null) {
-    final kd = koyDurumuMesafe(yk.$1);
-    l.add((Icons.cottage_rounded, kd.$2 == kSoluk ? kMor : kd.$2, 'En yakın ev (tapuda)', mesafe(yk.$1)));
+  final izinli = imarIzinliYerler(a, enFazla: 1);
+  if (izinli.isNotEmpty) {
+    final x = izinli.first;
+    l.add((Icons.home_work_rounded, x.$1 <= 100 ? kYesil : (x.$1 <= 300 ? kKehribar : kMor),
+        'En yakın imar izinli yer', '${mesafe(x.$1)} · ${x.$2}'));
   }
   final eg = a['egim'] as Map?;
   final ey = sayiOku(eg?['yuzde']);
