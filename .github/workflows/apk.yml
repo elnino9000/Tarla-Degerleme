@@ -37,6 +37,28 @@ jobs:
           for d in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
             cp icons/$d.png android/app/src/main/res/mipmap-$d/ic_launcher.png
           done
+      - name: Imzayi sabitle (her surumde ayni anahtar)
+        run: |
+          python3 - <<'PY'
+          import re
+          p = 'android/app/build.gradle.kts'
+          s = open(p).read()
+          blok = '''    signingConfigs {
+                  create("sabit") {
+                      storeFile = file("${rootProject.projectDir}/../imza/debug.keystore")
+                      storePassword = "android"
+                      keyAlias = "androiddebugkey"
+                      keyPassword = "android"
+                  }
+              }
+
+              buildTypes {'''
+          s = s.replace('    buildTypes {', blok, 1)
+          s = s.replace('signingConfigs.getByName("debug")', 'signingConfigs.getByName("sabit")')
+          open(p, 'w').write(s)
+          PY
+          grep -n "sabit\|imza" android/app/build.gradle.kts
+          keytool -list -v -keystore imza/debug.keystore -storepass android | grep "SHA256:"
       - run: flutter pub get
       - name: APK derle
         shell: bash
@@ -58,6 +80,10 @@ jobs:
           touch derleme.log
           gh release delete derleme-hatasi --yes --cleanup-tag || true
           gh release create derleme-hatasi derleme.log --target "$GITHUB_SHA" --title "Derleme hatası" --notes "Son derleme hatası kaydı" --prerelease
+      - name: APK imzasini goster
+        run: |
+          AS=$(ls -d $ANDROID_HOME/build-tools/*/ | sort -V | tail -1)apksigner
+          $AS verify --print-certs build/app/outputs/flutter-apk/app-release.apk | grep -i "SHA-256"
       - uses: actions/upload-artifact@v4
         with:
           name: tarla-analiz-apk
