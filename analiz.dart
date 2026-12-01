@@ -430,7 +430,7 @@ class Analiz {
     void Function(Map<String, dynamic>)? ara,
   }) async {
     final s = <String, dynamic>{
-      'surum': 19,
+      'surum': 20,
       'zaman': DateTime.now().toIso8601String(),
       'hatalar': <String>[],
     };
@@ -1020,7 +1020,9 @@ class Analiz {
     final yolKayit = <Map<String, dynamic>>[];
     final yolAnahtar = <String>{};
     for (final yol in yollar) {
-      if (yolKayit.length >= 3 || yol.m > 1500) break;
+      // kadastro yolu bulunana kadar daha uzak yollara da bak (en çok 7 yol, 3 km)
+      if (yol.m > 3000 || yolKayit.length >= 7) break;
+      if (yolKayit.length >= 3 && yolKayit.any((k) => k['kadastro'] == true)) break;
       final ad = (yol.tags['ref'] ?? yol.tags['name'] ?? '').toString();
       if (!yolAnahtar.add('${yolTuru(yol.tags)}|$ad|${(yol.m / 30).round()}')) continue;
       final ll = y.geri(yol.yakin);
@@ -1101,6 +1103,15 @@ class Analiz {
           break;
         }
         erisim['durum'] = fiili.isNotEmpty ? 'fiili' : (bilinmeyen > 0 ? 'bilinmiyor' : 'yok');
+        // hâlâ bulunamadıysa: parselin çevresinde halka halka tapuya sor, parsel olmayan (kamu) alanı ara
+        if (erisim['kadastroYolM'] == null) {
+          durum?.call('En yakın kadastro yolu aranıyor...');
+          final m = await _enYakinKamuAlani(y, parsel, sular);
+          if (m != null) {
+            erisim['kadastroYolM'] = m;
+            erisim['kadastroYolTur'] = 'tapuda parsel olmayan alan (kadastro yolu olabilir)';
+          }
+        }
       }
     }
     s['kenarlar'] = kenarlar;
@@ -1117,6 +1128,44 @@ class Analiz {
     sureler['tkgmSorgu'] = TkgmNokta.sorguSayisi;
     s['bitti'] = true;
     return s;
+  }
+
+  /// Parselin dışında, giderek büyüyen halkalarda 8 yöne tapuya sorar; hiçbir parsele ait
+  /// olmayan (dere değil) ilk noktanın parsele mesafesi. En çok 32 sorgu.
+  static Future<double?> _enYakinKamuAlani(Yerel y, List<List<XY>> parsel, List<List<XY>> sular) async {
+    final tum = parsel.expand((p) => p).toList();
+    final mx = tum.map((p) => p.x).reduce((a, b) => a + b) / tum.length;
+    final my = tum.map((p) => p.y).reduce((a, b) => a + b) / tum.length;
+    final merkez = XY(mx, my);
+    var rMax = 0.0;
+    for (final p in tum) {
+      rMax = math.max(rMax, (p - merkez).boy);
+    }
+    for (final ek in const [25.0, 60.0, 120.0, 220.0]) {
+      double? enKisa;
+      for (var i = 0; i < 8; i++) {
+        final aci = i * math.pi / 4;
+        final p = XY(mx + math.cos(aci) * (rMax + ek), my + math.sin(aci) * (rMax + ek));
+        final d = noktaParsel(p, parsel);
+        if (d < 5) continue;
+        final r = await TkgmNokta.sor(y.geri(p));
+        if (r.durum != Yoklama.bos) continue;
+        var dereUstu = false;
+        for (final su in sular) {
+          for (var j = 0; j + 1 < su.length; j++) {
+            if ((p - izdusum(p, su[j], su[j + 1])).boy < 15) {
+              dereUstu = true;
+              break;
+            }
+          }
+          if (dereUstu) break;
+        }
+        if (dereUstu) continue;
+        if (enKisa == null || d < enKisa) enKisa = d;
+      }
+      if (enKisa != null) return enKisa;
+    }
+    return null;
   }
 
   /// Kenar dışları ve çevre halkası için Tapu Kadastro yoklaması (sıralı, sunucuyu yormadan).
