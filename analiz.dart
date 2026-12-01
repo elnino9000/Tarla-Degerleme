@@ -1429,7 +1429,7 @@ class Analiz {
     for (final o in ozelYerler) {
       final lat = (o['lat'] as num).toDouble(), lon = (o['lon'] as num).toDouble();
       final d = noktaParsel(y.xy(lat, lon), parsel);
-      ekle({'ad': o['ad'], 'lat': lat, 'lon': lon, 'kusM': d}, 'Senin eklediğin yer', 'ozel');
+      ekle({'ad': o['ad'], 'lat': lat, 'lon': lon, 'kusM': d}, 'Sorguladığın yer', 'ozel');
     }
     return secilen;
   }

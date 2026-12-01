@@ -16,12 +16,18 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          # son sürümlerde ekran görüntüsü (paylaşım görseli) bazı telefonlarda bozuk çıkıyor;
+          # uzun süredir sorunsuz çalışan sürüme sabitlendi
+          flutter-version: 3.35.x
       - name: Dosyalari yerlestir
         run: |
           if [ -f main.dart ]; then mkdir -p lib && mv *.dart lib/; fi
           flutter create --platforms=android --project-name tarla_degerleme --org com.tarladegerleme .
           sed -i 's#android:label="[^"]*"#android:label="Tarla Analiz"#' android/app/src/main/AndroidManifest.xml
           sed -i 's#<application#<uses-permission android:name="android.permission.INTERNET"/>\n    <application#' android/app/src/main/AndroidManifest.xml
+          # paylaşım görseli için eski, güvenilir çizim motoru (Impeller kapalı)
+          sed -i 's#</application>#    <meta-data android:name="io.flutter.embedding.android.EnableImpeller" android:value="false"/>\n    </application>#' android/app/src/main/AndroidManifest.xml
+          grep -n "EnableImpeller" android/app/src/main/AndroidManifest.xml
       - name: Sabit imza anahtari
         run: |
           mkdir -p ~/.android
