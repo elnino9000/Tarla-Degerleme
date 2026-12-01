@@ -2775,8 +2775,10 @@ class _HaritaState extends State<_Harita> {
             ),
           ),
           Positioned(
-            bottom: 6,
-            left: 10,
+            bottom: widget.sade ? null : 6,
+            top: widget.sade ? 14 : null,
+            left: widget.sade ? null : 10,
+            right: widget.sade ? 10 : null,
             child: Text(_uydu ? 'Uydu: Esri World Imagery' : '© OpenStreetMap katkıcıları',
                 style: const TextStyle(
                     fontSize: 11,
@@ -3924,8 +3926,8 @@ List<_IlanSatir> ilanSatirlari(Kayit k, Map a) {
   if (e?['durum'] == 'kadastro') {
     l.add((Icons.signpost_rounded, kYesil, 'Kadastro yoluna cephe',
         '${(sayiOku(e!['cepheM']) ?? 0).round()} metre'));
-  } else if (e?['durum'] == 'fiili' || e?['durum'] == 'yok') {
-    l.add((Icons.signpost_rounded, kKirmizi, 'Kadastro yoluna cephe', 'Yok'));
+  } else if (e?['kadastroYolM'] != null) {
+    l.add((Icons.signpost_rounded, kKehribar, 'En yakın kadastro yolu', mesafe(e!['kadastroYolM'])));
   }
   final yk = koyYakinligi(a);
   if (yk != null) {
@@ -4013,31 +4015,37 @@ List<_IlanSatir> ilanSatirlari(Kayit k, Map a) {
 }
 
 Widget _afisKutusu(_IlanSatir s) => Container(
-      width: 162,
-      padding: const EdgeInsets.fromLTRB(9, 9, 9, 10),
+      padding: const EdgeInsets.fromLTRB(8, 8, 8, 9),
       decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [s.$2.withValues(alpha: 0.20), const Color(0xFF141A36)],
+          colors: [s.$2.withValues(alpha: 0.22), const Color(0xFF141A36)],
         ),
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(color: s.$2.withValues(alpha: 0.45), width: 1.2),
       ),
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        _Simge(s.$1, s.$2, boy: 28),
-        const SizedBox(width: 8),
+        _Simge(s.$1, s.$2, boy: 26),
+        const SizedBox(width: 7),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(s.$3,
                 style: const TextStyle(color: kSoluk, fontSize: 10.5, fontWeight: FontWeight.w800, height: 1.15)),
-            const SizedBox(height: 2),
+            const SizedBox(height: 1),
             Text(s.$4,
-                style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w900, height: 1.15)),
+                style: const TextStyle(color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.w900, height: 1.12)),
           ]),
         ),
       ]),
     );
+
+/// Kutunun yaklaşık yüksekliği (iki sütuna dengeli dağıtmak ve afişi tam doldurmak için).
+double _kutuBoyu(_IlanSatir s) {
+  int satir(String t, int harf) => (t.length / harf).ceil().clamp(1, 6).toInt();
+  final ic = satir(s.$3, 19) * 12.1 + 1 + satir(s.$4, 14) * 15.2;
+  return (ic < 26 ? 26 : ic) + 17 + 2.4;
+}
 
 class _IlanAfis extends StatelessWidget {
   final Kayit kayit;
@@ -4051,8 +4059,48 @@ class _IlanAfis extends StatelessWidget {
     final nit = (_nitelik(k) ?? 'Tarla').toUpperCase();
     final baslik = al == null ? nit : '${_donum(al)} DÖNÜM $nit';
     final satirlar = ilanSatirlari(k, a);
-    final uyari = (a['uyarilar'] as List? ?? const []).map((x) => '$x').toList();
+    // uyarılar: kutularda zaten olan (cephe, eğim) tekrar yazılmaz
+    final uyari = (a['uyarilar'] as List? ?? const [])
+        .map((x) => '$x')
+        .where((u) =>
+            !u.startsWith('Tapu Kadastro') && !u.startsWith('Parselin yanındaki yol') && !u.startsWith('Eğim'))
+        .toList();
+
+    // iki sütun, boşluksuz (her kutu kısa olan sütuna)
+    const ara = 8.0;
+    final sol = <_IlanSatir>[], sag = <_IlanSatir>[];
+    var hSol = 0.0, hSag = 0.0;
+    for (final s in satirlar) {
+      final h = _kutuBoyu(s) + ara;
+      if (hSol <= hSag) {
+        sol.add(s);
+        hSol += h;
+      } else {
+        sag.add(s);
+        hSag += h;
+      }
+    }
+    var icerikH = (hSol > hSag ? hSol : hSag);
+    if (uyari.isNotEmpty) {
+      icerikH += 6 + 10 + 14 + uyari.fold<double>(0, (t, u) => t + ((u.length / 48).ceil()) * 15.5 + 3) + 10;
+    }
+    // harita bilgi azsa büyür, çoksa küçülür; yine sığmazsa içerik orantılı küçülür ve genişliği doldurur
+    const altYazi = 30.0, ust = 12.0;
+    var haritaH = _ilanY - altYazi - ust - icerikH;
+    if (haritaH > 360) haritaH = 360;
+    if (haritaH < 210) haritaH = 210;
+    final kalan = _ilanY - altYazi - ust - haritaH;
+    final olcek = icerikH > kalan ? kalan / icerikH : 1.0;
+    final icG = (_ilanG - 24) / olcek;
     const golge = [Shadow(color: Colors.black, blurRadius: 10), Shadow(color: Colors.black54, blurRadius: 3)];
+
+    Widget sutun(List<_IlanSatir> l) => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final s in l) ...[_afisKutusu(s), const SizedBox(height: ara)]
+          ],
+        );
+
     return SizedBox(
       width: _ilanG,
       height: _ilanY,
@@ -4065,9 +4113,8 @@ class _IlanAfis extends StatelessWidget {
           ),
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          // ---- uydu görüntüsü ve üzerinde başlık
           SizedBox(
-            height: 290,
+            height: haritaH,
             child: Stack(fit: StackFit.expand, children: [
               harita,
               const DecoratedBox(
@@ -4075,8 +4122,8 @@ class _IlanAfis extends StatelessWidget {
                   gradient: LinearGradient(
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
-                    colors: [Color(0x66000000), Color(0x00000000), Color(0x00000000), Color(0xE6070A18)],
-                    stops: [0, 0.25, 0.5, 1],
+                    colors: [Color(0x66000000), Color(0x00000000), Color(0x00000000), Color(0xF0070A18)],
+                    stops: [0, 0.25, 0.45, 1],
                   ),
                 ),
               ),
@@ -4085,10 +4132,7 @@ class _IlanAfis extends StatelessWidget {
                 left: 12,
                 child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                  decoration: BoxDecoration(
-                    color: kKehribar,
-                    borderRadius: BorderRadius.circular(10),
-                  ),
+                  decoration: BoxDecoration(color: kKehribar, borderRadius: BorderRadius.circular(10)),
                   child: Text('Ada ${k.ada} · Parsel ${k.parsel}',
                       style: const TextStyle(color: Color(0xFF1A1200), fontSize: 12.5, fontWeight: FontWeight.w900)),
                 ),
@@ -4096,37 +4140,40 @@ class _IlanAfis extends StatelessWidget {
               Positioned(
                 left: 14,
                 right: 14,
-                bottom: 12,
+                bottom: 10,
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(baslik,
-                      style: const TextStyle(
-                          color: Colors.white, fontSize: 30, fontWeight: FontWeight.w900,
-                          height: 1.0, letterSpacing: -0.5, shadows: golge)),
-                  const SizedBox(height: 5),
-                  Text('${k.mahalle} · ${k.ilce} / ${k.il}',
-                      style: const TextStyle(
-                          color: kKehribar, fontSize: 16, fontWeight: FontWeight.w900, shadows: golge)),
-                  if (al != null)
-                    Text('${sayi(al)} m²',
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(baslik,
                         style: const TextStyle(
-                            color: Colors.white, fontSize: 14, fontWeight: FontWeight.w800, shadows: golge)),
+                            color: Colors.white, fontSize: 30, fontWeight: FontWeight.w900,
+                            height: 1.0, letterSpacing: -0.5, shadows: golge)),
+                  ),
+                  const SizedBox(height: 5),
+                  Text('${k.mahalle} · ${k.ilce} / ${k.il}${al == null ? '' : '  ·  ${sayi(al)} m²'}',
+                      style: const TextStyle(
+                          color: kKehribar, fontSize: 15, fontWeight: FontWeight.w900, shadows: golge)),
                 ]),
               ),
             ]),
           ),
-          // ---- bilgi kutuları (sığmazsa hepsi birlikte küçülür, hiçbiri kesilmez)
+          const SizedBox(height: ust),
           Expanded(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(14, 12, 14, 6),
+              padding: const EdgeInsets.symmetric(horizontal: 12),
               child: FittedBox(
                 fit: BoxFit.scaleDown,
                 alignment: Alignment.topCenter,
                 child: SizedBox(
-                  width: 332,
+                  width: icG,
                   child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                    Wrap(spacing: 8, runSpacing: 8, children: [for (final s in satirlar) _afisKutusu(s)]),
-                    if (uyari.isNotEmpty) ...[
-                      const SizedBox(height: 10),
+                    Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Expanded(child: sutun(sol)),
+                      const SizedBox(width: ara),
+                      Expanded(child: sutun(sag)),
+                    ]),
+                    if (uyari.isNotEmpty)
                       Container(
                         padding: const EdgeInsets.all(10),
                         decoration: BoxDecoration(
@@ -4145,17 +4192,18 @@ class _IlanAfis extends StatelessWidget {
                             ),
                         ]),
                       ),
-                    ],
                   ]),
                 ),
               ),
             ),
           ),
-          const Padding(
-            padding: EdgeInsets.fromLTRB(12, 0, 12, 10),
-            child: Text('Tapu Kadastro ve OpenStreetMap verileriyle hazırlanmıştır · satın almadan önce teyit edin',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: kSoluk, fontSize: 9.5, fontWeight: FontWeight.w700)),
+          const SizedBox(
+            height: altYazi,
+            child: Center(
+              child: Text('Tapu Kadastro ve OpenStreetMap verileriyle hazırlanmıştır · satın almadan önce teyit edin',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: kSoluk, fontSize: 9, fontWeight: FontWeight.w700)),
+            ),
           ),
         ]),
       ),
