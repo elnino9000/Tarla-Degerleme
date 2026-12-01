@@ -1449,7 +1449,7 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
         l.map((e) => e.longitude).reduce((x, y) => x + y) / l.length);
     Marker etiket(LatLng p, String yazi, Color renk) => Marker(
           point: p,
-          width: 130,
+          width: 175,
           height: 26,
           child: Center(
             child: Container(
@@ -1482,7 +1482,10 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
         etiketler.add(etiket(orta(pts), 'Kadastro yolu', yesil));
       } else {
         komsuCizgi.add(Polyline(points: pts, color: Colors.white70, strokeWidth: 1.5));
-        if (nit.isNotEmpty) etiketler.add(etiket(orta(pts), nit, Colors.white));
+        if (nit.isNotEmpty) {
+          final ap = '${kp['adaParsel'] ?? ''}'.trim();
+          etiketler.add(etiket(orta(pts), ap.isEmpty ? nit : '$nit · $ap', Colors.white));
+        }
       }
     }
     var oncekiBos = false;
@@ -1777,12 +1780,14 @@ class _BilgiListesi extends StatelessWidget {
     final yk = koyYakinligi(a);
     if (yk != null) {
       final kd = koyDurumuMesafe(yk.$1);
-      c.add(_satir(Icons.cottage_rounded, kd.$2, 'Köy durumu',
-          yk.$1 < 1 ? kd.$1 : '${kd.$1} · ${mesafe(yk.$1)} (${yk.$2})',
-          degerRenk: kd.$2,
+      c.add(_satir(Icons.cottage_rounded, kd.$2, 'En yakın ev (tapuda)', '${mesafe(yk.$1)} · ${yk.$2}',
+          degerRenk: kd.$2 == kSoluk ? Colors.white : kd.$2,
           not: yk.$1 <= 300
-              ? 'Valilik köy yerleşik alanı sınırını belirlemişse en dış evlerden 100 m (il kararıyla 300 m) içinde ruhsatsız ev yapılabilir (İmar K. m.27).'
+              ? 'Köy içi / köy civarı olup olmadığını uygulama bilemez. Valilik köy yerleşik alanı sınırını belirlemişse, en dış evlerden 100 m (il kararıyla 300 m) içi ruhsatsız ev hakkı verir (İmar K. m.27). Sınırı il özel idaresinden sor.'
               : null));
+    } else if (bitti) {
+      c.add(_satir(Icons.cottage_rounded, kSoluk, 'En yakın ev (tapuda)',
+          'yakın çevrede tapuda ev kaydı bulunamadı', degerRenk: kSoluk));
     }
     final e = a['erisim'] as Map?;
     if (al != null && al >= 5000 && e?['durum'] == 'kadastro') {
@@ -2429,52 +2434,41 @@ String yoneBakar(String yon) {
 bool osmYok(Map? a) => a?['osmTamam'] == false;
 
 /// Köy evlerine / imarlı parsele en yakın mesafe (tapuya göre): (metre, neye göre). Yoksa null.
+/// Tapuda niteliği ev olan en yakın parsel: (metre, "kargir ev · 1215/3"). Yoksa null.
+/// Yalnızca tapu kaydı kullanılır; arsa, depo, ahır gibi nitelikler ev sayılmaz, tahmin yapılmaz.
+final _evNiteligi = RegExp(r'(^|[^a-zçğıöşü])(ev|evi|bina|binası|kargir|ahşap|konut|hane)([^a-zçğıöşü]|$)');
+
 (double, String)? koyYakinligi(Map? a) {
   if (a == null) return null;
   double? m;
   String ne = '';
   final ky = a['koyYerlesim'] as Map?;
-  if (ky?['tur'] == 'icinde') return (0.0, 'köy içinde');
   final km = sayiOku(ky?['m']);
-  if (km != null && (ky?['tur'] == 'yapi' || ky?['tur'] == 'kadastrosuz')) {
+  if (km != null && ky?['tur'] == 'yapi' && _evNiteligi.hasMatch(trKucuk('${ky?['nitelik'] ?? ''}'))) {
     m = km;
-    ne = ky?['tur'] == 'kadastrosuz'
-        ? 'kadastrosuz köy alanına'
-        : 'tapuda ${'${ky?['nitelik'] ?? 'yapı'}'.toLowerCase()} parseline';
+    ne = '${'${ky?['nitelik']}'.toLowerCase()} · ${ky?['adaParsel'] ?? ''}';
   }
-  // ahır, ağıl, kümes gibi tarla içi yapılar köy evi sayılmaz
-  final ev = RegExp(r'(^|[^a-zçğıöşü])(ev|bina|kargir|ahşap|arsa|avlu|dükkan|okul|cami|işyeri)');
   for (final x in (a['komsular'] as List? ?? const [])) {
-    final n = trKucuk('${x['nitelik'] ?? ''}');
-    if (!ev.hasMatch(n)) continue;
+    if (!_evNiteligi.hasMatch(trKucuk('${x['nitelik'] ?? ''}'))) continue;
     final d = sayiOku(x['m']);
     if (d == null) continue;
     if (m == null || d < m) {
       m = d;
-      ne = 'tapuda ${'${x['nitelik']}'.toLowerCase()} parseline';
+      ne = '${'${x['nitelik']}'.toLowerCase()} · ${x['adaParsel'] ?? ''}';
     }
   }
   return m == null ? null : (m, ne);
 }
 
-/// (etiket, renk) mesafeye göre
+/// Yalnızca ölçülen mesafeyi sınıflar; köy içi / köy civarı hükmü vermez (resmi sınırı valilik belirler).
 (String, Color) koyDurumuMesafe(double? m) {
-  if (m == null) return ('BİLİNMİYOR', kSoluk);
-  if (m < 1) return ('KÖY İÇİ', kYesil);
-  if (m <= 100) return ('KÖY CİVARI (100 m içinde)', kYesil);
-  if (m <= 300) return ('300 m CİVAR KARARI VARSA KÖY CİVARI', kKehribar);
-  return ('KÖY CİVARI DIŞINDA', kKirmizi);
+  if (m == null) return ('ölçülemedi', kSoluk);
+  if (m <= 100) return ('100 m içinde', kYesil);
+  if (m <= 300) return ('100–300 m arası', kKehribar);
+  return ('300 m dışında', kSoluk);
 }
 
-/// (etiket, renk): köy içi, köy civarı (100 m), 300 m'ye kadar olası civar, dışında
-(String, Color) koyDurumu(Map? k) {
-  final m = sayiOku(k?['m']);
-  if (k?['tur'] == 'icinde' || (m != null && m < 1)) return ('KÖY İÇİ', kYesil);
-  if (m == null) return ('BİLİNMİYOR', kSoluk);
-  if (m <= 100) return ('KÖY CİVARI (100 m içinde)', kYesil);
-  if (m <= 300) return ('300 m CİVAR KARARI VARSA KÖY CİVARI', kKehribar);
-  return ('KÖY CİVARI DIŞINDA', kKirmizi);
-}
+(String, Color) koyDurumu(Map? k) => koyDurumuMesafe(sayiOku(k?['m']));
 
 String koyYerlesimYazisi(Map? k) {
   if (k == null) return 'hesaplanıyor...';
@@ -3865,7 +3859,8 @@ String paylasimMetni(Kayit k) {
     b.writeln('🛤️ Asfalt: ${_asfaltKisa(a)}');
     b.writeln('🏘️ Köy: ${_merkezKisa(_merkez(a, 'koy'))} · nüfus ${_nufusKisa(a['koyNufus'] as Map?)}');
     if (a['koyYerlesim'] != null) {
-      b.writeln('🏠 ${koyDurumu(a['koyYerlesim'] as Map?).$1}: ${koyYerlesimYazisi(a['koyYerlesim'] as Map?)}');
+      final yk = koyYakinligi(a);
+      if (yk != null) b.writeln('🏠 En yakın ev (tapuda): ${mesafe(yk.$1)} · ${yk.$2}');
     }
     b.writeln('🏙️ İlçe: ${_merkezKisa(_merkez(a, 'ilce'))} · nüfus ${_nufusKisa(a['ilceNufus'] as Map?)}');
     if (_egimKisa(a) != '—') b.writeln('⛰️ Eğim: ${_egimKisa(a)}');
@@ -3932,15 +3927,7 @@ List<_IlanSatir> ilanSatirlari(Kayit k, Map a) {
   final yk = koyYakinligi(a);
   if (yk != null) {
     final kd = koyDurumuMesafe(yk.$1);
-    final kisa = kd.$1.startsWith('KÖY İÇİ')
-        ? 'Köy içi'
-        : kd.$1.startsWith('KÖY CİVARI (')
-            ? 'Köy civarı'
-            : kd.$1.startsWith('300')
-                ? 'Köy civarı olabilir'
-                : 'Köy civarı dışında';
-    l.add((Icons.cottage_rounded, kd.$2, 'Köy evlerine / imarlı parsele',
-        yk.$1 < 1 ? kisa : '${mesafe(yk.$1)} · $kisa'));
+    l.add((Icons.cottage_rounded, kd.$2 == kSoluk ? kMor : kd.$2, 'En yakın ev (tapuda)', mesafe(yk.$1)));
   }
   final eg = a['egim'] as Map?;
   final ey = sayiOku(eg?['yuzde']);
