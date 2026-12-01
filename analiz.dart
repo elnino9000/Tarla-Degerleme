@@ -1,3 +1,11 @@
+// =====================================================================================
+// DEĞİŞMEZ KURAL (kullanıcının isteği):
+//  * Uygulama asla öngöremez, tahmin yürütemez. Eğim dışında hiçbir veriyi kendince yorumlayamaz.
+//  * Çevrede ev / yapı görünmesi imar olduğu anlamına gelmez (evler kaçak olabilir);
+//    köy içi, köy civarı, imarlı gibi hükümler resmi kaynakla teyit edilmeden yazılmaz.
+//  * Sorgulanmamış, teyit edilmemiş hiçbir bilgi gösterilmez. Bilgi yoksa "bilgi yok" yazılır.
+//  * Veriler kaynağından geldiği gibi gösterilir, kaynağı belirtilir; kendi kuralımızla elenmez.
+// =====================================================================================
 // Parsel çevre analizi.
 // Kaynaklar: Tapu Kadastro koordinat sorgusu (kadastro yolu, yapıların tapu niteliği),
 // OpenStreetMap / Overpass (yollar, yerleşimler, yapılar, tesisler),
@@ -1116,7 +1124,7 @@ class Analiz {
           final m = await _enYakinKamuAlani(y, parsel, sular);
           if (m != null) {
             erisim['kadastroYolM'] = m;
-            erisim['kadastroYolTur'] = 'kadastro yolu olabilir';
+            erisim['kadastroYolTur'] = 'tapuda parsel olmayan alan';
           }
         }
       }
@@ -1974,35 +1982,35 @@ out tags center qt;
       final hw = t['highway'], rw = t['railway'];
       if (hw == 'construction') {
         ekle(projeler, 'Yapımı süren ${yolAd[t['construction']] ?? 'yol'}', ad, 'Yapımda',
-            'Yeni yol ulaşımı kolaylaştırır; yakınındaki araziye talep genelde artar.', km);
+            '', km);
       } else if (hw == 'proposed') {
         ekle(projeler, 'Planlanan ${yolAd[t['proposed']] ?? 'yol'}', ad, 'Planlı',
-            'Yapılırsa ulaşım kolaylaşır; planlar değişebilir.', km);
+            '', km);
       } else if (rw == 'construction' || rw == 'proposed') {
         ekle(projeler, rw == 'construction' ? 'Yapımı süren demiryolu' : 'Planlanan demiryolu', ad,
             rw == 'construction' ? 'Yapımda' : 'Planlı',
-            'İstasyon yakınları genelde değerlenir.', km);
+            '', km);
       } else if (hw == 'motorway_junction') {
         ekle(tesisler, 'Otoyol / ana yol kavşağı', ad, 'Mevcut',
-            'Kavşağa yakınlık ulaşım ve ticari kullanım için avantajdır.', km);
+            '', km);
       } else if (rw == 'station' || rw == 'halt') {
-        ekle(tesisler, 'Tren istasyonu', ad, 'Mevcut', 'Raylı ulaşıma yakınlık avantajdır.', km);
+        ekle(tesisler, 'Tren istasyonu', ad, 'Mevcut', '', km);
       } else if (t['amenity'] == 'university') {
-        ekle(tesisler, 'Üniversite', ad, 'Mevcut', 'Öğrenci ve personel nüfusu konut talebi yaratır.', km);
+        ekle(tesisler, 'Üniversite', ad, 'Mevcut', '', km);
       } else if (t['amenity'] == 'hospital') {
-        ekle(tesisler, 'Hastane', ad, 'Mevcut', 'Sağlık hizmetine yakınlık yerleşim için avantajdır.', km);
+        ekle(tesisler, 'Hastane', ad, 'Mevcut', '', km);
       } else if (t['construction'] != null) {
         final n = alanAd[t['construction']] ?? 'proje';
         ekle(projeler, 'Yapımı süren $n', ad, 'Yapımda',
             n.contains('sanayi')
-                ? 'Sanayi istihdam getirir; çok yakında gürültü ve trafik de getirebilir.'
-                : 'Bölgeye yatırım geldiğini gösterir.',
+                ? ''
+                : '',
             km);
       } else if (t['proposed:landuse'] != null || t['proposed'] != null) {
         final n = alanAd[t['proposed:landuse'] ?? t['landuse']] ?? 'alan';
-        ekle(projeler, 'Planlanan $n', ad, 'Planlı', 'Planlı gelişme alanı; imar yaklaşabilir.', km);
+        ekle(projeler, 'Planlanan $n', ad, 'Planlı', '', km);
       } else if (t['landuse'] == 'construction') {
-        ekle(projeler, 'İnşaat alanı', ad, 'Yapımda', 'Yakında yapılaşma olduğunu gösterir.', km);
+        ekle(projeler, 'İnşaat alanı', ad, 'Yapımda', '', km);
       }
     }
     List<Map<String, dynamic>> sirala(Map<String, Map<String, dynamic>> m, int n) {
@@ -2328,12 +2336,12 @@ out tags center qt;
     final orman = s['orman'];
     if (orman is num && orman < 50) {
       u.add(orman == 0
-          ? 'Haritada parsel orman alanıyla çakışıyor; orman sınırına bak.'
-          : 'Orman alanı parsele ${orman.round()} m mesafede; orman sınırına bak.');
+          ? 'Haritada parsel orman alanıyla çakışıyor.'
+          : 'Orman alanı parsele ${orman.round()} m.');
     }
     final dere = s['dere'] as Map?;
     if (dere != null && (dere['m'] as num) < 100) {
-      u.add('Dere/kanal parsele ${(dere['m'] as num).round()} m mesafede; sel riskine bak.');
+      u.add('Dere/kanal parsele ${(dere['m'] as num).round()} m.');
     }
     for (final c in (s['cevre'] as List? ?? const [])) {
       final m = (c['m'] as num).toDouble();

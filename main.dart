@@ -1,3 +1,11 @@
+// =====================================================================================
+// DEĞİŞMEZ KURAL (kullanıcının isteği):
+//  * Uygulama asla öngöremez, tahmin yürütemez. Eğim dışında hiçbir veriyi kendince yorumlayamaz.
+//  * Çevrede ev / yapı görünmesi imar olduğu anlamına gelmez (evler kaçak olabilir);
+//    köy içi, köy civarı, imarlı gibi hükümler resmi kaynakla teyit edilmeden yazılmaz.
+//  * Sorgulanmamış, teyit edilmemiş hiçbir bilgi gösterilmez. Bilgi yoksa "bilgi yok" yazılır.
+//  * Veriler kaynağından geldiği gibi gösterilir, kaynağı belirtilir; kendi kuralımızla elenmez.
+// =====================================================================================
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -1591,7 +1599,7 @@ class _DegerKarti extends StatelessWidget {
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(ad.isEmpty ? tur : '$tur · $ad',
                   style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 16)),
-              Text('${x['etki']}',
+              if ('${x['etki'] ?? ''}'.isNotEmpty) Text('${x['etki']}',
                   style: const TextStyle(color: kSoluk, fontWeight: FontWeight.w700, fontSize: 13)),
             ]),
           ),
@@ -1782,9 +1790,7 @@ class _BilgiListesi extends StatelessWidget {
       final kd = koyDurumuMesafe(yk.$1);
       c.add(_satir(Icons.cottage_rounded, kd.$2, 'En yakın ev (tapuda)', '${mesafe(yk.$1)} · ${yk.$2}',
           degerRenk: kd.$2 == kSoluk ? Colors.white : kd.$2,
-          not: yk.$1 <= 300
-              ? 'Köy içi / köy civarı olup olmadığını uygulama bilemez. Valilik köy yerleşik alanı sınırını belirlemişse, en dış evlerden 100 m (il kararıyla 300 m) içi ruhsatsız ev hakkı verir (İmar K. m.27). Sınırı il özel idaresinden sor.'
-              : null));
+          not: 'Yalnızca tapu niteliğidir; imar ya da köy içi olduğunu göstermez.'));
     } else if (bitti) {
       c.add(_satir(Icons.cottage_rounded, kSoluk, 'En yakın ev (tapuda)',
           'yakın çevrede tapuda ev kaydı bulunamadı', degerRenk: kSoluk));
@@ -1793,9 +1799,9 @@ class _BilgiListesi extends StatelessWidget {
     if (al != null && al >= 5000 && e?['durum'] == 'kadastro') {
       final hak = al * 0.05 < 250 ? al * 0.05 : 250.0;
       final cephe = sayiOku(e?['cepheM']) ?? 0;
-      c.add(_satir(Icons.house_rounded, kYesil, 'Bağ evi',
-          'yapılabilir · en çok ${sayi(hak)} m², 6,50 m',
-          degerRenk: kYesil, not: cephe < 25 ? 'Cephe 25 m altında, belediyeye sor.' : null));
+      c.add(_satir(Icons.house_rounded, kYesil, 'Bağ evi şartı',
+          'alan 5.000 m² üstü ve kadastro yolu cephesi var · yönetmeliğe göre en çok ${sayi(hak)} m²',
+          not: 'İzin belediye ve Tarım Müdürlüğü kararına bağlıdır.${cephe < 25 ? ' Cephe 25 m altında.' : ''}'));
     }
     if (al != null) {
       for (final s in const [(20000.0, 'tarla ise'), (5000.0, 'bağ/bahçe ise'), (3000.0, 'sera ise')]) {
@@ -1925,8 +1931,7 @@ class _BilgiListesi extends StatelessWidget {
     if (a['orman'] != null) cevre.add(_satir(Icons.forest_rounded, kYesil, 'Orman alanı', mesafe(a['orman'])));
     if (a['demiryolu'] != null) cevre.add(_satir(Icons.train_rounded, kSoluk, 'Demiryolu', mesafe(a['demiryolu'])));
     for (final x in (a['cevre'] as List? ?? const [])) {
-      final i = (x['isaret'] as num? ?? 0);
-      cevre.add(_satir(Icons.factory_rounded, i > 0 ? kYesil : (i < 0 ? kKirmizi : kMor),
+      cevre.add(_satir(Icons.factory_rounded, kMor,
           '${x['tur']}', '${mesafe(x['m'])}${'${x['ad'] ?? ''}'.isEmpty ? '' : ' · ${x['ad']}'}'));
     }
     if (cevre.isNotEmpty) c..add(_bolum('Çevre (3 km)'))..addAll(cevre);
@@ -1941,7 +1946,7 @@ class _BilgiListesi extends StatelessWidget {
       proje.add(_satir(Icons.trending_up_rounded, renk, '${x['tur']}${ad.isEmpty ? '' : ' ($ad)'}',
           '${_km(x['km'])} · $durum'));
     }
-    if (proje.isNotEmpty) c..add(_bolum('Değeri etkileyebilecek projeler'))..addAll(proje);
+    if (proje.isNotEmpty) c..add(_bolum('Yakındaki projeler ve tesisler'))..addAll(proje);
 
     c.add(const Padding(
       padding: EdgeInsets.only(top: 12),
@@ -3971,7 +3976,7 @@ List<_IlanSatir> ilanSatirlari(Kayit k, Map a) {
   final al = k.alan;
   if (al != null && al >= 5000 && e?['durum'] == 'kadastro') {
     final hak = al * 0.05 < 250 ? al * 0.05 : 250.0;
-    l.add((Icons.house_rounded, kYesil, 'Bağ evi yapılabilir', 'En çok ${sayi(hak)} m²'));
+    l.add((Icons.house_rounded, kYesil, 'Bağ evi alan ve cephe şartı', 'sağlanıyor · en çok ${sayi(hak)} m²'));
   }
   if (al != null) {
     for (final s in const [(20000.0, 'tarla'), (5000.0, 'bağ/bahçe'), (3000.0, 'sera')]) {
