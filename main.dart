@@ -674,8 +674,24 @@ class _AnaSayfaState extends State<AnaSayfa> {
     ));
   }
 
+  Future<void> _ilSec() => _sec('İl', Tkgm.iller, (s) {
+        _il = s;
+        _ilce = null;
+        _mahalle = null;
+      }, sonra: _ilceSec);
+
+  Future<void> _ilceSec() => _sec('İlçe', () => Tkgm.ilceler(_il!.id), (s) {
+        _ilce = s;
+        _mahalle = null;
+      }, sonra: _mahalleSec);
+
+  Future<void> _mahalleSec() => _sec('Mahalle / Köy', () => Tkgm.mahalleler(_ilce!.id), (s) {
+        _mahalle = s;
+      });
+
+  /// Seçim yapılırsa [sonra] ile bir sonraki liste kendiliğinden açılır (il → ilçe → mahalle/köy).
   Future<void> _sec(String baslik, Future<List<Idari>> Function() getir,
-      void Function(Idari) secildi) async {
+      void Function(Idari) secildi, {Future<void> Function()? sonra}) async {
     setState(() {
       _yukleniyor = true;
       _durum = '$baslik listesi alınıyor...';
@@ -704,7 +720,9 @@ class _AnaSayfaState extends State<AnaSayfa> {
           borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
       builder: (_) => SecimListesi(baslik: baslik, liste: liste),
     );
-    if (secim != null) setState(() => secildi(secim));
+    if (secim == null || !mounted) return;
+    setState(() => secildi(secim));
+    if (sonra != null) await sonra();
   }
 
   Future<void> _sorgula() async {
@@ -839,11 +857,7 @@ class _AnaSayfaState extends State<AnaSayfa> {
                     deger: _il?.ad,
                     onTap: _yukleniyor
                         ? null
-                        : () => _sec('İl', Tkgm.iller, (s) {
-                              _il = s;
-                              _ilce = null;
-                              _mahalle = null;
-                            }),
+                        : _ilSec,
                   ),
                   _SecimSatiri(
                     ikon: Icons.location_city_rounded,
@@ -852,10 +866,7 @@ class _AnaSayfaState extends State<AnaSayfa> {
                     deger: _ilce?.ad,
                     onTap: (_il == null || _yukleniyor)
                         ? null
-                        : () => _sec('İlçe', () => Tkgm.ilceler(_il!.id), (s) {
-                              _ilce = s;
-                              _mahalle = null;
-                            }),
+                        : _ilceSec,
                   ),
                   _SecimSatiri(
                     ikon: Icons.holiday_village_rounded,
@@ -864,10 +875,7 @@ class _AnaSayfaState extends State<AnaSayfa> {
                     deger: _mahalle?.ad,
                     onTap: (_ilce == null || _yukleniyor)
                         ? null
-                        : () => _sec('Mahalle / Köy',
-                            () => Tkgm.mahalleler(_ilce!.id), (s) {
-                              _mahalle = s;
-                            }),
+                        : _mahalleSec,
                   ),
                   const SizedBox(height: 6),
                   Row(children: [
