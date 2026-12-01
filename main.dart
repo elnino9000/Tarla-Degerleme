@@ -630,7 +630,7 @@ class _OnemliYerlerKarti extends StatelessWidget {
           const SizedBox(height: 8),
         ],
         Text(
-          'Eklediğin yerler bu ildeki bütün parsellerde görünür. Araç mesafesi OSRM ile yol ağından hesaplanır. Nüfus kaynağı: ${koyNufus?['kaynak'] ?? ilceNufus?['kaynak'] ?? '—'}; yılı yanında yazar. 2025'ten eskiyse "eski veri" yazar: TÜİK'in 31.12.2025 sonuçları henüz bağlanmadı.',
+          'Eklediğin yerler bu ildeki bütün parsellerde görünür. Araç mesafesi OSRM ile yol ağından hesaplanır. Nüfus kaynağı: ${koyNufus?['kaynak'] ?? ilceNufus?['kaynak'] ?? '—'}; yılı yanında yazar. 2025\'ten eskiyse "eski veri" yazar: TÜİK\'in 31.12.2025 sonuçları henüz bağlanmadı.',
           style: const TextStyle(fontSize: 12.5, color: kSoluk, fontWeight: FontWeight.w600),
         ),
       ]),
