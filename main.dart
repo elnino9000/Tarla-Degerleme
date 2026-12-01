@@ -1577,8 +1577,11 @@ class _OlcumKarti extends StatelessWidget {
     }
     // kadastro yolu
     if (e?['durum'] == 'kadastro') {
-      ekle(Icons.signpost_rounded, const Color(0xFF2EE6A6), 'Kadastro yolu',
-          'Kadastro yoluna ${mesafe(e!['cepheM'])} cephesi var (tapuya göre)');
+      ekle(Icons.signpost_rounded, const Color(0xFF2EE6A6), 'Kadastro yoluna cephe',
+          '${(sayiOku(e!['cepheM']) ?? 0).round()} metre cephe var (tapuya göre)');
+    } else if (e?['durum'] == 'fiili' || e?['durum'] == 'yok') {
+      ekle(Icons.signpost_rounded, kKirmizi, 'Kadastro yoluna cephe',
+          '0 metre · cephe yok${e?['kadastroYolM'] != null ? ' (kadastro yol ${mesafe(e!['kadastroYolM'])} uzakta)' : ''}');
     } else if (e?['kadastroYolM'] != null) {
       ekle(Icons.signpost_rounded, const Color(0xFF2EE6A6), 'Kadastro yolu',
           'Kadastro yola ${mesafe(e!['kadastroYolM'])}');
@@ -1600,8 +1603,9 @@ class _OlcumKarti extends StatelessWidget {
           '${uzaklik(koy)}${n == null ? '' : ' · $n'}');
     }
     final ky = a['koyYerlesim'] as Map?;
-    if (ky != null && ky['m'] != null) {
-      ekle(Icons.cottage_rounded, kKehribar, 'Köy evlerine (tapuya göre)', koyYerlesimYazisi(ky));
+    if (ky != null && (ky['m'] != null || ky['tur'] == 'icinde')) {
+      final kd = koyDurumu(ky);
+      ekle(Icons.cottage_rounded, kd.$2, 'Köy içi / köy civarı', '${kd.$1} · ${koyYerlesimYazisi(ky)}');
     }
     final ilce = merkez('ilce');
     if (ilce != null) {
@@ -1889,6 +1893,16 @@ String yoneBakar(String yon) {
 }
 
 bool osmYok(Map? a) => a?['osmTamam'] == false;
+
+/// (etiket, renk): köy içi, köy civarı (100 m), 300 m'ye kadar olası civar, dışında
+(String, Color) koyDurumu(Map? k) {
+  final m = sayiOku(k?['m']);
+  if (k?['tur'] == 'icinde' || (m != null && m < 1)) return ('KÖY İÇİ', kYesil);
+  if (m == null) return ('BİLİNMİYOR', kSoluk);
+  if (m <= 100) return ('KÖY CİVARI (100 m içinde)', kYesil);
+  if (m <= 300) return ('300 m CİVAR KARARI VARSA KÖY CİVARI', kKehribar);
+  return ('KÖY CİVARI DIŞINDA', kKirmizi);
+}
 
 String koyYerlesimYazisi(Map? k) {
   if (k == null) return 'hesaplanıyor...';
@@ -2789,6 +2803,20 @@ class _YapilasmaKarti extends StatelessWidget {
     // ---------------- köy yerleşik alanı ve civarı
     c.add(const Text('Köy yerleşik alanı ve civarı', style: altBaslik));
     final ky = a['koyYerlesim'] as Map?;
+    if (ky != null) {
+      final kd = koyDurumu(ky);
+      c.add(Container(
+        margin: const EdgeInsets.only(top: 8, bottom: 4),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        decoration: BoxDecoration(
+          color: kd.$2.withValues(alpha: 0.16),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: kd.$2, width: 2),
+        ),
+        child: Text(kd.$1,
+            style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: kd.$2)),
+      ));
+    }
     final m = sayiOku(ky?['m']);
     final tur = ky?['tur'];
     if (tur == 'icinde' || (m != null && m < 1)) {
