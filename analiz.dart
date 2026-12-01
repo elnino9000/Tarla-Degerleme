@@ -430,7 +430,7 @@ class Analiz {
     void Function(Map<String, dynamic>)? ara,
   }) async {
     final s = <String, dynamic>{
-      'surum': 20,
+      'surum': 21,
       'zaman': DateTime.now().toIso8601String(),
       'hatalar': <String>[],
     };
@@ -1089,8 +1089,15 @@ class Analiz {
             kenarlar.firstWhere((k) => k['durum'] == 'bos' && k['dere'] != true)['yolTuru'];
       } else {
         if (kadastroYollar.isNotEmpty) {
-          erisim['kadastroYolM'] = kadastroYollar.first['m'];
-          erisim['kadastroYolTur'] = kadastroYollar.first['tur'];
+          final ky = kadastroYollar.first;
+          var m = ky['m'] as double;
+          try {
+            final kesin = await _kamuKenari(
+                y, parsel, y.p(LatLng(ky['lat'] as double, ky['lon'] as double)));
+            if (kesin < m) m = kesin;
+          } catch (_) {}
+          erisim['kadastroYolM'] = m;
+          erisim['kadastroYolTur'] = ky['tur'];
         }
         // tapuda "yol" nitelikli parsel: gerçek sınırdan sınıra mesafe
         for (final k in (s['komsular'] as List)) {
@@ -1109,7 +1116,7 @@ class Analiz {
           final m = await _enYakinKamuAlani(y, parsel, sular);
           if (m != null) {
             erisim['kadastroYolM'] = m;
-            erisim['kadastroYolTur'] = 'tapuda parsel olmayan alan (kadastro yolu olabilir)';
+            erisim['kadastroYolTur'] = 'kadastro yolu olabilir';
           }
         }
       }
@@ -1130,40 +1137,79 @@ class Analiz {
     return s;
   }
 
-  /// Parselin dışında, giderek büyüyen halkalarda 8 yöne tapuya sorar; hiçbir parsele ait
-  /// olmayan (dere değil) ilk noktanın parsele mesafesi. En çok 32 sorgu.
-  static Future<double?> _enYakinKamuAlani(Yerel y, List<List<XY>> parsel, List<List<XY>> sular) async {
-    final tum = parsel.expand((p) => p).toList();
-    final mx = tum.map((p) => p.x).reduce((a, b) => a + b) / tum.length;
-    final my = tum.map((p) => p.y).reduce((a, b) => a + b) / tum.length;
-    final merkez = XY(mx, my);
-    var rMax = 0.0;
-    for (final p in tum) {
-      rMax = math.max(rMax, (p - merkez).boy);
-    }
-    for (final ek in const [25.0, 60.0, 120.0, 220.0]) {
-      double? enKisa;
-      for (var i = 0; i < 8; i++) {
-        final aci = i * math.pi / 4;
-        final p = XY(mx + math.cos(aci) * (rMax + ek), my + math.sin(aci) * (rMax + ek));
-        final d = noktaParsel(p, parsel);
-        if (d < 5) continue;
-        final r = await TkgmNokta.sor(y.geri(p));
-        if (r.durum != Yoklama.bos) continue;
-        var dereUstu = false;
-        for (final su in sular) {
-          for (var j = 0; j + 1 < su.length; j++) {
-            if ((p - izdusum(p, su[j], su[j + 1])).boy < 15) {
-              dereUstu = true;
-              break;
-            }
-          }
-          if (dereUstu) break;
+  /// Parselin kenarından [bos] noktasına (tapuda parsel olmayan yer) doğru ikiye bölerek
+  /// kamu alanının başladığı kenarı bulur; parsele olan gerçek mesafeyi döner.
+  static Future<double> _kamuKenari(Yerel y, List<List<XY>> parsel, XY bos) async {
+    var q = parsel.first.first;
+    var enKisa = double.infinity;
+    for (final poly in parsel) {
+      for (var i = 0; i < poly.length; i++) {
+        final t = izdusum(bos, poly[i], poly[(i + 1) % poly.length]);
+        final d = (bos - t).boy;
+        if (d < enKisa) {
+          enKisa = d;
+          q = t;
         }
-        if (dereUstu) continue;
+      }
+    }
+    var lo = q, hi = bos;
+    for (var i = 0; i < 6 && (hi - lo).boy > 2; i++) {
+      final orta = (lo + hi) * 0.5;
+      final r = await TkgmNokta.sor(y.geri(orta));
+      if (r.durum == Yoklama.bos) {
+        hi = orta;
+      } else if (r.durum == Yoklama.parsel) {
+        lo = orta;
+      } else {
+        break;
+      }
+    }
+    return noktaParsel(hi, parsel);
+  }
+
+  /// Parselin her kenarından dışarı doğru (kenara dik) giderek tapuya sorar; parsel olmayan
+  /// (dere değil) ilk noktaları bulur, sonra kenarlarını ikiye bölerek kesinleştirir.
+  static Future<double?> _enYakinKamuAlani(Yerel y, List<List<XY>> parsel, List<List<XY>> sular) async {
+    // en uzun 8 kenarın ortası ve dışa bakan dikmesi
+    final kenarlar = <(double, XY, XY)>[];
+    for (final poly in parsel) {
+      for (var i = 0; i < poly.length; i++) {
+        final a = poly[i], b = poly[(i + 1) % poly.length];
+        final d = b - a;
+        final l = d.boy;
+        if (l < 4) continue;
+        final orta = (a + b) * 0.5;
+        var n = XY(-d.y / l, d.x / l);
+        if (parselIcinde(orta + n * 2, parsel)) n = n * -1;
+        kenarlar.add((l, orta, n));
+      }
+    }
+    kenarlar.sort((p, q) => q.$1.compareTo(p.$1));
+    final secilen = kenarlar.take(8).toList();
+    bool dereUstunde(XY p) {
+      for (final su in sular) {
+        for (var j = 0; j + 1 < su.length; j++) {
+          if ((p - izdusum(p, su[j], su[j + 1])).boy < 15) return true;
+        }
+      }
+      return false;
+    }
+
+    for (final ek in const [15.0, 35.0, 60.0, 100.0, 160.0, 230.0]) {
+      final bulunan = <XY>[];
+      for (final k in secilen) {
+        final p = k.$2 + k.$3 * ek;
+        if (noktaParsel(p, parsel) < 5) continue;
+        final r = await TkgmNokta.sor(y.geri(p));
+        if (r.durum == Yoklama.bos && !dereUstunde(p)) bulunan.add(p);
+      }
+      if (bulunan.isEmpty) continue;
+      double? enKisa;
+      for (final p in bulunan.take(3)) {
+        final d = await _kamuKenari(y, parsel, p);
         if (enKisa == null || d < enKisa) enKisa = d;
       }
-      if (enKisa != null) return enKisa;
+      return enKisa;
     }
     return null;
   }
@@ -1824,7 +1870,7 @@ out geom($bb) qt;
       if (boy < 0.5) continue;
       final ad = (t['name:tr'] ?? t['name'] ?? '').toString();
       final tur = t['water'] == 'reservoir'
-          ? 'Baraj gölü'
+          ? 'Baraj'
           : (t['water'] == 'lagoon' ? 'Lagün' : 'Göl');
       final onceki = goller[ad];
       if (onceki == null || (onceki['km'] as double) > enYakin) {

@@ -1086,7 +1086,7 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
     super.initState();
     _emsalYukle();
     final a = k.analiz;
-    if (a == null || a['surum'] != 20 || a['bitti'] != true) _calistir();
+    if (a == null || a['surum'] != 21 || a['bitti'] != true) _calistir();
   }
 
   void _git(String bolum) {
@@ -1877,7 +1877,7 @@ class _BilgiListesi extends StatelessWidget {
     }
     for (final gl in (gd?['goller'] as List? ?? const [])) {
       konum.add(_satir(Icons.water_rounded, const Color(0xFF3DD6F5), '${gl['ad']}',
-          '${_km(gl['km'])} kuş uçuşu · ${gl['tur']}'));
+          '${_km(gl['km'])} kuş uçuşu${golAdiTuruIceriyor(gl) ? '' : ' · ${gl['tur']}'}'));
     }
     if (konum.isNotEmpty || onSorgula != null) {
       c.add(_bolum('Konum ve uzaklıklar'));
@@ -4039,6 +4039,12 @@ Widget _afisKutusu(_IlanSatir s) => Container(
         ),
       ]),
     );
+
+/// Göl adı türü zaten söylüyorsa (Bafa Gölü, Derince Barajı) türü ayrıca yazma.
+bool golAdiTuruIceriyor(Map g) {
+  final ad = trKucuk('${g['ad'] ?? ''}');
+  return ad.contains('göl') || ad.contains('baraj') || ad.contains('gölet') || ad.contains('lagün');
+}
 
 /// Kutunun yaklaşık yüksekliği (iki sütuna dengeli dağıtmak ve afişi tam doldurmak için).
 double _kutuBoyu(_IlanSatir s) {
