@@ -430,7 +430,7 @@ class Analiz {
     void Function(Map<String, dynamic>)? ara,
   }) async {
     final s = <String, dynamic>{
-      'surum': 18,
+      'surum': 19,
       'zaman': DateTime.now().toIso8601String(),
       'hatalar': <String>[],
     };
@@ -477,6 +477,11 @@ class Analiz {
     final fBolge = olc('bolge', _overpassGetir(_bolgeSorgu(lat0, lon0)));
     final fEgim = olc('egim', _egim(y, parsel, googleAnahtar));
     final fTkgm = olc('tkgmKenarCevre', _tkgmCevre(y, parsel, kendisi, teshis));
+    final fDeger = olc('deger', _degerProjeleri(lat0, lon0)).then<Map<String, dynamic>>((v) => v,
+        onError: (Object e) {
+      hata('Bölgedeki projeler (OpenStreetMap) alınamadı: $e');
+      return <String, dynamic>{'hata': true};
+    });
     final fGolDeniz = olc('golDeniz', _golDeniz(lat0, lon0)).then<Map<String, dynamic>>((v) => v,
         onError: (Object e) {
       hata('Göl / deniz verisi (OpenStreetMap) alınamadı: $e');
@@ -1106,6 +1111,7 @@ class Analiz {
     await fMerkez;
     await fEgimBitti;
     s['golDeniz'] = await fGolDeniz;
+    s['deger'] = await fDeger;
     _uyarilar(s);
     sureler['toplam'] = (saat.elapsedMilliseconds / 1000).round();
     sureler['tkgmSorgu'] = TkgmNokta.sorguSayisi;
@@ -1782,6 +1788,141 @@ out geom($bb) qt;
       if (deniz != null) 'denizKm': deniz,
       'goller': liste.take(3).toList(),
     };
+  }
+
+  static double _kmArasi(double a1, double o1, double a2, double o2) {
+    const r = 6371.0;
+    final p1 = a1 * math.pi / 180, p2 = a2 * math.pi / 180;
+    final dp = p2 - p1, dl = (o2 - o1) * math.pi / 180;
+    final h = math.sin(dp / 2) * math.sin(dp / 2) +
+        math.cos(p1) * math.cos(p2) * math.sin(dl / 2) * math.sin(dl / 2);
+    return 2 * r * math.asin(math.min(1.0, math.sqrt(h)));
+  }
+
+  /// Arazinin değerini etkileyebilecek projeler (yapımda / planlı) ve yakın büyük tesisler.
+  /// Kaynak OpenStreetMap: haritaya işlenmemiş proje görünmez.
+  static Future<Map<String, dynamic>> _degerProjeleri(double lat, double lon) async {
+    final a = '${lat.toStringAsFixed(6)},${lon.toStringAsFixed(6)}';
+    const r = 25000.0;
+    final dLat = r / 110574.0;
+    final dLon = r / (111320.0 * math.cos(lat * math.pi / 180));
+    final bb = '${(lat - dLat).toStringAsFixed(5)},${(lon - dLon).toStringAsFixed(5)},'
+        '${(lat + dLat).toStringAsFixed(5)},${(lon + dLon).toStringAsFixed(5)}';
+    final sorgu = '''
+[out:json][timeout:50];
+(
+  way[highway=construction][construction~"^(motorway|trunk|primary|secondary|motorway_link|trunk_link)\$"](around:25000,$a);
+  way[highway=proposed][proposed~"^(motorway|trunk|primary|secondary|motorway_link|trunk_link)\$"](around:25000,$a);
+  way[railway~"^(construction|proposed)\$"](around:25000,$a);
+);
+out tags geom($bb) qt;
+node[highway=motorway_junction](around:15000,$a);
+out tags qt;
+nwr[railway~"^(station|halt)\$"](around:15000,$a);
+out tags center qt;
+nwr[amenity=university](around:25000,$a);
+out tags center qt;
+nwr[amenity=hospital](around:15000,$a);
+out tags center qt;
+(
+  nwr[construction~"^(dam|reservoir|industrial|residential|commercial|university|hospital|retail)\$"](around:25000,$a);
+  nwr["proposed:landuse"](around:15000,$a);
+  nwr[landuse~"^(industrial|residential|commercial|retail)\$"][proposed](around:15000,$a);
+  nwr[landuse=construction](around:5000,$a);
+);
+out tags center qt;
+''';
+    final el = await _overpassGetir(sorgu, sn: 45);
+    const yolAd = {
+      'motorway': 'otoyol', 'trunk': 'devlet yolu', 'primary': 'ana yol', 'secondary': 'il yolu',
+      'motorway_link': 'otoyol bağlantısı', 'trunk_link': 'devlet yolu bağlantısı',
+    };
+    const alanAd = {
+      'industrial': 'sanayi alanı', 'residential': 'konut alanı', 'commercial': 'ticaret alanı',
+      'retail': 'ticaret alanı', 'dam': 'baraj', 'reservoir': 'gölet / baraj gölü',
+      'university': 'üniversite', 'hospital': 'hastane',
+    };
+    final projeler = <String, Map<String, dynamic>>{};
+    final tesisler = <String, Map<String, dynamic>>{};
+    void ekle(Map<String, Map<String, dynamic>> hedef, String tur, String ad, String durum,
+        String etki, double km) {
+      final anahtar = '$tur|$ad';
+      final o = hedef[anahtar];
+      if (o == null || (o['km'] as double) > km) {
+        hedef[anahtar] = {'tur': tur, 'ad': ad, 'durum': durum, 'etki': etki, 'km': km};
+      }
+    }
+
+    for (final ham in el) {
+      if (ham is! Map) continue;
+      final t = ham['tags'] is Map ? Map<String, dynamic>.from(ham['tags']) : <String, dynamic>{};
+      // en yakın nokta
+      double? km;
+      final g = ham['geometry'];
+      if (g is List) {
+        for (final p in g) {
+          if (p is Map && p['lat'] != null) {
+            final d = _kmArasi(lat, lon, (p['lat'] as num).toDouble(), (p['lon'] as num).toDouble());
+            if (km == null || d < km) km = d;
+          }
+        }
+      }
+      final c = ham['center'];
+      if (km == null && c is Map && c['lat'] != null) {
+        km = _kmArasi(lat, lon, (c['lat'] as num).toDouble(), (c['lon'] as num).toDouble());
+      }
+      if (km == null && ham['lat'] != null) {
+        km = _kmArasi(lat, lon, (ham['lat'] as num).toDouble(), (ham['lon'] as num).toDouble());
+      }
+      if (km == null) continue;
+      final ad = (t['name:tr'] ?? t['name'] ?? t['ref'] ?? '').toString();
+      final hw = t['highway'], rw = t['railway'];
+      if (hw == 'construction') {
+        ekle(projeler, 'Yapımı süren ${yolAd[t['construction']] ?? 'yol'}', ad, 'Yapımda',
+            'Yeni yol ulaşımı kolaylaştırır; yakınındaki araziye talep genelde artar.', km);
+      } else if (hw == 'proposed') {
+        ekle(projeler, 'Planlanan ${yolAd[t['proposed']] ?? 'yol'}', ad, 'Planlı',
+            'Yapılırsa ulaşım kolaylaşır; planlar değişebilir.', km);
+      } else if (rw == 'construction' || rw == 'proposed') {
+        ekle(projeler, rw == 'construction' ? 'Yapımı süren demiryolu' : 'Planlanan demiryolu', ad,
+            rw == 'construction' ? 'Yapımda' : 'Planlı',
+            'İstasyon yakınları genelde değerlenir.', km);
+      } else if (hw == 'motorway_junction') {
+        ekle(tesisler, 'Otoyol / ana yol kavşağı', ad, 'Mevcut',
+            'Kavşağa yakınlık ulaşım ve ticari kullanım için avantajdır.', km);
+      } else if (rw == 'station' || rw == 'halt') {
+        ekle(tesisler, 'Tren istasyonu', ad, 'Mevcut', 'Raylı ulaşıma yakınlık avantajdır.', km);
+      } else if (t['amenity'] == 'university') {
+        ekle(tesisler, 'Üniversite', ad, 'Mevcut', 'Öğrenci ve personel nüfusu konut talebi yaratır.', km);
+      } else if (t['amenity'] == 'hospital') {
+        ekle(tesisler, 'Hastane', ad, 'Mevcut', 'Sağlık hizmetine yakınlık yerleşim için avantajdır.', km);
+      } else if (t['construction'] != null) {
+        final n = alanAd[t['construction']] ?? 'proje';
+        ekle(projeler, 'Yapımı süren $n', ad, 'Yapımda',
+            n.contains('sanayi')
+                ? 'Sanayi istihdam getirir; çok yakında gürültü ve trafik de getirebilir.'
+                : 'Bölgeye yatırım geldiğini gösterir.',
+            km);
+      } else if (t['proposed:landuse'] != null || t['proposed'] != null) {
+        final n = alanAd[t['proposed:landuse'] ?? t['landuse']] ?? 'alan';
+        ekle(projeler, 'Planlanan $n', ad, 'Planlı', 'Planlı gelişme alanı; imar yaklaşabilir.', km);
+      } else if (t['landuse'] == 'construction') {
+        ekle(projeler, 'İnşaat alanı', ad, 'Yapımda', 'Yakında yapılaşma olduğunu gösterir.', km);
+      }
+    }
+    List<Map<String, dynamic>> sirala(Map<String, Map<String, dynamic>> m, int n) {
+      final l = m.values.toList()..sort((x, y) => (x['km'] as double).compareTo(y['km'] as double));
+      // aynı türden en fazla 2
+      final son = <Map<String, dynamic>>[];
+      for (final x in l) {
+        if (son.where((s) => s['tur'] == x['tur']).length >= 2) continue;
+        son.add(x);
+        if (son.length >= n) break;
+      }
+      return son;
+    }
+
+    return {'projeler': sirala(projeler, 8), 'tesisler': sirala(tesisler, 6)};
   }
 
   static List<XY> _geom(Map e, Yerel y) {
