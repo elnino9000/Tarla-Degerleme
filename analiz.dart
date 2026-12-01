@@ -430,7 +430,7 @@ class Analiz {
     void Function(Map<String, dynamic>)? ara,
   }) async {
     final s = <String, dynamic>{
-      'surum': 17,
+      'surum': 18,
       'zaman': DateTime.now().toIso8601String(),
       'hatalar': <String>[],
     };
@@ -477,6 +477,11 @@ class Analiz {
     final fBolge = olc('bolge', _overpassGetir(_bolgeSorgu(lat0, lon0)));
     final fEgim = olc('egim', _egim(y, parsel, googleAnahtar));
     final fTkgm = olc('tkgmKenarCevre', _tkgmCevre(y, parsel, kendisi, teshis));
+    final fGolDeniz = olc('golDeniz', _golDeniz(lat0, lon0)).then<Map<String, dynamic>>((v) => v,
+        onError: (Object e) {
+      hata('Göl / deniz verisi (OpenStreetMap) alınamadı: $e');
+      return <String, dynamic>{'hata': true};
+    });
 
 
     // ------------------------------------------------ 1) OpenStreetMap (yakın çevre)
@@ -1100,6 +1105,7 @@ class Analiz {
     durum?.call('Son veriler bekleniyor (merkezler, eğim)...');
     await fMerkez;
     await fEgimBitti;
+    s['golDeniz'] = await fGolDeniz;
     _uyarilar(s);
     sureler['toplam'] = (saat.elapsedMilliseconds / 1000).round();
     sureler['tkgmSorgu'] = TkgmNokta.sorguSayisi;
@@ -1647,7 +1653,7 @@ out tags center qt;
 ''';
   }
 
-  static Future<List> _overpassTek(String adres, String sorgu) async {
+  static Future<List> _overpassTek(String adres, String sorgu, {int sn = 15}) async {
     final r = await http
         .post(Uri.parse(adres),
             headers: {
@@ -1655,7 +1661,7 @@ out tags center qt;
               'Content-Type': 'application/x-www-form-urlencoded',
             },
             body: {'data': sorgu})
-        .timeout(const Duration(seconds: 15));
+        .timeout(Duration(seconds: sn));
     if (r.statusCode != 200) throw Exception('sunucu yanıtı ${r.statusCode}');
     final j = jsonDecode(utf8.decode(r.bodyBytes));
     if (j is Map && j['elements'] is List) return j['elements'] as List;
@@ -1663,12 +1669,12 @@ out tags center qt;
   }
 
   /// İki sunucuya aynı anda sorar, ilk gelen doğru yanıtı kullanır; olmazsa üçüncüyü dener.
-  static Future<List> _overpassGetir(String sorgu) async {
+  static Future<List> _overpassGetir(String sorgu, {int sn = 15}) async {
     final tamam = Completer<List>();
     var kalan = 2;
     Object? son;
     for (final adres in _overpass.take(2)) {
-      _overpassTek(adres, sorgu).then((l) {
+      _overpassTek(adres, sorgu, sn: sn).then((l) {
         if (!tamam.isCompleted) tamam.complete(l);
       }).catchError((Object e) {
         son = e;
@@ -1680,11 +1686,102 @@ out tags center qt;
       return await tamam.future;
     } catch (_) {
       try {
-        return await _overpassTek(_overpass[2], sorgu);
+        return await _overpassTek(_overpass[2], sorgu, sn: sn);
       } catch (e) {
         throw Exception(son ?? e);
       }
     }
+  }
+
+  /// 40 km içindeki deniz kıyısı ve adlı göller / baraj gölleri: kuş uçuşu en yakın nokta (km).
+  static Future<Map<String, dynamic>> _golDeniz(double lat, double lon) async {
+    const yaricap = 40000.0;
+    final dLat = yaricap / 110574.0;
+    final dLon = yaricap / (111320.0 * math.cos(lat * math.pi / 180));
+    final bb = '${(lat - dLat).toStringAsFixed(5)},${(lon - dLon).toStringAsFixed(5)},'
+        '${(lat + dLat).toStringAsFixed(5)},${(lon + dLon).toStringAsFixed(5)}';
+    final sorgu = '''
+[out:json][timeout:50][bbox:$bb];
+way[natural=coastline];
+out geom($bb) qt;
+(
+  way[natural=water][name][water~"^(lake|reservoir|lagoon|oxbow)\$"];
+  relation[natural=water][name][water~"^(lake|reservoir|lagoon|oxbow)\$"];
+  way[natural=water][name][!water];
+  relation[natural=water][name][!water];
+);
+out geom($bb) qt;
+''';
+    final el = await _overpassGetir(sorgu, sn: 45);
+    double km(double a1, double o1) {
+      const r = 6371.0;
+      final p1 = lat * math.pi / 180, p2 = a1 * math.pi / 180;
+      final dp = p2 - p1, dl = (o1 - lon) * math.pi / 180;
+      final h = math.sin(dp / 2) * math.sin(dp / 2) +
+          math.cos(p1) * math.cos(p2) * math.sin(dl / 2) * math.sin(dl / 2);
+      return 2 * r * math.asin(math.min(1.0, math.sqrt(h)));
+    }
+
+    List<List<double>> noktalar(Map e) {
+      final l = <List<double>>[];
+      void ekle(dynamic g) {
+        if (g is! List) return;
+        for (final p in g) {
+          if (p is Map && p['lat'] != null && p['lon'] != null) {
+            l.add([(p['lat'] as num).toDouble(), (p['lon'] as num).toDouble()]);
+          }
+        }
+      }
+
+      ekle(e['geometry']);
+      for (final m in (e['members'] as List? ?? const [])) {
+        if (m is Map) ekle(m['geometry']);
+      }
+      return l;
+    }
+
+    double? deniz;
+    final goller = <String, Map<String, dynamic>>{};
+    for (final ham in el) {
+      if (ham is! Map) continue;
+      final t = ham['tags'] is Map ? Map<String, dynamic>.from(ham['tags']) : <String, dynamic>{};
+      final l = noktalar(ham);
+      if (l.isEmpty) continue;
+      var enYakin = double.infinity;
+      for (final p in l) {
+        enYakin = math.min(enYakin, km(p[0], p[1]));
+      }
+      if (enYakin > 40) continue;
+      if (t['natural'] == 'coastline') {
+        deniz = math.min(deniz ?? double.infinity, enYakin);
+        continue;
+      }
+      // gölet / havuz gibi küçük suları ele: en az 500 m boyunda olsun
+      double minA = 90, maxA = -90, minO = 180, maxO = -180;
+      for (final p in l) {
+        minA = math.min(minA, p[0]);
+        maxA = math.max(maxA, p[0]);
+        minO = math.min(minO, p[1]);
+        maxO = math.max(maxO, p[1]);
+      }
+      final boy = math.max(
+          (maxA - minA) * 110.574, (maxO - minO) * 111.32 * math.cos(lat * math.pi / 180));
+      if (boy < 0.5) continue;
+      final ad = (t['name:tr'] ?? t['name'] ?? '').toString();
+      final tur = t['water'] == 'reservoir'
+          ? 'Baraj gölü'
+          : (t['water'] == 'lagoon' ? 'Lagün' : 'Göl');
+      final onceki = goller[ad];
+      if (onceki == null || (onceki['km'] as double) > enYakin) {
+        goller[ad] = {'ad': ad, 'tur': tur, 'km': enYakin};
+      }
+    }
+    final liste = goller.values.toList()
+      ..sort((a, b) => (a['km'] as double).compareTo(b['km'] as double));
+    return {
+      if (deniz != null) 'denizKm': deniz,
+      'goller': liste.take(3).toList(),
+    };
   }
 
   static List<XY> _geom(Map e, Yerel y) {
