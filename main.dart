@@ -2204,63 +2204,38 @@ class _BilgiListesi extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final a = analiz ?? const <String, dynamic>{};
-    final bitti = a['bitti'] == true;
-    final c = <Widget>[];
-    var sonBolum = '';
-    var konumVar = false;
-    void sorgulaDugmesi() {
-      if (onSorgula != null && bitti) {
-        c.add(Padding(
-          padding: const EdgeInsets.only(top: 6),
-          child: _KucukDugme(
-              yazi: 'Uzaklık sorgula (il, ilçe ya da yer)',
-              ikon: Icons.add_location_alt_rounded,
-              renk: kYesil,
-              onTap: onSorgula!),
-        ));
-      }
-    }
-
-    for (final b in bilgiListesi(kayit, p, a)) {
-      if (b.bolum != sonBolum) {
-        if (sonBolum == 'Konum ve uzaklıklar') sorgulaDugmesi();
-        sonBolum = b.bolum;
-        if (b.bolum == _nufusBolumu) {
-          c.add(_bolum('${kayit.mahalle} nüfusu'));
-          c.add(_NufusTablosu(nufusSerisi(a['koyNufus'] as Map?)));
-          c.add(Padding(
-            padding: const EdgeInsets.only(top: 3),
-            child: Text('Kaynak: ${(a['koyNufus'] as Map)['kaynak'] ?? 'TÜİK ADNKS'}',
-                style: const TextStyle(color: kSoluk, fontSize: 12, fontWeight: FontWeight.w600)),
-          ));
-          continue;
-        }
-        if (b.bolum.isNotEmpty) c.add(_bolum(b.bolum));
-        if (b.bolum == 'Konum ve uzaklıklar') konumVar = true;
-      }
-      c.add(_satir(b,
-          sag: b.ozelYer != null && onSil != null
-              ? GestureDetector(
-                  onTap: () => onSil!(b.ozelYer!),
-                  child: const Padding(
-                    padding: EdgeInsets.only(left: 6),
-                    child: Icon(Icons.close_rounded, color: kSoluk, size: 20),
-                  ))
-              : null));
-    }
-    if (sonBolum == 'Konum ve uzaklıklar') sorgulaDugmesi();
-    if (!konumVar && onSorgula != null && bitti) {
-      c.add(_bolum('Konum ve uzaklıklar'));
-      sorgulaDugmesi();
-    }
-
-    c.add(const Padding(
-      padding: EdgeInsets.only(top: 12),
-      child: Text(
-          'Kaynak: Tapu Kadastro, OpenStreetMap; köy nüfusu TÜİK ADNKS (nufusune.com), yoksa Wikidata. Mesafeler parsel sınırından. Haritaya işlenmemiş şeyler görünmez.',
-          style: TextStyle(fontSize: 12, color: kSoluk, fontWeight: FontWeight.w600)),
-    ));
-    return _Kart(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: c));
+    final (ozet, icerik) = afisBolumleri(kayit, p, a, onSorgula: onSorgula, onSil: onSil);
+    final nufus = a['koyNufus'] as Map?;
+    // afişle aynı düzen; telefonda rahat okunsun diye yazılar biraz büyük
+    return MediaQuery(
+      data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(1.15)),
+      child: Container(
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(
+          color: const Color(0xFF0A0E1C),
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(color: _afisCizgi),
+        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          if (ozet != null) ozet,
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              ...icerik,
+              if (nufusSerisi(nufus).length >= 2)
+                Text('Nüfus kaynağı: ${nufus?['kaynak'] ?? 'TÜİK ADNKS'}',
+                    style: const TextStyle(color: kSoluk, fontSize: 10.5, fontWeight: FontWeight.w600)),
+              const Padding(
+                padding: EdgeInsets.only(top: 8),
+                child: Text(
+                    'Kaynak: Tapu Kadastro, OpenStreetMap; köy nüfusu TÜİK ADNKS (nufusune.com), yoksa Wikidata. Mesafeler parsel sınırından. Haritaya işlenmemiş şeyler görünmez.',
+                    style: TextStyle(fontSize: 10.5, color: kSoluk, fontWeight: FontWeight.w600)),
+              ),
+            ]),
+          ),
+        ]),
+      ),
+    );
   }
 }
 
@@ -3885,7 +3860,7 @@ Widget _afisNufus(List<(int, int, int?)> seri) {
 }
 
 /// Konum ve uzaklıklar: zaman çizelgesi; yerleşimler bir renk, su (deniz, göl, baraj) bir renk.
-Widget _afisKonum(List<Bilgi> l) {
+Widget _afisKonum(List<Bilgi> l, {void Function(Map)? onSil}) {
   Color renk(Bilgi b) {
     if (b.renk == kSoluk) return kSoluk;
     if (b.ikon == Icons.sailing_rounded || b.ikon == Icons.water_rounded) return _afisSu;
@@ -3952,6 +3927,14 @@ Widget _afisKonum(List<Bilgi> l) {
                     padding: const EdgeInsets.only(left: 6),
                     child: Text(uz, style: TextStyle(color: r, fontSize: 13.5, fontWeight: FontWeight.w900)),
                   ),
+                if (b.ozelYer != null && onSil != null)
+                  GestureDetector(
+                    onTap: () => onSil(b.ozelYer!),
+                    child: const Padding(
+                      padding: EdgeInsets.only(left: 6),
+                      child: Icon(Icons.close_rounded, color: kSoluk, size: 18),
+                    ),
+                  ),
               ]),
             );
           }(),
@@ -3992,23 +3975,12 @@ Widget _afisSatir(Bilgi b) => Padding(
       ]),
     );
 
-const double _ilanG = 360, _ilanY = 780; // telefon ekranı oranı (3 katıyla 1080 × 2340)
-
-class _IlanAfis extends StatelessWidget {
-  final Kayit kayit;
-  final Widget harita;
-  const _IlanAfis({required this.kayit, required this.harita});
-  @override
-  Widget build(BuildContext context) {
-    final k = kayit;
-    final a = k.analiz ?? const <String, dynamic>{};
-    final p = Map<String, dynamic>.from(k.veri['properties'] ?? {});
-    final al = k.alan;
-    final nit = trBuyuk(_nitelik(k) ?? 'Tarla');
-    final baslik = al == null ? nit : '${sayi(al)} m² $nit';
-
+/// Afiş ve uygulama aynı düzeni kullanır: üstte özet şeridi, altında bölümler.
+/// [onSorgula] / [onSil] yalnızca uygulamada verilir (uzaklık sorgulama düğmesi, eklenen yeri silme).
+(Widget?, List<Widget>) afisBolumleri(Kayit k, Map<String, dynamic> p, Map a,
+    {VoidCallback? onSorgula, void Function(Map)? onSil}) {
     // uygulamadaki listenin aynısı: her satır afişte bir yere yerleşir, hiçbiri atlanmaz
-    final tum = bilgiListesi(k, p, a);
+  final tum = bilgiListesi(k, p, a);
     final ozet = <(IconData, String, String, String?, Color)>[];
     final uyarilar = <Bilgi>[], konum = <Bilgi>[];
     final digerBolumler = <(String, List<Bilgi>)>[];
@@ -4070,13 +4042,44 @@ class _IlanAfis extends StatelessWidget {
         for (final b in bl.$2) _afisSatir(b),
       ],
       if (nufusVar && nSeri.length >= 2) _afisNufus(nSeri),
-      if (konum.isNotEmpty) _afisKonum(konum),
+      if (konum.isNotEmpty) _afisKonum(konum, onSil: onSil),
+      if (onSorgula != null && a['bitti'] == true) ...[
+        if (konum.isEmpty) _afisBaslik('Konum ve uzaklıklar'),
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: _KucukDugme(
+              yazi: 'Uzaklık sorgula (il, ilçe ya da yer)',
+              ikon: Icons.add_location_alt_rounded,
+              renk: kYesil,
+              onTap: onSorgula),
+        ),
+      ],
       for (final bl in digerBolumler.where((x) => x.$1 != 'Ulaşım')) ...[
         _afisBaslik(bl.$1),
         for (final b in bl.$2) _afisSatir(b),
       ],
       const SizedBox(height: 4),
     ];
+
+  return (ozet.isEmpty ? null : _afisOzet(ozet), icerik);
+}
+
+const double _ilanG = 360, _ilanY = 780; // telefon ekranı oranı (3 katıyla 1080 × 2340)
+
+class _IlanAfis extends StatelessWidget {
+  final Kayit kayit;
+  final Widget harita;
+  const _IlanAfis({required this.kayit, required this.harita});
+  @override
+  Widget build(BuildContext context) {
+    final k = kayit;
+    final a = k.analiz ?? const <String, dynamic>{};
+    final p = Map<String, dynamic>.from(k.veri['properties'] ?? {});
+    final al = k.alan;
+    final nit = trBuyuk(_nitelik(k) ?? 'Tarla');
+    final baslik = al == null ? nit : '${sayi(al)} m² $nit';
+
+    final (ozet, icerik) = afisBolumleri(k, p, a);
 
     const altYazi = 26.0, haritaMin = 150.0;
     const golge = [Shadow(color: Colors.black, blurRadius: 10), Shadow(color: Colors.black54, blurRadius: 3)];
@@ -4143,7 +4146,7 @@ class _IlanAfis extends StatelessWidget {
               child: SizedBox(
                 width: _ilanG,
                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                  if (ozet.isNotEmpty) _afisOzet(ozet),
+                  if (ozet != null) ozet,
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 14),
                     child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: icerik),
