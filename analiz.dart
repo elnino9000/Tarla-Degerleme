@@ -566,7 +566,7 @@ class Analiz {
     void Function(Map<String, dynamic>)? ara,
   }) async {
     final s = <String, dynamic>{
-      'surum': 31,
+      'surum': 32,
       'zaman': DateTime.now().toIso8601String(),
       'hatalar': <String>[],
     };
@@ -1282,7 +1282,14 @@ class Analiz {
       double topla(bool Function(Map) f) => kenarlar
           .where((k) => f(k))
           .fold<double>(0, (a, k) => a + (k['uzunluk'] as double));
-      final kamuYol = topla((k) => k['durum'] == 'bos' && k['dere'] != true);
+      // "kadastro yolu" yalnızca teyitliyse: tapuda yol parseli ya da haritada orada bir yol var.
+      // Aksi hâlde tapuda parsel olmayan alan yol, dere yatağı ya da hazine arazisi olabilir (tahmin yapılmaz).
+      bool yolTeyitli(Map k) => k['yolParsel'] == true || k['yolVar'] == true;
+      final kamuYol = topla((k) => k['durum'] == 'bos' && k['dere'] != true && yolTeyitli(k));
+      final kamuBelirsiz = topla((k) => k['durum'] == 'bos' && k['dere'] != true && !yolTeyitli(k));
+      for (final k in kenarlar) {
+        k['belirsiz'] = k['durum'] == 'bos' && k['dere'] != true && !yolTeyitli(k);
+      }
       final kamuDere = topla((k) => k['durum'] == 'bos' && k['dere'] == true);
       final bilinmeyen = topla((k) => k['durum'] == 'bilinmiyor');
       final kadastroYollar = yolKayit.where((k) => k['kadastro'] == true).toList();
@@ -1291,11 +1298,12 @@ class Analiz {
           .toList();
       erisim['cepheM'] = kamuYol;
       erisim['dereCepheM'] = kamuDere;
+      if (kamuBelirsiz > 0) erisim['belirsizCepheM'] = kamuBelirsiz;
       erisim['bilinmeyenKenarM'] = bilinmeyen;
       if (kamuYol > 0) {
         erisim['durum'] = 'kadastro';
         erisim['kadastroYolTur'] =
-            kenarlar.firstWhere((k) => k['durum'] == 'bos' && k['dere'] != true)['yolTuru'];
+            kenarlar.firstWhere((k) => k['durum'] == 'bos' && k['dere'] != true && yolTeyitli(k))['yolTuru'];
       } else {
         if (kadastroYollar.isNotEmpty) {
           final ky = kadastroYollar.first;
@@ -1326,6 +1334,7 @@ class Analiz {
           if (m != null) {
             erisim['kadastroYolM'] = m;
             erisim['kadastroYolTur'] = 'tapuda parsel olmayan alan';
+            erisim['kadastroYolBelirsiz'] = true;
           }
         }
       }
