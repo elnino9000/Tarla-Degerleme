@@ -2116,6 +2116,45 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
     }
   }
 
+  // çevredeki önemli yerler (ilçe sınırı yok): hizmetler ve tesisler, her türden en yakını
+  final varolanAd = <String>{
+    for (final x in [
+      ...(a['deger'] is Map ? ((a['deger'] as Map)['projeler'] as List? ?? const []) : const []),
+      ...(a['deger'] is Map ? ((a['deger'] as Map)['tesisler'] as List? ?? const []) : const []),
+      ...(a['projeler'] as List? ?? const []),
+      ...(a['cevre'] as List? ?? const []),
+    ])
+      if (x is Map && '${x['ad'] ?? ''}'.isNotEmpty) trKucuk('${x['ad']}')
+  };
+  final varolanTur = <String>{for (final x in (a['cevre'] as List? ?? const [])) if (x is Map) '${x['tur']}'};
+  const hizmetIkon = {
+    'Hastane': Icons.local_hospital_rounded,
+    'Sağlık ocağı / ASM': Icons.medical_services_rounded,
+    'Okul': Icons.school_rounded,
+    'Market': Icons.shopping_cart_rounded,
+    'Pazar yeri': Icons.storefront_rounded,
+    'Akaryakıt istasyonu': Icons.local_gas_station_rounded,
+    'Kaplıca / termal': Icons.hot_tub_rounded,
+    'Tren istasyonu': Icons.train_rounded,
+    'Otobüs terminali': Icons.directions_bus_rounded,
+    'Otoyol bağlantısı': Icons.alt_route_rounded,
+    'Kamp alanı': Icons.cabin_rounded,
+    'Soğuk hava deposu': Icons.ac_unit_rounded,
+    'Süt toplama merkezi': Icons.water_drop_rounded,
+    'Kooperatif': Icons.groups_rounded,
+  };
+  for (final grup in const ['hizmet', 'tesis']) {
+    final bolum = grup == 'hizmet' ? 'Yakındaki hizmetler' : 'Yakındaki tesisler';
+    for (final x in (a['onemliYerler'] as List? ?? const [])) {
+      if (x is! Map || x['grup'] != grup) continue;
+      final ad = '${x['ad'] ?? ''}';
+      if (ad.isNotEmpty && varolanAd.contains(trKucuk(ad))) continue;
+      if (varolanTur.contains('${x['tur']}')) continue;
+      l.add(Bilgi(bolum, hizmetIkon[x['tur']] ?? Icons.factory_rounded, grup == 'hizmet' ? kYesil : kMor,
+          '${x['tur']}', '${mesafe((sayiOku(x['km']) ?? 0) * 1000)}${ad.isEmpty ? '' : ' · $ad'}'));
+    }
+  }
+
   // çevre
   const cb = 'Çevre (3 km)';
   if (a['orman'] != null) l.add(Bilgi(cb, Icons.forest_rounded, kYesil, 'Orman alanı', mesafe(a['orman'])));

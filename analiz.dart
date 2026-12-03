@@ -566,7 +566,7 @@ class Analiz {
     void Function(Map<String, dynamic>)? ara,
   }) async {
     final s = <String, dynamic>{
-      'surum': 33,
+      'surum': 34,
       'zaman': DateTime.now().toIso8601String(),
       'hatalar': <String>[],
     };
@@ -620,6 +620,11 @@ class Analiz {
     });
     final fIklim = olc('iklim', _iklim(lat0, lon0)).then<Map<String, dynamic>?>((v) => v, onError: (Object e) {
       hata('İklim verisi (Open-Meteo) alınamadı: $e');
+      return null;
+    });
+    final fOnemli = olc('onemliYerler', _onemliYerler(lat0, lon0)).then<List<Map<String, dynamic>>?>((v) => v,
+        onError: (Object e) {
+      hata('Yakındaki hizmet ve tesisler (OpenStreetMap) alınamadı: $e');
       return null;
     });
     final fGolDeniz = olc('golDeniz', _golDeniz(lat0, lon0)).then<Map<String, dynamic>>((v) => v,
@@ -1348,6 +1353,8 @@ class Analiz {
     await fEgimBitti;
     s['golDeniz'] = await fGolDeniz;
     s['deger'] = await fDeger;
+    final on = await fOnemli;
+    if (on != null) s['onemliYerler'] = on;
     final ik = await fIklim;
     if (ik != null) s['iklim'] = ik;
     _uyarilar(s);
@@ -2354,6 +2361,99 @@ out geom($bb) qt;
       }
     }
     return enAz == null ? null : enAz / 1000;
+  }
+
+  /// Parselin çevresindeki önemli yerler (ilçe sınırına bakılmaz, yarıçapla): her türden en yakın bir tane.
+  /// 'hizmet': hastane, okul, market, akaryakıt, kaplıca, istasyon...  'tesis': taş ocağı, santral, çöplük...
+  /// Yalnızca türü ve kuş uçuşu mesafesi yazılır; iyi / kötü yorumu yapılmaz.
+  static Future<List<Map<String, dynamic>>> _onemliYerler(double lat, double lon) async {
+    final a = '${lat.toStringAsFixed(6)},${lon.toStringAsFixed(6)}';
+    final el = await _overpassGetir('''
+[out:json][timeout:50];
+(
+  nwr[amenity=hospital](around:30000,$a);
+  nwr[amenity~"^(clinic|doctors)\$"](around:15000,$a);
+  nwr[healthcare=centre](around:15000,$a);
+  nwr[amenity=school](around:10000,$a);
+  nwr[shop~"^(supermarket|convenience)\$"](around:10000,$a);
+  nwr[amenity=marketplace](around:20000,$a);
+  nwr[amenity=fuel](around:15000,$a);
+  nwr[natural=hot_spring](around:40000,$a);
+  nwr[name~"Termal|Kaplıca|Kaplica",i](around:40000,$a);
+  nwr[railway~"^(station|halt)\$"](around:40000,$a);
+  nwr[amenity=bus_station](around:40000,$a);
+  node[highway=motorway_junction](around:40000,$a);
+  nwr[tourism=camp_site](around:30000,$a);
+  nwr[name~"Soğuk Hava|Süt Toplama|Kooperatif",i](around:30000,$a);
+  nwr[landuse=quarry](around:10000,$a);
+  nwr[power=plant](around:30000,$a);
+  node[power=generator]["generator:source"=wind](around:15000,$a);
+  nwr[landuse=landfill](around:15000,$a);
+  nwr[man_made=wastewater_plant](around:10000,$a);
+  nwr[landuse=animal_keeping](around:5000,$a);
+  nwr[name~"Çiftliği|Besi|Tavukçuluk|Hindi",i](around:5000,$a);
+  nwr[landuse=military](around:10000,$a);
+  nwr[amenity=prison](around:30000,$a);
+);
+out center qt;
+''', sn: 50);
+    (String, String)? tur(Map t) {
+      final am = t['amenity'], ad = trKucuk('${t['name:tr'] ?? t['name'] ?? ''}');
+      if (am == 'hospital') return ('hizmet', 'Hastane');
+      if (am == 'clinic' || am == 'doctors' || t['healthcare'] == 'centre') return ('hizmet', 'Sağlık ocağı / ASM');
+      if (am == 'school') return ('hizmet', 'Okul');
+      if (t['shop'] == 'supermarket' || t['shop'] == 'convenience') return ('hizmet', 'Market');
+      if (am == 'marketplace') return ('hizmet', 'Pazar yeri');
+      if (am == 'fuel') return ('hizmet', 'Akaryakıt istasyonu');
+      if (t['natural'] == 'hot_spring') return ('hizmet', 'Kaplıca / termal');
+      if (t['railway'] == 'station' || t['railway'] == 'halt') return ('hizmet', 'Tren istasyonu');
+      if (am == 'bus_station') return ('hizmet', 'Otobüs terminali');
+      if (t['highway'] == 'motorway_junction') return ('hizmet', 'Otoyol bağlantısı');
+      if (t['tourism'] == 'camp_site') return ('hizmet', 'Kamp alanı');
+      if (t['landuse'] == 'quarry') return ('tesis', 'Maden / taş ocağı');
+      if (t['power'] == 'plant') {
+        final k = '${t['plant:source'] ?? ''}';
+        if (k == 'coal' || k == 'lignite') return ('tesis', 'Termik santral');
+        if (k == 'gas') return ('tesis', 'Doğalgaz santrali');
+        if (k == 'solar') return ('tesis', 'Güneş enerjisi santrali (GES)');
+        if (k == 'wind') return ('tesis', 'Rüzgar santrali (RES)');
+        if (k == 'hydro') return ('tesis', 'Hidroelektrik santrali');
+        if (k == 'geothermal') return ('tesis', 'Jeotermal santral');
+        return ('tesis', 'Enerji santrali');
+      }
+      if (t['power'] == 'generator') return ('tesis', 'Rüzgar türbini (RES)');
+      if (t['landuse'] == 'landfill') return ('tesis', 'Çöplük / döküm alanı');
+      if (t['man_made'] == 'wastewater_plant') return ('tesis', 'Atık su arıtma tesisi');
+      if (t['landuse'] == 'animal_keeping') return ('tesis', 'Hayvan çiftliği');
+      if (t['landuse'] == 'military') return ('tesis', 'Askeri alan');
+      if (am == 'prison') return ('tesis', 'Cezaevi');
+      // ada göre (etiketi olmayanlar)
+      if (ad.contains('termal') || ad.contains('kaplıca') || ad.contains('kaplica')) return ('hizmet', 'Kaplıca / termal');
+      if (ad.contains('soğuk hava')) return ('hizmet', 'Soğuk hava deposu');
+      if (ad.contains('süt toplama')) return ('hizmet', 'Süt toplama merkezi');
+      if (ad.contains('kooperatif')) return ('hizmet', 'Kooperatif');
+      if (ad.contains('çiftliği') || ad.contains('besi') || ad.contains('tavukçuluk') || ad.contains('hindi')) {
+        return ('tesis', 'Hayvan çiftliği');
+      }
+      return null;
+    }
+
+    final enYakin = <String, Map<String, dynamic>>{};
+    for (final e in el) {
+      if (e is! Map) continue;
+      final t = e['tags'] is Map ? Map<String, dynamic>.from(e['tags']) : <String, dynamic>{};
+      final g = tur(t);
+      if (g == null) continue;
+      final la = (e['lat'] ?? (e['center'] is Map ? e['center']['lat'] : null)) as num?;
+      final lo = (e['lon'] ?? (e['center'] is Map ? e['center']['lon'] : null)) as num?;
+      if (la == null || lo == null) continue;
+      final km = _kmArasi(lat, lon, la.toDouble(), lo.toDouble());
+      final o = enYakin[g.$2];
+      if (o == null || (o['km'] as double) > km) {
+        enYakin[g.$2] = {'grup': g.$1, 'tur': g.$2, 'km': km, 'ad': '${t['name:tr'] ?? t['name'] ?? ''}'};
+      }
+    }
+    return enYakin.values.toList()..sort((p, q) => (p['km'] as double).compareTo(q['km'] as double));
   }
 
   /// İklim: son 10 tam yılın günlük verisi (Open-Meteo arşivi, ERA5 tabanlı). Hesap yalnızca ortalama:
