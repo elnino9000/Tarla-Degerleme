@@ -15,6 +15,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import 'dart:io';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:latlong2/latlong.dart';
@@ -409,8 +410,8 @@ class _Yapi {
 
 class Analiz {
   static const _overpass = [
+    'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
     'https://overpass-api.de/api/interpreter',
-    'https://overpass.private.coffee/api/interpreter',
     'https://overpass.kumi.systems/api/interpreter',
   ];
   static const _asfaltTur = {
@@ -505,7 +506,7 @@ class Analiz {
     void Function(Map<String, dynamic>)? ara,
   }) async {
     final s = <String, dynamic>{
-      'surum': 28,
+      'surum': 29,
       'zaman': DateTime.now().toIso8601String(),
       'hatalar': <String>[],
     };
@@ -1669,6 +1670,37 @@ class Analiz {
     int? sayiOku(String s) =>
         RegExp(r'^(\d{1,3}(\.\d{3})+|\d+)$').hasMatch(s) ? int.parse(s.replaceAll('.', '')) : null;
     var enIyi = <int, int>{};
+    // 1) nufusune.com: <div role="row"> içinde <div role="cell"> hücreleri (Yıl | Toplam | Erkek | Kadın)
+    if (trKucuk(html).contains('toplam')) {
+      final yillar = <int, int>{};
+      var bozuk = false;
+      final hucreRe = RegExp(r'role="(?:cell|columnheader)"[^>]*>([\s\S]*?)</div>', caseSensitive: false);
+      for (final sat in RegExp(r'role="row"[^>]*>([\s\S]*?)</div>\s*</div>', caseSensitive: false).allMatches(html)) {
+        final h = [for (final c in hucreRe.allMatches(sat.group(1)! + '</div>')) duz(c.group(1)!)];
+        if (h.length < 2 || !RegExp(r'^20\d\d$').hasMatch(h[0])) continue;
+        final yil = int.parse(h[0]);
+        final top = sayiOku(h[1]);
+        if (top == null) {
+          bozuk = true;
+          continue;
+        }
+        if (h.length >= 4) {
+          final e = sayiOku(h[2]), k = sayiOku(h[3]);
+          if (e != null && k != null && e + k != top) bozuk = true;
+        }
+        // aynı yıl iki kez geçerse (başka tablo) ilki alınır
+        yillar.putIfAbsent(yil, () => top);
+      }
+      if (!bozuk && yillar.length >= 2) {
+        final s = yillar.keys.toList()..sort();
+        var ardArda = true;
+        for (var i = 1; i < s.length; i++) {
+          if (s[i] - s[i - 1] != 1) ardArda = false;
+        }
+        if (ardArda) enIyi = yillar;
+      }
+    }
+    // 2) klasik <table> tabloları
     for (final t in RegExp(r'<table[\s\S]*?</table>', caseSensitive: false).allMatches(html)) {
       final tablo = t.group(0)!;
       final satirlar = RegExp(r'<tr[\s\S]*?</tr>', caseSensitive: false).allMatches(tablo).toList();
@@ -1702,7 +1734,7 @@ class Analiz {
       for (var i = 1; i < s.length; i++) {
         if (s[i] - s[i - 1] != 1) ardArda = false;
       }
-      if (ardArda && yillar.length > enIyi.length) enIyi = yillar;
+      if (ardArda && yillar.length > enIyi.length && enIyi.isEmpty) enIyi = yillar;
     }
     return enIyi;
   }
@@ -2061,8 +2093,33 @@ out tags center qt;
 
     final sonuc = <String, dynamic>{};
 
-    // ---- deniz: önce yakın, bulunamazsa daha geniş alanda (sorgular hafif kalır)
+    // ---- deniz: önce uygulamadaki kıyı çizgisinden (internet gerekmez), sonra OpenStreetMap ile kesinleştir
+    double? neKm;
     try {
+      neKm = await _kiyiMesafe(lat, lon);
+    } catch (_) {}
+    if (neKm != null) {
+      if (neKm <= 52) {
+        try {
+          final bb = kutu((neKm + 3) * 1000);
+          final el = await _overpassGetir('[out:json][timeout:30][bbox:$bb];way[natural=coastline];out geom($bb) qt;',
+              sn: 35);
+          double? enYakin;
+          for (final ham in el) {
+            if (ham is! Map) continue;
+            for (final p in noktalar(ham)) {
+              final d = km(p[0], p[1]);
+              if (enYakin == null || d < enYakin) enYakin = d;
+            }
+          }
+          if (enYakin != null && enYakin <= 50) sonuc['denizKm'] = enYakin;
+        } catch (_) {}
+        if (sonuc['denizKm'] == null && neKm <= 50) {
+          sonuc['denizKm'] = neKm;
+          sonuc['denizYaklasik'] = true; // Natural Earth 1:10M kıyı çizgisi
+        }
+      }
+    } else try {
       for (final r in const [10000.0, 25000.0, 50000.0]) {
         final bb = kutu(r);
         final el = await _overpassGetir('[out:json][timeout:40][bbox:$bb];way[natural=coastline];out geom($bb) qt;',
@@ -2132,6 +2189,33 @@ out geom($bb) qt;
       sonuc['goller'] = <Map<String, dynamic>>[];
     }
     return sonuc;
+  }
+
+  static List<List<double>>? _kiyi;
+
+  /// Uygulamaya gömülü kıyı çizgisine (Natural Earth 1:10M, Türkiye çevresi) kuş uçuşu en kısa mesafe (km).
+  static Future<double?> _kiyiMesafe(double lat, double lon) async {
+    _kiyi ??= [
+      for (final l in jsonDecode(await rootBundle.loadString('assets/deniz_kiyi.json')) as List)
+        [for (final v in l as List) (v as num).toDouble()]
+    ];
+    if (_kiyi!.isEmpty) return null;
+    final kx = 111320.0 * math.cos(lat * math.pi / 180), ky = 110574.0;
+    double? enAz;
+    for (final l in _kiyi!) {
+      for (var i = 0; i + 3 < l.length; i += 2) {
+        final ax = (l[i] - lon) * kx, ay = (l[i + 1] - lat) * ky;
+        final bx = (l[i + 2] - lon) * kx, by = (l[i + 3] - lat) * ky;
+        final dx = bx - ax, dy = by - ay;
+        final uz = dx * dx + dy * dy;
+        var t = uz == 0 ? 0.0 : -(ax * dx + ay * dy) / uz;
+        t = t.clamp(0.0, 1.0);
+        final px = ax + t * dx, py = ay + t * dy;
+        final d = math.sqrt(px * px + py * py);
+        if (enAz == null || d < enAz) enAz = d;
+      }
+    }
+    return enAz == null ? null : enAz / 1000;
   }
 
   static double _kmArasi(double a1, double o1, double a2, double o2) {

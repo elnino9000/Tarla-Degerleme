@@ -32,6 +32,29 @@ jobs:
           sed -i 's#</application>#    <service android:name="com.pravera.flutter_foreground_task.service.ForegroundService" android:foregroundServiceType="dataSync" android:exported="false" android:stopWithTask="true"/>\n    </application>#' android/app/src/main/AndroidManifest.xml
           grep -n "EnableImpeller" android/app/src/main/AndroidManifest.xml
           grep -n "FOREGROUND\|ForegroundService" android/app/src/main/AndroidManifest.xml
+      - name: Deniz kiyi cizgisi (Natural Earth 1:10M, Turkiye cevresi)
+        run: |
+          mkdir -p assets
+          curl -sL --retry 3 -o /tmp/c.geojson https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_10m_coastline.geojson || true
+          python3 - <<'PY'
+          import json
+          out=[]
+          try:
+            g=json.load(open('/tmp/c.geojson'))
+            for f in g['features']:
+              geo=f['geometry']; ls=[geo['coordinates']] if geo['type']=='LineString' else geo['coordinates']
+              for l in ls:
+                cur=[]
+                for lon,lat in l:
+                  if 33<=lat<=45 and 23<=lon<=47: cur+=[round(lon,4),round(lat,4)]
+                  elif cur:
+                    if len(cur)>=4: out.append(cur)
+                    cur=[]
+                if len(cur)>=4: out.append(cur)
+          except Exception as e: print('kiyi alinamadi', e)
+          json.dump(out,open('assets/deniz_kiyi.json','w'),separators=(',',':'))
+          print('kiyi parcasi', len(out))
+          PY
       - name: Sabit imza anahtari
         run: |
           mkdir -p ~/.android

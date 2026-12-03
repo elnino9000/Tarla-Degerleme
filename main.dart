@@ -2090,7 +2090,8 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
   final gd = a['golDeniz'] as Map?;
   if (sayiOku(gd?['denizKm']) != null) {
     konum.add((sayiOku(gd!['denizKm'])! * 1000,
-        Bilgi(kb, Icons.sailing_rounded, kMavi, 'Deniz', '${_kmYaz(gd['denizKm'])} kuş uçuşu')));
+        Bilgi(kb, Icons.sailing_rounded, kMavi, 'Deniz',
+            '${_kmYaz(gd['denizKm'])} kuş uçuşu${gd['denizYaklasik'] == true ? ' (yaklaşık)' : ''}')));
   }
   for (final gl in (gd?['goller'] as List? ?? const [])) {
     konum.add(((sayiOku(gl['km']) ?? 0) * 1000,

@@ -4,41 +4,23 @@ jobs:
   t:
     runs-on: ubuntu-latest
     steps:
-      - name: kiyi
-        run: |
-          curl -sL -o c.geojson https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_10m_coastline.geojson
-          ls -la c.geojson
-          python3 - <<'P'
-          import json
-          g=json.load(open('c.geojson'))
-          out=[]
-          for f in g['features']:
-            geo=f['geometry']; ls=[geo['coordinates']] if geo['type']=='LineString' else geo['coordinates']
-            for l in ls:
-              cur=[]
-              for lon,lat in l:
-                if 33<=lat<=45 and 23<=lon<=47: cur+= [round(lon,4),round(lat,4)]
-                elif cur:
-                  if len(cur)>=4: out.append(cur)
-                  cur=[]
-              if len(cur)>=4: out.append(cur)
-          json.dump(out,open('deniz_kiyi.json','w'),separators=(',',':'))
-          import os; print(len(out), sum(len(x) for x in out)//2, os.path.getsize('deniz_kiyi.json'))
+      - run: |
+          UA='Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124 Mobile Safari/537.36'
+          for u in https://www.nufusune.com/biga-ilce-nufusu-canakkale https://www.nufusune.com/8252-canakkale-biga-gurcesme-koy-nufusu https://www.nufusune.com/8310-canakkale-biga-ilyasalan-koy-nufusu https://www.nufusune.com/merkez-ilce-nufusu-denizli; do
+            curl -s -A "$UA" -o p.html "$u"
+            python3 - "$u" <<'P'
+          import re,sys
+          h=open('p.html',encoding='utf-8',errors='replace').read()
+          duz=lambda s: re.sub(r'\s+',' ',re.sub(r'<[^>]+>',' ',s).replace('&nbsp;',' ')).strip()
+          def sayi(s): return int(s.replace('.','')) if re.match(r'^(\d{1,3}(\.\d{3})+|\d+)$',s) else None
+          y={};bozuk=False
+          for sat in re.finditer(r'role="row"[^>]*>([\s\S]*?)</div>\s*</div>',h,re.I):
+            c=[duz(x) for x in re.findall(r'role="(?:cell|columnheader)"[^>]*>([\s\S]*?)</div>',sat.group(1)+'</div>',re.I)]
+            if len(c)<2 or not re.match(r'^20\d\d$',c[0]): continue
+            t=sayi(c[1])
+            if t is None: bozuk=True; continue
+            if len(c)>=4 and sayi(c[2]) is not None and sayi(c[3]) is not None and sayi(c[2])+sayi(c[3])!=t: bozuk=True
+            y.setdefault(int(c[0]),t)
+          print(sys.argv[1].split('/')[-1], 'bozuk' if bozuk else 'ok', sorted(y.items())[-6:])
           P
-      - uses: actions/upload-artifact@v4
-        with:
-          name: kiyi
-          path: deniz_kiyi.json
-      - name: overpass
-        run: |
-          python3 - <<'P'
-          import json,time,urllib.request,urllib.parse
-          q="[out:json][timeout:25];way[natural=coastline](around:25000,40.17,27.30);out ids;"
-          for s in ["https://maps.mail.ru/osm/tools/overpass/api/interpreter","https://overpass-api.de/api/interpreter","https://overpass-api.de/api/interpreter","https://overpass-api.de/api/interpreter"]:
-            t=time.time()
-            try:
-              req=urllib.request.Request(s,data=urllib.parse.urlencode({'data':q}).encode(),headers={'User-Agent':'TarlaAnaliz/1.0 (kisisel kullanim)'})
-              b=urllib.request.urlopen(req,timeout=60).read(); print(s,'ok',b[:120],round(time.time()-t,1))
-            except Exception as e: print(s,'HATA',e,round(time.time()-t,1))
-            time.sleep(3)
-          P
+          done
