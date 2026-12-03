@@ -528,7 +528,7 @@ String sure(dynamic dk) {
   if (v == null) return '';
   if (v < 60) return '${v.round()} dk';
   final s = v ~/ 60, d = (v % 60).round();
-  return d == 0 ? '$s sa' : '$s sa $d dk';
+  return d == 0 ? '$s saat' : '$s saat $d dk';
 }
 
 class OnemliYerDeposu {
@@ -1943,14 +1943,9 @@ const _nufusBolumu = '§nüfus';
 
 String _kmYaz(dynamic v) {
   final k = sayiOku(v) ?? 0;
-  return '${sayi(k, ondalik: k < 1 ? 2 : (k < 10 ? 1 : 0))} km';
+  return '${sayi(k, ondalik: k < 10 ? 1 : 0)} km';
 }
 
-/// Konum ve uzaklıklarda birim hep km (kuş uçuşu da, araçla da).
-String _kmYazM(dynamic metre) {
-  final v = sayiOku(metre);
-  return v == null ? '—' : _kmYaz(v / 1000);
-}
 
 /// Parselin bütün bilgileri, bölüm sırasıyla. [_nufusBolumu] satırı nüfus tablosunun yerini işaretler.
 List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
@@ -2050,8 +2045,8 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
     final grup = '${m['grup']}';
     final n = (grup == 'koy' && seri.length >= 2) ? null : nufusOf(grup);
     final uz = m['yolM'] != null
-        ? '${_kmYazM(m['yolM'])} (araçla ${sure(m['dk'])})'
-        : '${_kmYazM(m['kusM'])} kuş uçuşu';
+        ? '${mesafe(m['yolM'])} (araçla ${sure(m['dk'])})'
+        : '${mesafe(m['kusM'])} kuş uçuşu';
     final yil = int.tryParse('${n?['yil'] ?? ''}');
     final nufus = n == null
         ? ''
@@ -4069,9 +4064,13 @@ Widget _afisKonum(List<Bilgi> l, {void Function(Map)? onSil}) {
           () {
             final r = renk(b);
             final m = mesafeRe.firstMatch(b.deger);
-            final uz = m?.group(1) ?? '';
+            var uz = m?.group(1) ?? '';
             var ayr = (m?.group(2) ?? b.deger).trim();
-            ayr = ayr.replaceFirstMapped(RegExp(r'^\((araçla [^)]*)\)'), (x) => x.group(1)!);
+            final arac = RegExp(r'^\(araçla ([^)]*)\)').firstMatch(ayr);
+            if (arac != null && uz.isNotEmpty) {
+              uz = '$uz (${arac.group(1)})';
+              ayr = ayr.substring(arac.end).trim();
+            }
             if (ayr.startsWith('·')) ayr = ayr.substring(1).trim();
             return Padding(
               padding: const EdgeInsets.symmetric(vertical: 2.5),
