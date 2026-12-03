@@ -3702,7 +3702,7 @@ class _YolParcasi extends CustomPainter {
   @override
   void paint(Canvas c, Size s) {
     final x = s.width / 2;
-    final yol = Path();
+    final yol = ui.Path();
     if (no == 0) {
       yol.moveTo(x, s.height * 0.55);
       yol.lineTo(x, s.height);
@@ -3822,7 +3822,7 @@ class _NufusCizgisi extends CustomPainter {
       for (var i = 0; i < seri.length; i++)
         Offset(adim * (i + 0.5), 5 + (s.height - 10) * (1 - (seri[i].$2 - enAz) / aralik))
     ];
-    final alan = Path()..moveTo(noktalar.first.dx, s.height);
+    final alan = ui.Path()..moveTo(noktalar.first.dx, s.height);
     for (final p in noktalar) {
       alan.lineTo(p.dx, p.dy);
     }
@@ -3834,7 +3834,7 @@ class _NufusCizgisi extends CustomPainter {
         Paint()
           ..shader = ui.Gradient.linear(Offset.zero, Offset(0, s.height),
               [kKehribar.withValues(alpha: 0.45), kKehribar.withValues(alpha: 0)]));
-    final cizgi = Path()..moveTo(noktalar.first.dx, noktalar.first.dy);
+    final cizgi = ui.Path()..moveTo(noktalar.first.dx, noktalar.first.dy);
     for (final p in noktalar.skip(1)) {
       cizgi.lineTo(p.dx, p.dy);
     }
@@ -4164,6 +4164,12 @@ class _IlanAfis extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Göl adı türü zaten söylüyorsa (Bafa Gölü, Derince Barajı) türü ayrıca yazma.
+bool golAdiTuruIceriyor(Map g) {
+  final ad = trKucuk('${g['ad'] ?? ''}');
+  return ad.contains('göl') || ad.contains('baraj') || ad.contains('lagün');
 }
 
 /// Paylaşılacak afiş(ler).
