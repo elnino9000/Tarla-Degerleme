@@ -566,7 +566,7 @@ class Analiz {
     void Function(Map<String, dynamic>)? ara,
   }) async {
     final s = <String, dynamic>{
-      'surum': 30,
+      'surum': 31,
       'zaman': DateTime.now().toIso8601String(),
       'hatalar': <String>[],
     };
@@ -617,6 +617,10 @@ class Analiz {
         onError: (Object e) {
       hata('Bölgedeki projeler (OpenStreetMap) alınamadı: $e');
       return <String, dynamic>{'hata': true};
+    });
+    final fIklim = olc('iklim', _iklim(lat0, lon0)).then<Map<String, dynamic>?>((v) => v, onError: (Object e) {
+      hata('İklim verisi (Open-Meteo) alınamadı: $e');
+      return null;
     });
     final fGolDeniz = olc('golDeniz', _golDeniz(lat0, lon0)).then<Map<String, dynamic>>((v) => v,
         onError: (Object e) {
@@ -1335,6 +1339,8 @@ class Analiz {
     await fEgimBitti;
     s['golDeniz'] = await fGolDeniz;
     s['deger'] = await fDeger;
+    final ik = await fIklim;
+    if (ik != null) s['iklim'] = ik;
     _uyarilar(s);
     sureler['toplam'] = (saat.elapsedMilliseconds / 1000).round();
     sureler['tkgmSorgu'] = TkgmNokta.sorguSayisi;
@@ -2335,6 +2341,52 @@ out geom($bb) qt;
       }
     }
     return enAz == null ? null : enAz / 1000;
+  }
+
+  /// İklim: son 10 tam yılın günlük verisi (Open-Meteo arşivi, ERA5 tabanlı). Hesap yalnızca ortalama:
+  /// kış gecesi = Aralık–Mart günlük en düşüklerin ortalaması, yaz gündüzü = Haziran–Eylül günlük en
+  /// yüksekleri ortalaması, don = yılda en düşüğü 0 °C altındaki gün sayısı ortalaması, yağış = yıllık toplam ortalaması.
+  static Future<Map<String, dynamic>?> _iklim(double lat, double lon) async {
+    final son = DateTime.now().year - 1, ilk = son - 9;
+    final r = await http.get(Uri.parse('https://archive-api.open-meteo.com/v1/archive'
+        '?latitude=${lat.toStringAsFixed(4)}&longitude=${lon.toStringAsFixed(4)}'
+        '&start_date=$ilk-01-01&end_date=$son-12-31'
+        '&daily=temperature_2m_max,temperature_2m_min,precipitation_sum&timezone=Europe%2FIstanbul'));
+    if (r.statusCode != 200) throw Exception('sunucu yanıtı ${r.statusCode}');
+    final d = (jsonDecode(r.body) as Map)['daily'] as Map;
+    final gun = (d['time'] as List).cast<String>();
+    final tmax = d['temperature_2m_max'] as List, tmin = d['temperature_2m_min'] as List;
+    final yag = d['precipitation_sum'] as List;
+    double kisT = 0, yazT = 0, yagT = 0;
+    var kisN = 0, yazN = 0, don = 0, yagN = 0;
+    for (var i = 0; i < gun.length; i++) {
+      final ay = int.parse(gun[i].substring(5, 7));
+      final mn = tmin[i], mx = tmax[i], y = yag[i];
+      if (mn is num && (ay == 12 || ay <= 3)) {
+        kisT += mn;
+        kisN++;
+      }
+      if (mx is num && ay >= 6 && ay <= 9) {
+        yazT += mx;
+        yazN++;
+      }
+      if (mn is num && mn < 0) don++;
+      if (y is num) {
+        yagT += y;
+        yagN++;
+      }
+    }
+    // eksik veri varsa (günlerin %95'inden azı) gösterilmez
+    if (kisN == 0 || yazN == 0 || yagN < gun.length * 0.95) return null;
+    final yil = son - ilk + 1;
+    return {
+      'kisGece': kisT / kisN,
+      'yazGunduz': yazT / yazN,
+      'donGun': don / yil,
+      'yagis': yagT / yil,
+      'yillar': '$ilk–$son',
+      'kaynak': 'Open-Meteo (ERA5)',
+    };
   }
 
   static double _kmArasi(double a1, double o1, double a2, double o2) {
