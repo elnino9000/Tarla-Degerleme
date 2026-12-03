@@ -1713,7 +1713,7 @@ String erisimYazisi(Map? e) {
 /// TÜİK nüfus serisi: son 5 yıl ve her yılın bir önceki yıla göre değişimi. Yorum yok, yalnızca sayı.
 List<(int, int, int?)> nufusSerisi(Map? n, {int adet = 5}) {
   final s = n?['seri'];
-  if (s is! Map || s.length < 2) return const [];
+  if (n?['okuma'] != 2 || s is! Map || s.length < 2) return const [];
   final yillar = s.keys.map((k) => int.tryParse('$k')).whereType<int>().toList()..sort();
   final l = <(int, int, int?)>[];
   for (var i = 0; i < yillar.length; i++) {
@@ -1967,8 +1967,9 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
   final seri = nufusSerisi(a['koyNufus'] as Map?);
   if (seri.length >= 2) l.add(Bilgi(_nufusBolumu, Icons.groups_rounded, kKehribar, '', ''));
 
-  // konum
+  // konum (en yakından uzağa sıralı)
   const kb = 'Konum ve uzaklıklar';
+  final konum = <(double, Bilgi)>[];
   Map? nufusOf(String grup) => grup == 'koy'
       ? a['koyNufus'] as Map?
       : grup == 'ilce'
@@ -1984,8 +1985,9 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
     final nufus = n == null
         ? ''
         : ' · nüfus ${sayi(n['nufus'] as num)}${yil == null ? '' : ' ($yil${yil < 2025 ? ', eski veri' : ''})'}'
-            '${n['onceki'] == null ? '' : ' · ${n['oncekiYil']}: ${sayi(n['onceki'] as num)}'}';
-    l.add(Bilgi(
+            '${n['onceki'] == null || n['okuma'] != 2 ? '' : ' · ${n['oncekiYil']}: ${sayi(n['onceki'] as num)}'}';
+    final metre = sayiOku(m['yolM']) ?? sayiOku(m['kusM']) ?? double.infinity;
+    konum.add((metre, Bilgi(
       kb,
       grup == 'koy'
           ? Icons.holiday_village_rounded
@@ -1998,16 +2000,20 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
       '${m['ad']}',
       '$uz$nufus',
       ozelYer: grup == 'ozel' ? m as Map : null,
-    ));
+    )));
   }
   final gd = a['golDeniz'] as Map?;
   if (sayiOku(gd?['denizKm']) != null) {
-    l.add(Bilgi(kb, Icons.sailing_rounded, kMavi, 'Deniz', '${_kmYaz(gd!['denizKm'])} kuş uçuşu'));
+    konum.add((sayiOku(gd!['denizKm'])! * 1000,
+        Bilgi(kb, Icons.sailing_rounded, kMavi, 'Deniz', '${_kmYaz(gd['denizKm'])} kuş uçuşu')));
   }
   for (final gl in (gd?['goller'] as List? ?? const [])) {
-    l.add(Bilgi(kb, Icons.water_rounded, const Color(0xFF3DD6F5), '${gl['ad']}',
-        '${_kmYaz(gl['km'])} kuş uçuşu${golAdiTuruIceriyor(gl) ? '' : ' · ${gl['tur']}'}'));
+    konum.add(((sayiOku(gl['km']) ?? 0) * 1000,
+        Bilgi(kb, Icons.water_rounded, const Color(0xFF3DD6F5), '${gl['ad']}',
+            '${_kmYaz(gl['km'])} kuş uçuşu${golAdiTuruIceriyor(gl) ? '' : ' · ${gl['tur']}'}')));
   }
+  konum.sort((x, y) => x.$1.compareTo(y.$1));
+  l.addAll(konum.map((e) => e.$2));
 
   // altyapı ve su
   const ab = 'Altyapı ve su';
@@ -3487,7 +3493,7 @@ Future<void> whatsappGonder(BuildContext context, Kayit k) async {
 }
 
 // ---------------------------------------------------------------- emlakçı ilanı tarzı paylaşım afişi
-const double _ilanG = 360, _ilanY = 640, _ilanYEnCok = 780; // 9:16 – 9:19,5 (3 katıyla 1080 genişlik)
+const double _ilanG = 360, _ilanY = 640, _ilanYEnCok = 800; // 9:16 – 9:19,5 (3 katıyla 1080 genişlik)
 
 /// Göl adı türü zaten söylüyorsa (Bafa Gölü, Derince Barajı) türü ayrıca yazma.
 bool golAdiTuruIceriyor(Map g) {
@@ -3497,32 +3503,31 @@ bool golAdiTuruIceriyor(Map g) {
 
 
 Widget _afisBilgiKutusu(Bilgi b) => Container(
-      padding: const EdgeInsets.fromLTRB(8, 7, 8, 8),
+      padding: const EdgeInsets.fromLTRB(9, 8, 9, 9),
       decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: [b.renk.withValues(alpha: 0.22), const Color(0xFF141A36)],
         ),
-        borderRadius: BorderRadius.circular(13),
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(color: b.renk.withValues(alpha: 0.45), width: 1.2),
       ),
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        _Simge(b.ikon, b.renk, boy: 24),
-        const SizedBox(width: 7),
+        _Simge(b.ikon, b.renk, boy: 28),
+        const SizedBox(width: 8),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(b.baslik,
-                style: const TextStyle(color: kSoluk, fontSize: 10.5, fontWeight: FontWeight.w800, height: 1.15)),
+                style: const TextStyle(color: kSoluk, fontSize: 12, fontWeight: FontWeight.w800, height: 1.15)),
             const SizedBox(height: 1),
             Text(b.deger,
-                style: TextStyle(
-                    color: b.degerRenk, fontSize: 13, fontWeight: FontWeight.w900, height: 1.12)),
+                style: TextStyle(color: b.degerRenk, fontSize: 15, fontWeight: FontWeight.w900, height: 1.12)),
             if (b.not != null)
               Padding(
                 padding: const EdgeInsets.only(top: 2),
                 child: Text(b.not!,
-                    style: const TextStyle(color: kSoluk, fontSize: 9, fontWeight: FontWeight.w700, height: 1.15)),
+                    style: const TextStyle(color: kSoluk, fontSize: 10.5, fontWeight: FontWeight.w700, height: 1.15)),
               ),
           ]),
         ),
@@ -3532,9 +3537,9 @@ Widget _afisBilgiKutusu(Bilgi b) => Container(
 double _bilgiBoyu(Bilgi b, {bool genis = false}) {
   int satir(String t, int harf) => (t.length / harf).ceil().clamp(1, 12).toInt();
   final k = genis ? 2.1 : 1.0;
-  var ic = satir(b.baslik, (19 * k).round()) * 12.1 + 1 + satir(b.deger, (15 * k).round()) * 14.6;
-  if (b.not != null) ic += 2 + satir(b.not!, (27 * k).round()) * 10.4;
-  return (ic < 24 ? 24 : ic) + 15 + 2.4;
+  var ic = satir(b.baslik, (16 * k).round()) * 13.8 + 1 + satir(b.deger, (13 * k).round()) * 16.8;
+  if (b.not != null) ic += 2 + satir(b.not!, (24 * k).round()) * 12.1;
+  return (ic < 28 ? 28 : ic) + 17 + 2.4;
 }
 
 class _IlanAfis extends StatelessWidget {
@@ -3572,9 +3577,9 @@ class _IlanAfis extends StatelessWidget {
         parcalar.add(Padding(
           padding: const EdgeInsets.only(bottom: 4, left: 2),
           child: Text(bl.$1.toUpperCase(),
-              style: const TextStyle(color: kKehribar, fontSize: 9.5, fontWeight: FontWeight.w900, letterSpacing: 1.3)),
+              style: const TextStyle(color: kKehribar, fontSize: 11, fontWeight: FontWeight.w900, letterSpacing: 1.3)),
         ));
-        icerikH += 16;
+        icerikH += 18;
       }
       // notlu (uzun) bilgiler tam genişlik, diğerleri iki sütun
       final genisler = bl.$2.where((b) => b.not != null).toList();
@@ -3612,16 +3617,12 @@ class _IlanAfis extends StatelessWidget {
     }
 
     // afiş boyu: telefon ekranı oranında (9:16 ile 9:20 arası); harita kalan yere göre
-    const altYazi = 28.0, ust = 10.0, haritaMin = 170.0, haritaMax = 340.0;
+    const altYazi = 28.0, ust = 10.0, haritaMin = 200.0;
     var afisY = icerikH + haritaMin + altYazi + ust;
     if (afisY < _ilanY) afisY = _ilanY;
     if (afisY > _ilanYEnCok) afisY = _ilanYEnCok;
-    var haritaH = afisY - altYazi - ust - icerikH;
-    if (haritaH > haritaMax) haritaH = haritaMax;
-    if (haritaH < haritaMin) haritaH = haritaMin;
-    final kalan = afisY - altYazi - ust - haritaH;
-    final olcek = icerikH > kalan ? kalan / icerikH : 1.0;
-    final icG = (_ilanG - 20) / olcek;
+    const icG = _ilanG - 20;
+    final icerikEnCok = afisY - altYazi - ust - haritaMin;
     const golge = [Shadow(color: Colors.black, blurRadius: 10), Shadow(color: Colors.black54, blurRadius: 3)];
 
     return SizedBox(
@@ -3636,8 +3637,7 @@ class _IlanAfis extends StatelessWidget {
           ),
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          SizedBox(
-            height: haritaH,
+          Expanded(
             child: Stack(fit: StackFit.expand, children: [
               harita,
               const DecoratedBox(
@@ -3682,7 +3682,8 @@ class _IlanAfis extends StatelessWidget {
             ]),
           ),
           const SizedBox(height: ust),
-          Expanded(
+          ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: icerikEnCok),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 10),
               child: FittedBox(

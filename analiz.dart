@@ -496,7 +496,7 @@ class Analiz {
     void Function(Map<String, dynamic>)? ara,
   }) async {
     final s = <String, dynamic>{
-      'surum': 24,
+      'surum': 25,
       'zaman': DateTime.now().toIso8601String(),
       'hatalar': <String>[],
     };
@@ -1638,18 +1638,36 @@ class Analiz {
     final url = 'https://www.nufusune.com/${m.group(1)}';
     final sayfa = await http.get(Uri.parse(url), headers: ua).timeout(const Duration(seconds: 15));
     if (sayfa.statusCode != 200) return null;
-    final metin = utf8
-        .decode(sayfa.bodyBytes, allowMalformed: true)
-        .replaceAll(RegExp(r'<script[\s\S]*?</script>', caseSensitive: false), ' ')
-        .replaceAll(RegExp(r'<[^>]+>'), ' ')
-        .replaceAll('&nbsp;', ' ');
+    final html = utf8.decode(sayfa.bodyBytes, allowMalformed: true);
+    // Tablo iki sütunlu (Yıl | Toplam) ya da dört sütunlu (Yıl | Toplam | Erkek | Kadın) olabilir.
+    // Her satırda yıldan hemen sonraki hücre toplamdır.
     const sayiK = r'(\d{1,3}(?:\.\d{3})+|\d+)';
-    final satir = RegExp('\\b(20\\d\\d)(?:\\s*yılı)?\\s+$sayiK\\s+$sayiK\\s+$sayiK\\b');
     final yillar = <int, int>{};
-    for (final r in satir.allMatches(metin)) {
+    final hucre = RegExp(
+        r'<t[dh][^>]*>\s*(?:<[^>]+>\s*)*(20\d\d)\s*(?:<[^>]+>\s*)*</t[dh]>\s*<t[dh][^>]*>\s*(?:<[^>]+>\s*)*' +
+            sayiK,
+        caseSensitive: false);
+    for (final r in hucre.allMatches(html)) {
       final y = int.parse(r.group(1)!);
       final n = int.tryParse(r.group(2)!.replaceAll('.', ''));
       if (n != null) yillar.putIfAbsent(y, () => n);
+    }
+    if (yillar.isEmpty) {
+      // tablo etiketleri farklıysa: düz metinde "yıl sayı" çiftleri
+      final metin = html
+          .replaceAll(RegExp(r'<script[\s\S]*?</script>', caseSensitive: false), ' ')
+          .replaceAll(RegExp(r'<[^>]+>'), ' ')
+          .replaceAll('&nbsp;', ' ');
+      for (final r in RegExp('\\b(20\\d\\d)\\s+$sayiK\\b').allMatches(metin)) {
+        final y = int.parse(r.group(1)!);
+        final n = int.tryParse(r.group(2)!.replaceAll('.', ''));
+        if (n != null) yillar.putIfAbsent(y, () => n);
+      }
+    }
+    // yıllar art arda olmalı; değilse okuma şüpheli, gösterilmez
+    final sirali = yillar.keys.toList()..sort();
+    for (var i = 1; i < sirali.length; i++) {
+      if (sirali[i] - sirali[i - 1] != 1) return null;
     }
     if (yillar.isEmpty) return null;
     final son = yillar.keys.reduce(math.max);
@@ -1660,6 +1678,7 @@ class Analiz {
       if (yillar[son - 1] != null) 'onceki': yillar[son - 1],
       'kaynak': 'TÜİK ADNKS (nufusune.com)',
       'url': url,
+      'okuma': 2, // düzeltilmiş tablo okuma (eski hatalı okumalar gösterilmez)
       // son 6 yıl (tabloda 5 yıl + ilk yılın değişimi için bir önceki)
       'seri': {
         for (final y in (yillar.keys.toList()..sort()).reversed.take(6)) '$y': yillar[y],
