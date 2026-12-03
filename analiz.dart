@@ -496,7 +496,7 @@ class Analiz {
     void Function(Map<String, dynamic>)? ara,
   }) async {
     final s = <String, dynamic>{
-      'surum': 25,
+      'surum': 26,
       'zaman': DateTime.now().toIso8601String(),
       'hatalar': <String>[],
     };
@@ -1016,6 +1016,10 @@ class Analiz {
       } catch (e) {
         teshis['nufusHata'] = '$e';
       }
+      try {
+        final t = await _ilceNufusTuik(ilAd, ilceAd);
+        if (t != null) s['ilceNufus'] = t;
+      } catch (_) {}
       if (s['ilceNufus'] == null) try {
         s['ilceNufus'] = await _nufus(
             ilce.isNotEmpty ? ilce.first['wikidata'] as String? : null, ilceAd, ilAd);
@@ -1613,6 +1617,74 @@ class Analiz {
     return t.replaceAll(RegExp(r'^-+|-+$'), '');
   }
 
+  /// Sayfadaki "Yıl | Toplam (| Erkek | Kadın)" tablosunu satır satır okur: {yıl: toplam}.
+  /// Başka tablo ya da metin okunmaz. Erkek+kadın toplamı tutmayan satır, ya da yılları
+  /// art arda olmayan tablo şüpheli sayılır ve boş döner (gösterilmez).
+  static Map<int, int> _yilTablosu(String html) {
+    String duz(String s) => s
+        .replaceAll(RegExp(r'<[^>]+>'), ' ')
+        .replaceAll('&nbsp;', ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    int? sayiOku(String s) =>
+        RegExp(r'^(\d{1,3}(\.\d{3})+|\d+)$').hasMatch(s) ? int.parse(s.replaceAll('.', '')) : null;
+    var enIyi = <int, int>{};
+    for (final t in RegExp(r'<table[\s\S]*?</table>', caseSensitive: false).allMatches(html)) {
+      final tablo = t.group(0)!;
+      final satirlar = RegExp(r'<tr[\s\S]*?</tr>', caseSensitive: false).allMatches(tablo).toList();
+      if (satirlar.isEmpty) continue;
+      final baslik = trKucuk(duz(satirlar.first.group(0)!));
+      if (!baslik.contains('yıl') || !baslik.contains('toplam')) continue;
+      final yillar = <int, int>{};
+      var bozuk = false;
+      for (final tr in satirlar) {
+        final hucreler = [
+          for (final h in RegExp(r'<t[dh][^>]*>([\s\S]*?)</t[dh]>', caseSensitive: false)
+              .allMatches(tr.group(0)!))
+            duz(h.group(1)!)
+        ];
+        if (hucreler.length < 2 || !RegExp(r'^20\d\d$').hasMatch(hucreler[0])) continue;
+        final yil = int.parse(hucreler[0]);
+        final top = sayiOku(hucreler[1]);
+        if (top == null) {
+          bozuk = true;
+          continue;
+        }
+        if (hucreler.length >= 4) {
+          final e = sayiOku(hucreler[2]), k = sayiOku(hucreler[3]);
+          if (e != null && k != null && e + k != top) bozuk = true;
+        }
+        yillar[yil] = top;
+      }
+      if (bozuk || yillar.length < 2) continue;
+      final s = yillar.keys.toList()..sort();
+      var ardArda = true;
+      for (var i = 1; i < s.length; i++) {
+        if (s[i] - s[i - 1] != 1) ardArda = false;
+      }
+      if (ardArda && yillar.length > enIyi.length) enIyi = yillar;
+    }
+    return enIyi;
+  }
+
+  /// İlçe nüfusu: TÜİK ADNKS (nufusune.com ilçe sayfası), en güncel yıl.
+  static Future<Map<String, dynamic>?> _ilceNufusTuik(String il, String ilce) async {
+    final ilS = _slug(il);
+    var ilceS = _slug(ilce);
+    if (ilceS.contains('merkez')) ilceS = 'merkez';
+    if (ilS.isEmpty || ilceS.isEmpty) return null;
+    final url = 'https://www.nufusune.com/$ilceS-ilce-nufusu-$ilS';
+    final r = await http.get(Uri.parse(url), headers: const {
+      'User-Agent': 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124 Mobile Safari/537.36',
+      'Accept-Language': 'tr-TR,tr;q=0.9',
+    }).timeout(const Duration(seconds: 15));
+    if (r.statusCode != 200) return null;
+    final yillar = _yilTablosu(utf8.decode(r.bodyBytes, allowMalformed: true));
+    if (yillar.isEmpty) return null;
+    final son = yillar.keys.reduce(math.max);
+    return {'nufus': yillar[son], 'yil': '$son', 'kaynak': 'TÜİK ADNKS (nufusune.com)', 'url': url};
+  }
+
   /// Köy / mahalle nüfusu: TÜİK ADNKS sonuçları (nufusune.com yayını, köy köy yıllık tablo).
   /// Bulunamazsa null; tahmin yapılmaz.
   static Future<Map<String, dynamic>?> _nufusTuik(String il, String ilce, String mahalle) async {
@@ -1639,36 +1711,7 @@ class Analiz {
     final sayfa = await http.get(Uri.parse(url), headers: ua).timeout(const Duration(seconds: 15));
     if (sayfa.statusCode != 200) return null;
     final html = utf8.decode(sayfa.bodyBytes, allowMalformed: true);
-    // Tablo iki sütunlu (Yıl | Toplam) ya da dört sütunlu (Yıl | Toplam | Erkek | Kadın) olabilir.
-    // Her satırda yıldan hemen sonraki hücre toplamdır.
-    const sayiK = r'(\d{1,3}(?:\.\d{3})+|\d+)';
-    final yillar = <int, int>{};
-    final hucre = RegExp(
-        r'<t[dh][^>]*>\s*(?:<[^>]+>\s*)*(20\d\d)\s*(?:<[^>]+>\s*)*</t[dh]>\s*<t[dh][^>]*>\s*(?:<[^>]+>\s*)*' +
-            sayiK,
-        caseSensitive: false);
-    for (final r in hucre.allMatches(html)) {
-      final y = int.parse(r.group(1)!);
-      final n = int.tryParse(r.group(2)!.replaceAll('.', ''));
-      if (n != null) yillar.putIfAbsent(y, () => n);
-    }
-    if (yillar.isEmpty) {
-      // tablo etiketleri farklıysa: düz metinde "yıl sayı" çiftleri
-      final metin = html
-          .replaceAll(RegExp(r'<script[\s\S]*?</script>', caseSensitive: false), ' ')
-          .replaceAll(RegExp(r'<[^>]+>'), ' ')
-          .replaceAll('&nbsp;', ' ');
-      for (final r in RegExp('\\b(20\\d\\d)\\s+$sayiK\\b').allMatches(metin)) {
-        final y = int.parse(r.group(1)!);
-        final n = int.tryParse(r.group(2)!.replaceAll('.', ''));
-        if (n != null) yillar.putIfAbsent(y, () => n);
-      }
-    }
-    // yıllar art arda olmalı; değilse okuma şüpheli, gösterilmez
-    final sirali = yillar.keys.toList()..sort();
-    for (var i = 1; i < sirali.length; i++) {
-      if (sirali[i] - sirali[i - 1] != 1) return null;
-    }
+    final yillar = _yilTablosu(html);
     if (yillar.isEmpty) return null;
     final son = yillar.keys.reduce(math.max);
     return {
@@ -1678,7 +1721,7 @@ class Analiz {
       if (yillar[son - 1] != null) 'onceki': yillar[son - 1],
       'kaynak': 'TÜİK ADNKS (nufusune.com)',
       'url': url,
-      'okuma': 2, // düzeltilmiş tablo okuma (eski hatalı okumalar gösterilmez)
+      'okuma': 3, // satır satır tablo okuma (eski okumalar gösterilmez)
       // son 6 yıl (tabloda 5 yıl + ilk yılın değişimi için bir önceki)
       'seri': {
         for (final y in (yillar.keys.toList()..sort()).reversed.take(6)) '$y': yillar[y],
@@ -1921,6 +1964,8 @@ out tags center qt;
         .timeout(Duration(seconds: sn));
     if (r.statusCode != 200) throw Exception('sunucu yanıtı ${r.statusCode}');
     final j = jsonDecode(utf8.decode(r.bodyBytes));
+    // zaman aşımında sunucu eksik veri döner; eksik veri gösterilmez
+    if (j is Map && '${j['remark'] ?? ''}'.contains('error')) throw Exception('sorgu yarıda kaldı');
     if (j is Map && j['elements'] is List) return j['elements'] as List;
     throw Exception('beklenmeyen yanıt');
   }
@@ -1950,34 +1995,17 @@ out tags center qt;
     }
   }
 
-  /// 40 km içindeki deniz kıyısı ve adlı göller / baraj gölleri: kuş uçuşu en yakın nokta (km).
+  /// Deniz (50 km'ye kadar, 10 → 25 → 50 km adım adım) ve adlı göller / barajlar (40 km):
+  /// kuş uçuşu en yakın nokta (km). Sorgu hata verirse işaretlenir, tahmin yapılmaz.
   static Future<Map<String, dynamic>> _golDeniz(double lat, double lon) async {
-    const yaricap = 40000.0;
-    final dLat = yaricap / 110574.0;
-    final dLon = yaricap / (111320.0 * math.cos(lat * math.pi / 180));
-    final bb = '${(lat - dLat).toStringAsFixed(5)},${(lon - dLon).toStringAsFixed(5)},'
-        '${(lat + dLat).toStringAsFixed(5)},${(lon + dLon).toStringAsFixed(5)}';
-    final sorgu = '''
-[out:json][timeout:50][bbox:$bb];
-way[natural=coastline];
-out geom($bb) qt;
-(
-  way[natural=water][name][water~"^(lake|reservoir|lagoon|oxbow)\$"];
-  relation[natural=water][name][water~"^(lake|reservoir|lagoon|oxbow)\$"];
-  way[natural=water][name][!water];
-  relation[natural=water][name][!water];
-);
-out geom($bb) qt;
-''';
-    final el = await _overpassGetir(sorgu, sn: 45);
-    double km(double a1, double o1) {
-      const r = 6371.0;
-      final p1 = lat * math.pi / 180, p2 = a1 * math.pi / 180;
-      final dp = p2 - p1, dl = (o1 - lon) * math.pi / 180;
-      final h = math.sin(dp / 2) * math.sin(dp / 2) +
-          math.cos(p1) * math.cos(p2) * math.sin(dl / 2) * math.sin(dl / 2);
-      return 2 * r * math.asin(math.min(1.0, math.sqrt(h)));
+    String kutu(double r) {
+      final dLat = r / 110574.0;
+      final dLon = r / (111320.0 * math.cos(lat * math.pi / 180));
+      return '${(lat - dLat).toStringAsFixed(5)},${(lon - dLon).toStringAsFixed(5)},'
+          '${(lat + dLat).toStringAsFixed(5)},${(lon + dLon).toStringAsFixed(5)}';
     }
+
+    double km(double a1, double o1) => _kmArasi(lat, lon, a1, o1);
 
     List<List<double>> noktalar(Map e) {
       final l = <List<double>>[];
@@ -1997,48 +2025,79 @@ out geom($bb) qt;
       return l;
     }
 
-    double? deniz;
-    final goller = <String, Map<String, dynamic>>{};
-    for (final ham in el) {
-      if (ham is! Map) continue;
-      final t = ham['tags'] is Map ? Map<String, dynamic>.from(ham['tags']) : <String, dynamic>{};
-      final l = noktalar(ham);
-      if (l.isEmpty) continue;
-      var enYakin = double.infinity;
-      for (final p in l) {
-        enYakin = math.min(enYakin, km(p[0], p[1]));
+    final sonuc = <String, dynamic>{};
+
+    // ---- deniz: önce yakın, bulunamazsa daha geniş alanda (sorgular hafif kalır)
+    try {
+      for (final r in const [10000.0, 25000.0, 50000.0]) {
+        final bb = kutu(r);
+        final el = await _overpassGetir('[out:json][timeout:40][bbox:$bb];way[natural=coastline];out geom($bb) qt;',
+            sn: 40);
+        double? enYakin;
+        for (final ham in el) {
+          if (ham is! Map) continue;
+          for (final p in noktalar(ham)) {
+            final d = km(p[0], p[1]);
+            if (enYakin == null || d < enYakin) enYakin = d;
+          }
+        }
+        if (enYakin != null && enYakin <= r / 1000) {
+          sonuc['denizKm'] = enYakin;
+          break;
+        }
       }
-      if (enYakin > 40) continue;
-      if (t['natural'] == 'coastline') {
-        deniz = math.min(deniz ?? double.infinity, enYakin);
-        continue;
-      }
-      // gölet / havuz gibi küçük suları ele: en az 500 m boyunda olsun
-      double minA = 90, maxA = -90, minO = 180, maxO = -180;
-      for (final p in l) {
-        minA = math.min(minA, p[0]);
-        maxA = math.max(maxA, p[0]);
-        minO = math.min(minO, p[1]);
-        maxO = math.max(maxO, p[1]);
-      }
-      final boy = math.max(
-          (maxA - minA) * 110.574, (maxO - minO) * 111.32 * math.cos(lat * math.pi / 180));
-      if (boy < 0.5) continue;
-      final ad = (t['name:tr'] ?? t['name'] ?? '').toString();
-      final tur = t['water'] == 'reservoir'
-          ? 'Baraj'
-          : (t['water'] == 'lagoon' ? 'Lagün' : 'Göl');
-      final onceki = goller[ad];
-      if (onceki == null || (onceki['km'] as double) > enYakin) {
-        goller[ad] = {'ad': ad, 'tur': tur, 'km': enYakin};
-      }
+    } catch (e) {
+      sonuc['denizHata'] = true;
     }
-    final liste = goller.values.toList()
-      ..sort((a, b) => (a['km'] as double).compareTo(b['km'] as double));
-    return {
-      if (deniz != null) 'denizKm': deniz,
-      'goller': liste.take(3).toList(),
-    };
+
+    // ---- göller ve barajlar (40 km)
+    try {
+      final bb = kutu(40000);
+      final el = await _overpassGetir('''
+[out:json][timeout:45][bbox:$bb];
+(
+  way[natural=water][name][water~"^(lake|reservoir|lagoon|oxbow)\$"];
+  relation[natural=water][name][water~"^(lake|reservoir|lagoon|oxbow)\$"];
+  way[natural=water][name][!water];
+  relation[natural=water][name][!water];
+);
+out geom($bb) qt;
+''', sn: 45);
+      final goller = <String, Map<String, dynamic>>{};
+      for (final ham in el) {
+        if (ham is! Map) continue;
+        final t = ham['tags'] is Map ? Map<String, dynamic>.from(ham['tags']) : <String, dynamic>{};
+        final l = noktalar(ham);
+        if (l.isEmpty) continue;
+        var enYakin = double.infinity;
+        double minA = 90, maxA = -90, minO = 180, maxO = -180;
+        for (final p in l) {
+          enYakin = math.min(enYakin, km(p[0], p[1]));
+          minA = math.min(minA, p[0]);
+          maxA = math.max(maxA, p[0]);
+          minO = math.min(minO, p[1]);
+          maxO = math.max(maxO, p[1]);
+        }
+        if (enYakin > 40) continue;
+        // gölet / havuz gibi küçük sular: en az 500 m boyunda olsun
+        final boy = math.max(
+            (maxA - minA) * 110.574, (maxO - minO) * 111.32 * math.cos(lat * math.pi / 180));
+        if (boy < 0.5) continue;
+        final ad = (t['name:tr'] ?? t['name'] ?? '').toString();
+        final tur = t['water'] == 'reservoir' ? 'Baraj' : (t['water'] == 'lagoon' ? 'Lagün' : 'Göl');
+        final onceki = goller[ad];
+        if (onceki == null || (onceki['km'] as double) > enYakin) {
+          goller[ad] = {'ad': ad, 'tur': tur, 'km': enYakin};
+        }
+      }
+      final liste = goller.values.toList()
+        ..sort((a, b) => (a['km'] as double).compareTo(b['km'] as double));
+      sonuc['goller'] = liste.take(3).toList();
+    } catch (e) {
+      sonuc['golHata'] = true;
+      sonuc['goller'] = <Map<String, dynamic>>[];
+    }
+    return sonuc;
   }
 
   static double _kmArasi(double a1, double o1, double a2, double o2) {

@@ -586,8 +586,7 @@ class _OnemliYerlerKarti extends StatelessWidget {
               Text(
                   nufus == null
                       ? (m['etiket'] ?? '').toString()
-                      : '${m['etiket']} · nüfus ${sayi(nufus['nufus'] as num)}${(nufus['yil'] ?? '').toString().isEmpty ? '' : ' (${nufus['yil']})'}'
-                          '${(int.tryParse('${nufus['yil'] ?? ''}') ?? 0) < 2025 ? ' · eski veri' : ''}',
+                      : '${m['etiket']} · nüfus ${sayi(nufus['nufus'] as num)}${(nufus['yil'] ?? '').toString().isEmpty ? '' : ' (${nufus['yil']})'}',
                   style: const TextStyle(color: kSoluk, fontWeight: FontWeight.w700, fontSize: 13)),
             ]),
           ),
@@ -644,7 +643,7 @@ class _OnemliYerlerKarti extends StatelessWidget {
           const SizedBox(height: 8),
         ],
         Text(
-          'Sorguladığın yerler yalnızca bu parselde kalır. Araç mesafesi OSRM ile yol ağından hesaplanır. Nüfus kaynağı: ${koyNufus?['kaynak'] ?? ilceNufus?['kaynak'] ?? '—'}; yılı yanında yazar. 2025\'ten eskiyse "eski veri" yazar: TÜİK\'in 31.12.2025 sonuçları henüz bağlanmadı.',
+          'Sorguladığın yerler yalnızca bu parselde kalır. Araç mesafesi OSRM ile yol ağından hesaplanır. Nüfus kaynağı: ${koyNufus?['kaynak'] ?? ilceNufus?['kaynak'] ?? '—'}; yılı yanında yazar.',
           style: const TextStyle(fontSize: 12.5, color: kSoluk, fontWeight: FontWeight.w600),
         ),
       ]),
@@ -1503,8 +1502,9 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
       } else {
         komsuCizgi.add(Polyline(points: pts, color: Colors.white70, strokeWidth: 1.5));
         if (nit.isNotEmpty) {
-          final ap = '${kp['adaParsel'] ?? ''}'.trim();
-          etiketler.add(etiket(orta(pts), ap.isEmpty ? nit : '$nit · $ap', Colors.white));
+          final ap = adaParselMetni(kp['adaParsel']);
+          final nt = tapuYazisi(nit);
+          etiketler.add(etiket(orta(pts), ap.isEmpty ? nt : '$nt · $ap', Colors.white));
         }
       }
     }
@@ -1713,7 +1713,7 @@ String erisimYazisi(Map? e) {
 /// TÜİK nüfus serisi: son 5 yıl ve her yılın bir önceki yıla göre değişimi. Yorum yok, yalnızca sayı.
 List<(int, int, int?)> nufusSerisi(Map? n, {int adet = 5}) {
   final s = n?['seri'];
-  if (n?['okuma'] != 2 || s is! Map || s.length < 2) return const [];
+  if (n?['okuma'] != 3 || s is! Map || s.length < 2) return const [];
   final yillar = s.keys.map((k) => int.tryParse('$k')).whereType<int>().toList()..sort();
   final l = <(int, int, int?)>[];
   for (var i = 0; i < yillar.length; i++) {
@@ -1884,7 +1884,7 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
 
   // parsel
   const pb = 'Parsel';
-  final nitelik = '${p['nitelik'] ?? ''}'.trim();
+  final nitelik = tapuYazisi(p['nitelik']);
   final mevki = '${p['mevkii'] ?? p['mevki'] ?? p['Mevkii'] ?? ''}'.trim();
   if (al != null) {
     l.add(Bilgi(pb, Icons.straighten_rounded, kYesil, 'Alan', '${sayi(al)} m²${nitelik.isEmpty ? '' : ' · $nitelik'}'));
@@ -1984,8 +1984,8 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
     final yil = int.tryParse('${n?['yil'] ?? ''}');
     final nufus = n == null
         ? ''
-        : ' · nüfus ${sayi(n['nufus'] as num)}${yil == null ? '' : ' ($yil${yil < 2025 ? ', eski veri' : ''})'}'
-            '${n['onceki'] == null || n['okuma'] != 2 ? '' : ' · ${n['oncekiYil']}: ${sayi(n['onceki'] as num)}'}';
+        : ' · nüfus ${sayi(n['nufus'] as num)}${yil == null ? '' : ' ($yil)'}'
+            '${n['onceki'] == null || n['okuma'] != 3 ? '' : ' · ${n['oncekiYil']}: ${sayi(n['onceki'] as num)}'}';
     final metre = sayiOku(m['yolM']) ?? sayiOku(m['kusM']) ?? double.infinity;
     konum.add((metre, Bilgi(
       kb,
@@ -2014,6 +2014,13 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
   }
   konum.sort((x, y) => x.$1.compareTo(y.$1));
   l.addAll(konum.map((e) => e.$2));
+  if (gd != null && (gd['hata'] == true || gd['denizHata'] == true || gd['golHata'] == true)) {
+    final ne = gd['hata'] == true || (gd['denizHata'] == true && gd['golHata'] == true)
+        ? 'Deniz / göl'
+        : (gd['denizHata'] == true ? 'Deniz' : 'Göl / baraj');
+    l.add(Bilgi(kb, Icons.water_rounded, kSoluk, ne, 'harita verisi alınamadı, yenile ile tekrar dene',
+        degerRenk: kSoluk));
+  }
 
   // altyapı ve su
   const ab = 'Altyapı ve su';
@@ -2071,7 +2078,7 @@ class _BilgiListesi extends StatelessWidget {
         padding: const EdgeInsets.only(top: 14, bottom: 4),
         child: Row(children: [
           Flexible(
-            child: Text(ad.toUpperCase(),
+            child: Text(trBuyuk(ad),
                 style: const TextStyle(
                     color: kKehribar, fontSize: 12.5, fontWeight: FontWeight.w900, letterSpacing: 1.6)),
           ),
@@ -2323,10 +2330,10 @@ class _KomsularKarti extends StatelessWidget {
                 const SizedBox(width: 10),
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text((p['nitelik'] ?? '').toString().isEmpty ? 'Nitelik yazılmamış' : '${p['nitelik']}',
+                    Text((p['nitelik'] ?? '').toString().isEmpty ? 'Nitelik yazılmamış' : tapuYazisi(p['nitelik']),
                         style: const TextStyle(
                             color: Colors.white, fontWeight: FontWeight.w900, fontSize: 15.5)),
-                    Text('Ada/parsel ${p['adaParsel']} · ${p['yon']}',
+                    Text('${adaParselMetni(p['adaParsel'])} · ${p['yon']}',
                         style: const TextStyle(
                             color: kSoluk, fontWeight: FontWeight.w700, fontSize: 13)),
                   ]),
@@ -2456,7 +2463,7 @@ final _evNiteligi = RegExp(r'(^|[^a-zçğıöşü])(ev|evi|bina|binası|kargir|a
   final km = sayiOku(ky?['m']);
   if (km != null && ky?['tur'] == 'yapi' && _evNiteligi.hasMatch(trKucuk('${ky?['nitelik'] ?? ''}'))) {
     m = km;
-    ne = '${'${ky?['nitelik']}'.toLowerCase()} · ${ky?['adaParsel'] ?? ''}';
+    ne = '${tapuYazisi(ky?['nitelik'])} · ${adaParselMetni(ky?['adaParsel'])}';
   }
   for (final x in (a['komsular'] as List? ?? const [])) {
     if (!_evNiteligi.hasMatch(trKucuk('${x['nitelik'] ?? ''}'))) continue;
@@ -2464,10 +2471,38 @@ final _evNiteligi = RegExp(r'(^|[^a-zçğıöşü])(ev|evi|bina|binası|kargir|a
     if (d == null) continue;
     if (m == null || d < m) {
       m = d;
-      ne = '${'${x['nitelik']}'.toLowerCase()} · ${x['adaParsel'] ?? ''}';
+      ne = '${tapuYazisi(x['nitelik'])} · ${adaParselMetni(x['adaParsel'])}';
     }
   }
   return m == null ? null : (m, ne);
+}
+
+/// Türkçe büyük harf (i → İ, ı → I).
+String trBuyuk(String s) => s.replaceAll('i', 'İ').replaceAll('ı', 'I').toUpperCase();
+
+/// Tapu niteliğini cümle düzeninde yazar ("İÇİNDE AHŞAP EV OLAN TARLA" → "İçinde ahşap ev olan tarla").
+/// Kelimeler değiştirilmez, yalnızca harf büyüklüğü düzeltilir.
+String tapuYazisi(dynamic s) {
+  final t = trKucuk('${s ?? ''}').replaceAll(RegExp(r'\s+'), ' ');
+  if (t.isEmpty) return '';
+  return trBuyuk(t.substring(0, 1)) + t.substring(1);
+}
+
+/// Ada 0 ya da boşsa yalnızca parsel yazılır.
+String adaParselYazi(dynamic ada, dynamic parsel) {
+  final a = '${ada ?? ''}'.trim(), p = '${parsel ?? ''}'.trim();
+  final adaYok = a.isEmpty || int.tryParse(a) == 0;
+  if (p.isEmpty) return adaYok ? '' : 'Ada $a';
+  return adaYok ? 'Parsel $p' : 'Ada $a · Parsel $p';
+}
+
+/// "0/584", "/584", "12/5" biçimindeki tapu kaydını okunur yazar.
+String adaParselMetni(dynamic ap) {
+  final s = '${ap ?? ''}'.trim();
+  if (s.isEmpty) return '';
+  final i = s.indexOf('/');
+  if (i < 0) return s;
+  return adaParselYazi(s.substring(0, i), s.substring(i + 1));
 }
 
 /// Tapuda arsa, ev/bina, depo, ahır, ağıl nitelikli yakın parseller (kullanıcının kararı: bunlar imar izinli yerlerdir).
@@ -2491,10 +2526,11 @@ List<(double, String, String)> imarIzinliYerler(Map? a, {int enFazla = 5}) {
     final koyici = koyiciMevki(mevki);
     if (d == null) return;
     if (!koyici && (n.isEmpty || !_imarIzinliNitelik.hasMatch(trKucuk(n)))) return;
+    n = tapuYazisi(n);
     if (koyici) n = n.isEmpty ? 'Köyiçi' : '$n · Köyiçi';
     final anahtar = '${ap ?? n}';
     if (!gorulen.add(anahtar)) return;
-    l.add((d, n, '${ap ?? ''}'));
+    l.add((d, n, adaParselMetni(ap)));
   }
 
   final ky = a['koyYerlesim'] as Map?;
@@ -2522,7 +2558,7 @@ String koyYerlesimYazisi(Map? k) {
     case 'icinde':
       return 'Parsel köy merkezinin içinde';
     case 'yapi':
-      return '${mesafe(k['m'])} · tapuda ${k['nitelik']} (${k['adaParsel']})';
+      return '${mesafe(k['m'])} · tapuda ${tapuYazisi(k['nitelik'])} (${adaParselMetni(k['adaParsel'])})';
     case 'kadastrosuz':
       return '${mesafe(k['m'])} · kadastrosu yapılmamış köy alanı başlıyor';
     case 'bilinmiyor':
@@ -2779,7 +2815,7 @@ String yapiEtiketi(Map y) {
   final nitelik = (y['nitelik'] ?? '').toString();
   final parca = <String>[osm.isNotEmpty ? osm : 'Yapı'];
   if (ad.isNotEmpty) parca.add(ad);
-  if (nitelik.isNotEmpty) parca.add('tapuda: $nitelik');
+  if (nitelik.isNotEmpty) parca.add('tapuda: ${tapuYazisi(nitelik)}');
   return parca.join(' · ');
 }
 
@@ -3417,7 +3453,7 @@ String? _nitelik(Kayit k) {
   final p = k.veri['properties'];
   if (p is Map) {
     final n = (p['nitelik'] ?? p['Nitelik'] ?? '').toString().trim();
-    if (n.isNotEmpty) return n;
+    if (n.isNotEmpty) return tapuYazisi(n);
   }
   return null;
 }
@@ -3552,7 +3588,7 @@ class _IlanAfis extends StatelessWidget {
     final a = k.analiz ?? const <String, dynamic>{};
     final p = Map<String, dynamic>.from(k.veri['properties'] ?? {});
     final al = k.alan;
-    final nit = (_nitelik(k) ?? 'Tarla').toUpperCase();
+    final nit = trBuyuk(_nitelik(k) ?? 'Tarla');
     final baslik = al == null ? nit : '${sayi(al)} m² $nit';
     const ara = 7.0;
 
@@ -3576,7 +3612,7 @@ class _IlanAfis extends StatelessWidget {
       if (bl.$1.isNotEmpty) {
         parcalar.add(Padding(
           padding: const EdgeInsets.only(bottom: 4, left: 2),
-          child: Text(bl.$1.toUpperCase(),
+          child: Text(trBuyuk(bl.$1),
               style: const TextStyle(color: kKehribar, fontSize: 11, fontWeight: FontWeight.w900, letterSpacing: 1.3)),
         ));
         icerikH += 18;
@@ -3656,7 +3692,7 @@ class _IlanAfis extends StatelessWidget {
                 child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                   decoration: BoxDecoration(color: kKehribar, borderRadius: BorderRadius.circular(10)),
-                  child: Text('Ada ${k.ada} · Parsel ${k.parsel}',
+                  child: Text(adaParselYazi(k.ada, k.parsel),
                       style: const TextStyle(color: Color(0xFF1A1200), fontSize: 12.5, fontWeight: FontWeight.w900)),
                 ),
               ),
