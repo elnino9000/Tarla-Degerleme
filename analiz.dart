@@ -438,7 +438,7 @@ class Analiz {
     void Function(Map<String, dynamic>)? ara,
   }) async {
     final s = <String, dynamic>{
-      'surum': 23,
+      'surum': 24,
       'zaman': DateTime.now().toIso8601String(),
       'hatalar': <String>[],
     };
@@ -1602,6 +1602,10 @@ class Analiz {
       if (yillar[son - 1] != null) 'onceki': yillar[son - 1],
       'kaynak': 'TÜİK ADNKS (nufusune.com)',
       'url': url,
+      // son 6 yıl (tabloda 5 yıl + ilk yılın değişimi için bir önceki)
+      'seri': {
+        for (final y in (yillar.keys.toList()..sort()).reversed.take(6)) '$y': yillar[y],
+      },
     };
   }
 

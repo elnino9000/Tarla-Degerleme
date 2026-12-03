@@ -1094,7 +1094,7 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
     super.initState();
     _emsalYukle();
     final a = k.analiz;
-    if (a == null || a['surum'] != 23 || a['bitti'] != true) _calistir();
+    if (a == null || a['surum'] != 24 || a['bitti'] != true) _calistir();
   }
 
   void _git(String bolum) {
@@ -1698,6 +1698,139 @@ String erisimYazisi(Map? e) {
   return '—';
 }
 
+/// TÜİK nüfus serisi: son 5 yıl ve her yılın bir önceki yıla göre değişimi. Yorum yok, yalnızca sayı.
+List<(int, int, int?)> nufusSerisi(Map? n, {int adet = 5}) {
+  final s = n?['seri'];
+  if (s is! Map || s.length < 2) return const [];
+  final yillar = s.keys.map((k) => int.tryParse('$k')).whereType<int>().toList()..sort();
+  final l = <(int, int, int?)>[];
+  for (var i = 0; i < yillar.length; i++) {
+    final y = yillar[i];
+    final v = (s['$y'] as num).toInt();
+    final once = i > 0 ? (s['${yillar[i - 1]}'] as num).toInt() : null;
+    l.add((y, v, once == null ? null : v - once));
+  }
+  return l.length > adet ? l.sublist(l.length - adet) : l;
+}
+
+Color _degisimRengi(int? d) => d == null || d == 0 ? kSoluk : (d > 0 ? kYesil : kKirmizi);
+String _degisimYazi(int? d, {bool isaretli = true}) =>
+    d == null ? '–' : (d == 0 ? '=' : '${d > 0 ? '▲' : '▼'}${isaretli ? (d > 0 ? ' +' : ' −') : ''}${d.abs()}');
+
+/// Uygulamadaki nüfus tablosu (başlıklı bölüm içinde).
+class _NufusTablosu extends StatelessWidget {
+  final List<(int, int, int?)> seri;
+  const _NufusTablosu(this.seri);
+  @override
+  Widget build(BuildContext context) {
+    final ilk = seri.first, son = seri.last;
+    final fark = son.$2 - ilk.$2;
+    final yuzde = ilk.$2 == 0 ? null : fark * 100 / ilk.$2;
+    final yilSay = son.$1 - ilk.$1 + 1;
+    Widget hucre(Widget w, {bool vurgu = false, Color? zemin}) => Expanded(
+          child: Container(
+            color: zemin ?? (vurgu ? kKehribar.withValues(alpha: 0.13) : null),
+            alignment: Alignment.center,
+            child: w,
+          ),
+        );
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Container(
+        margin: const EdgeInsets.only(top: 4),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: const Color(0xFF2A3260)),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Column(children: [
+          Container(
+            color: const Color(0xFF1A2148),
+            padding: const EdgeInsets.symmetric(vertical: 5),
+            child: Row(children: [
+              for (final s in seri)
+                hucre(Text('${s.$1}',
+                    style: TextStyle(
+                        color: s == son ? kKehribar : kSoluk, fontWeight: FontWeight.w800, fontSize: 12.5))),
+            ]),
+          ),
+          IntrinsicHeight(
+            child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              for (final s in seri)
+                hucre(
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: Column(mainAxisSize: MainAxisSize.min, children: [
+                      Text(sayi(s.$2),
+                          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 16)),
+                      const SizedBox(height: 2),
+                      Text(_degisimYazi(s.$3),
+                          style: TextStyle(
+                              color: _degisimRengi(s.$3), fontWeight: FontWeight.w800, fontSize: 11.5)),
+                    ]),
+                  ),
+                  vurgu: s == son,
+                ),
+            ]),
+          ),
+        ]),
+      ),
+      const SizedBox(height: 6),
+      Text(
+          '$yilSay yılda ${sayi(ilk.$2)} → ${sayi(son.$2)} · '
+          '${fark == 0 ? 'değişmedi' : '${fark > 0 ? '▲' : '▼'} ${sayi(fark.abs())} kişi'}'
+          '${yuzde == null || fark == 0 ? '' : ' (${fark > 0 ? '+' : '−'}%${sayi(yuzde.abs(), ondalik: 0)})'}',
+          style: TextStyle(color: _degisimRengi(fark), fontWeight: FontWeight.w900, fontSize: 14)),
+    ]);
+  }
+}
+
+/// Afişteki küçük nüfus tablosu.
+Widget _afisNufusTablosu(List<(int, int, int?)> seri) {
+  final ilk = seri.first, son = seri.last;
+  final fark = son.$2 - ilk.$2;
+  final yuzde = ilk.$2 == 0 ? null : fark * 100 / ilk.$2;
+  final yilSay = son.$1 - ilk.$1 + 1;
+  return Container(
+    padding: const EdgeInsets.fromLTRB(8, 7, 8, 7),
+    decoration: BoxDecoration(
+      gradient: LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [kKehribar.withValues(alpha: 0.14), const Color(0xFF141A36)],
+      ),
+      borderRadius: BorderRadius.circular(13),
+      border: Border.all(color: kKehribar.withValues(alpha: 0.5), width: 1.2),
+    ),
+    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Row(children: [
+        const Expanded(
+          child: Text('KÖY NÜFUSU · TÜİK',
+              style: TextStyle(color: kKehribar, fontSize: 10.5, fontWeight: FontWeight.w900, letterSpacing: 1)),
+        ),
+        if (yuzde != null)
+          Text('$yilSay yılda ${fark == 0 ? '%0' : '${fark > 0 ? '+' : '−'}%${sayi(yuzde.abs(), ondalik: 0)}'}',
+              style: TextStyle(color: _degisimRengi(fark), fontSize: 10.5, fontWeight: FontWeight.w900, letterSpacing: 0.5)),
+      ]),
+      const SizedBox(height: 3),
+      Row(children: [
+        for (final s in seri)
+          Expanded(
+            child: Column(children: [
+              Text('${s.$1}',
+                  style: TextStyle(
+                      color: s == son ? kKehribar : kSoluk, fontSize: 10, fontWeight: FontWeight.w800)),
+              Text(sayi(s.$2),
+                  style: TextStyle(
+                      color: s == son ? kKehribar : Colors.white, fontSize: 14, fontWeight: FontWeight.w900)),
+              Text(_degisimYazi(s.$3, isaretli: false),
+                  style: TextStyle(color: _degisimRengi(s.$3), fontSize: 9.5, fontWeight: FontWeight.w800)),
+            ]),
+          ),
+      ]),
+    ]),
+  );
+}
+
 // ---------------------------------------------------------------- tek liste: tüm bilgiler bir arada
 class _BilgiListesi extends StatelessWidget {
   final Kayit kayit;
@@ -1850,6 +1983,18 @@ class _BilgiListesi extends StatelessWidget {
     }
     if (ulasim.isNotEmpty) c..add(_bolum('Ulaşım'))..addAll(ulasim);
 
+    // ---------------- köy / mahalle nüfusu (TÜİK)
+    final seri = nufusSerisi(a['koyNufus'] as Map?);
+    if (seri.length >= 2) {
+      c.add(_bolum('${kayit.mahalle} nüfusu'));
+      c.add(_NufusTablosu(seri));
+      c.add(Padding(
+        padding: const EdgeInsets.only(top: 3),
+        child: Text('Kaynak: ${(a['koyNufus'] as Map)['kaynak'] ?? 'TÜİK ADNKS'}',
+            style: const TextStyle(color: kSoluk, fontSize: 12, fontWeight: FontWeight.w600)),
+      ));
+    }
+
     // ---------------- konum
     final konum = <Widget>[];
     Map? nufusOf(String grup) => grup == 'koy'
@@ -1859,7 +2004,7 @@ class _BilgiListesi extends StatelessWidget {
             : null;
     for (final m in (a['merkezler'] as List? ?? const [])) {
       final grup = '${m['grup']}';
-      final n = nufusOf(grup);
+      final n = (grup == 'koy' && seri.length >= 2) ? null : nufusOf(grup);
       final uz = m['yolM'] != null
           ? '${mesafe(m['yolM'])} (araçla ${sure(m['dk'])})'
           : '${mesafe(m['kusM'])} kuş uçuşu';
@@ -3322,8 +3467,8 @@ List<_IlanSatir> ilanSatirlari(Kayit k, Map a) {
   final koy = _merkez(a, 'koy');
   if (koy != null) {
     l.add((Icons.holiday_village_rounded, kMor, 'Köy merkezi',
-        '${_merkezKisa(koy)}${a['koyNufus'] != null ? ' · nüfus ${_nufusKisa(a['koyNufus'] as Map?)}' : ''}'));
-  } else if (a['koyNufus'] != null) {
+        '${_merkezKisa(koy)}${a['koyNufus'] != null && nufusSerisi(a['koyNufus'] as Map?).length < 2 ? ' · nüfus ${_nufusKisa(a['koyNufus'] as Map?)}' : ''}'));
+  } else if (a['koyNufus'] != null && nufusSerisi(a['koyNufus'] as Map?).length < 2) {
     l.add((Icons.holiday_village_rounded, kMor, 'Köy nüfusu', _nufusKisa(a['koyNufus'] as Map?)));
   }
   final ilce = _merkez(a, 'ilce');
@@ -3456,7 +3601,9 @@ class _IlanAfis extends StatelessWidget {
         hSag += h;
       }
     }
+    final nSeri = nufusSerisi(a['koyNufus'] as Map?);
     var icerikH = (hSol > hSag ? hSol : hSag);
+    if (nSeri.length >= 2) icerikH += 66 + ara;
     if (uyari.isNotEmpty) {
       icerikH += 6 + 10 + 14 + uyari.fold<double>(0, (t, u) => t + ((u.length / 48).ceil()) * 15.5 + 3) + 10;
     }
@@ -3549,6 +3696,7 @@ class _IlanAfis extends StatelessWidget {
                       const SizedBox(width: ara),
                       Expanded(child: sutun(sag)),
                     ]),
+                    if (nSeri.length >= 2) ...[_afisNufusTablosu(nSeri), const SizedBox(height: ara)],
                     if (uyari.isNotEmpty)
                       Container(
                         padding: const EdgeInsets.all(10),
@@ -3576,7 +3724,7 @@ class _IlanAfis extends StatelessWidget {
           const SizedBox(
             height: altYazi,
             child: Center(
-              child: Text('Tapu Kadastro ve OpenStreetMap verileriyle hazırlanmıştır · satın almadan önce teyit edin',
+              child: Text('Tapu Kadastro, OpenStreetMap ve TÜİK verileriyle hazırlanmıştır · satın almadan önce teyit edin',
                   textAlign: TextAlign.center,
                   style: TextStyle(color: kSoluk, fontSize: 9, fontWeight: FontWeight.w700)),
             ),
