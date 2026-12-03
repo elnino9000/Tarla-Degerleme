@@ -1679,6 +1679,8 @@ class Analiz {
         final h = [for (final c in hucreRe.allMatches(sat.group(1)! + '</div>')) duz(c.group(1)!)];
         if (h.length < 2 || !RegExp(r'^20\d\d$').hasMatch(h[0])) continue;
         final yil = int.parse(h[0]);
+        // sayfadaki gelecek yıl projeksiyonları (tahmin) alınmaz
+        if (yil > DateTime.now().year) continue;
         final top = sayiOku(h[1]);
         if (top == null) {
           bozuk = true;
