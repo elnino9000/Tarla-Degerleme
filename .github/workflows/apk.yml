@@ -27,7 +27,11 @@ jobs:
           sed -i 's#<application#<uses-permission android:name="android.permission.INTERNET"/>\n    <application#' android/app/src/main/AndroidManifest.xml
           # paylaşım görseli için eski, güvenilir çizim motoru (Impeller kapalı)
           sed -i 's#</application>#    <meta-data android:name="io.flutter.embedding.android.EnableImpeller" android:value="false"/>\n    </application>#' android/app/src/main/AndroidManifest.xml
+          # sorgu sürerken arka planda uyutulmasın (ön plan hizmeti)
+          sed -i 's#<application#<uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>\n    <uses-permission android:name="android.permission.WAKE_LOCK"/>\n    <application#' android/app/src/main/AndroidManifest.xml
+          sed -i 's#</application>#    <service android:name="com.pravera.flutter_foreground_task.service.ForegroundService" android:foregroundServiceType="dataSync" android:exported="false" android:stopWithTask="true"/>\n    </application>#' android/app/src/main/AndroidManifest.xml
           grep -n "EnableImpeller" android/app/src/main/AndroidManifest.xml
+          grep -n "FOREGROUND\|ForegroundService" android/app/src/main/AndroidManifest.xml
       - name: Sabit imza anahtari
         run: |
           mkdir -p ~/.android

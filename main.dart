@@ -14,6 +14,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
@@ -24,7 +25,72 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'analiz.dart';
 
-void main() => runApp(const TarlaApp());
+void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  ArkaPlan.hazirla();
+  runApp(const TarlaApp());
+}
+
+/// Sorgu sürerken başka uygulamaya geçilirse telefon uygulamayı uyutmasın diye
+/// bildirimde "Tarla sorgusu sürüyor" gösteren ön plan hizmeti. Sorgu bitince kapanır.
+@pragma('vm:entry-point')
+void arkaPlanBaslat() => FlutterForegroundTask.setTaskHandler(_BosGorev());
+
+class _BosGorev extends TaskHandler {
+  @override
+  Future<void> onStart(DateTime timestamp, TaskStarter starter) async {}
+  @override
+  void onRepeatEvent(DateTime timestamp) {}
+  @override
+  Future<void> onDestroy(DateTime timestamp, bool isTimeout) async {}
+}
+
+class ArkaPlan {
+  static void hazirla() {
+    try {
+      FlutterForegroundTask.initCommunicationPort();
+      FlutterForegroundTask.init(
+        androidNotificationOptions: AndroidNotificationOptions(
+          channelId: 'tarla_sorgu',
+          channelName: 'Tarla sorgusu',
+          channelDescription: 'Sorgu sürerken uygulama arka planda çalışmaya devam eder',
+          onlyAlertOnce: true,
+        ),
+        iosNotificationOptions: const IOSNotificationOptions(showNotification: false, playSound: false),
+        foregroundTaskOptions: ForegroundTaskOptions(
+          eventAction: ForegroundTaskEventAction.nothing(),
+          autoRunOnBoot: false,
+          allowWakeLock: true,
+          allowWifiLock: true,
+        ),
+      );
+    } catch (_) {}
+  }
+
+  static Future<void> baslat(String yazi) async {
+    try {
+      if (await FlutterForegroundTask.checkNotificationPermission() != NotificationPermission.granted) {
+        await FlutterForegroundTask.requestNotificationPermission();
+      }
+      if (await FlutterForegroundTask.isRunningService) {
+        await FlutterForegroundTask.updateService(notificationTitle: 'Tarla sorgusu sürüyor', notificationText: yazi);
+      } else {
+        await FlutterForegroundTask.startService(
+          serviceId: 731,
+          notificationTitle: 'Tarla sorgusu sürüyor',
+          notificationText: yazi,
+          callback: arkaPlanBaslat,
+        );
+      }
+    } catch (_) {}
+  }
+
+  static Future<void> bitir() async {
+    try {
+      await FlutterForegroundTask.stopService();
+    } catch (_) {}
+  }
+}
 
 // ---------------------------------------------------------------- renkler
 const kArka = Color(0xFF05070F);
@@ -661,6 +727,7 @@ class AnaSayfa extends StatefulWidget {
 class _AnaSayfaState extends State<AnaSayfa> {
   Idari? _il, _ilce, _mahalle;
   final _ada = TextEditingController();
+  final _adaOdak = FocusNode();
   final _parsel = TextEditingController();
   final _fiyat = TextEditingController();
   bool _yukleniyor = false;
@@ -700,6 +767,10 @@ class _AnaSayfaState extends State<AnaSayfa> {
 
   Future<void> _mahalleSec() => _sec('Mahalle / Köy', () => Tkgm.mahalleler(_ilce!.id), (s) {
         _mahalle = s;
+      }, sonra: () async {
+        // seçimden sonra ada kutusu açılsın, klavye gelsin
+        await Future.delayed(const Duration(milliseconds: 350));
+        if (mounted) _adaOdak.requestFocus();
       });
 
   /// Seçim yapılırsa [sonra] ile bir sonraki liste kendiliğinden açılır (il → ilçe → mahalle/köy).
@@ -892,7 +963,7 @@ class _AnaSayfaState extends State<AnaSayfa> {
                   ),
                   const SizedBox(height: 6),
                   Row(children: [
-                    Expanded(child: _SayiAlani(ctrl: _ada, etiket: 'Ada')),
+                    Expanded(child: _SayiAlani(ctrl: _ada, etiket: 'Ada', odak: _adaOdak)),
                     const SizedBox(width: 12),
                     Expanded(
                         child: _SayiAlani(ctrl: _parsel, etiket: 'Parsel')),
@@ -1133,6 +1204,7 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
       _calisiyor = true;
       _durum = 'Analiz başlıyor...';
     });
+    ArkaPlan.baslat('${k.mahalle} · ${adaParselYazi(k.ada, k.parsel)}');
     final anahtar = await Ayarlar.googleAnahtar();
     var ilAdlari = <String>[];
     var ilceAdlari = <String>[];
@@ -1177,6 +1249,7 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
       };
     }
     _saat?.cancel();
+    ArkaPlan.bitir();
     // sayfa kapatılıp yarıda kesildiyse eksik sonuç kaydedilmez; parsel açılınca yeniden analiz edilir
     if (TkgmNokta.durdu) return;
     // limit dolduysa tapu bilgileri eksik: işaretle, parsel sonra açılınca (limit açılmışsa) yeniden analiz edilir
@@ -4187,11 +4260,14 @@ class _SecimSatiri extends StatelessWidget {
 class _SayiAlani extends StatelessWidget {
   final TextEditingController ctrl;
   final String etiket;
-  const _SayiAlani({required this.ctrl, required this.etiket});
+  final FocusNode? odak;
+  const _SayiAlani({required this.ctrl, required this.etiket, this.odak});
   @override
   Widget build(BuildContext context) {
     return TextField(
       controller: ctrl,
+      focusNode: odak,
+      textInputAction: TextInputAction.next,
       keyboardType: TextInputType.number,
       inputFormatters: [FilteringTextInputFormatter.digitsOnly],
       style: const TextStyle(

@@ -503,7 +503,7 @@ class Analiz {
     void Function(Map<String, dynamic>)? ara,
   }) async {
     final s = <String, dynamic>{
-      'surum': 27,
+      'surum': 28,
       'zaman': DateTime.now().toIso8601String(),
       'hatalar': <String>[],
     };
@@ -1620,7 +1620,7 @@ class Analiz {
     }
     // bölgesel önemli yerler: her türden en yakınlar
     const adet = {
-      'Plaj / sahil': 2,
+      'Plaj / sahil': 1,
       'Tarihi / turistik yer': 3,
       'Havalimanı': 1,
       'Liman / feribot': 1,
@@ -1634,24 +1634,6 @@ class Analiz {
       if (secilen.any((x) => x['ad'] == o['ad'])) continue;
       sayac[tur] = n + 1;
       ekle(o, tur, 'bolge');
-    }
-    // turizm merkezleri: 4 km içinde haritada en az 25 konaklama yeri olan ilçe/kasabalar (100 km)
-    var turizm = 0;
-    for (final m in yerler) {
-      if (turizm >= 3) break;
-      if ((m['kusM'] as double) > 100000) break;
-      if (m['place'] != 'town' && m['place'] != 'city') continue;
-      final k = (m['konaklama'] as int?) ?? 0;
-      if (k < 25) continue;
-      final etiket = 'Turizm merkezi ($k konaklama yeri kayıtlı)';
-      final var_ = secilen.indexWhere((x) =>
-          x['ad'] == m['ad'] && ((x['lat'] as double) - (m['lat'] as double)).abs() < 0.01);
-      if (var_ >= 0) {
-        secilen[var_]['etiket'] = '${secilen[var_]['etiket']} · $etiket';
-      } else {
-        ekle(m, etiket, 'bolge');
-      }
-      turizm++;
     }
     // kullanıcının eklediği yerler
     for (final o in ozelYerler) {
@@ -1988,14 +1970,8 @@ out tags qt;
 [out:json][timeout:40];
 node[place~"^(city|town)\$"](around:150000,$a);
 out tags qt;
-nwr[natural=beach](around:40000,$a);
+nwr[natural=beach](around:50000,$a);
 out tags center qt;
-node[place~"^(city|town)\$"](around:100000,$a)->.tz;
-foreach.tz->.k(
-  .k out tags qt;
-  nwr(around.k:4000)[tourism~"^(hotel|resort|guest_house|apartment|motel|hostel)\$"];
-  out count;
-);
 nwr[tourism~"^(attraction|museum)\$"][wikidata](around:50000,$a);
 out tags center qt;
 nwr[historic~"^(archaeological_site|castle|ruins)\$"][wikidata](around:50000,$a);
