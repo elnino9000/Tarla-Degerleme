@@ -3640,7 +3640,6 @@ Widget _afisOzet(List<(IconData, String, String, String?, Color)> h) {
               ),
               if (x.$4 != null && x.$4!.isNotEmpty)
                 Text(x.$4!,
-                    maxLines: 2,
                     style: const TextStyle(color: kSoluk, fontSize: 9.5, fontWeight: FontWeight.w600, height: 1.15)),
             ]),
           ),
