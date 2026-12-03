@@ -566,7 +566,7 @@ class Analiz {
     void Function(Map<String, dynamic>)? ara,
   }) async {
     final s = <String, dynamic>{
-      'surum': 32,
+      'surum': 33,
       'zaman': DateTime.now().toIso8601String(),
       'hatalar': <String>[],
     };
@@ -1697,20 +1697,24 @@ class Analiz {
     }
     if (ilM != null) ekle(ilM, 'İl merkezi', 'il');
     final digerIlce = ilceAdlari.map(adSade).where((a) => a != ilceSade && a != 'merkez').toSet();
+    // başka bir ilçenin merkezi, parselin bağlı olduğu ilçe merkezinden daha yakınsa gösterilir
+    final ilceKus = (ilceM ?? ilM)?['kusM'] as double? ?? double.infinity;
     var say = 0;
     for (final m in yerler) {
-      if (say >= 4) break;
-      if ((m['kusM'] as double) > 100000) break;
+      if (say >= 2) break;
+      if ((m['kusM'] as double) >= ilceKus) break;
       if ((m['place'] == 'town' || m['place'] == 'city') &&
           digerIlce.contains(adSade(m['ad'] as String))) {
-        ekle(m, 'İlçe merkezi', 'yerlesim');
+        ekle(m, 'Daha yakın ilçe merkezi', 'yerlesim');
         say++;
       }
     }
     final digerIl = ilAdlari.map(adSade).where((a) => a != adSade(ilAd)).toSet();
     say = 0;
+    final ilKus = ilM?['kusM'] as double? ?? double.infinity;
     for (final m in yerler) {
-      if (say >= 2) break;
+      if (say >= 1) break;
+      if ((m['kusM'] as double) >= ilKus) break;
       if (m['place'] == 'city' && digerIl.contains(adSade(m['ad'] as String))) {
         ekle(m, 'Komşu il merkezi', 'yerlesim');
         say++;
@@ -2075,7 +2079,7 @@ out tags geom qt;
 way[highway~"^(unclassified|residential|track|service|road|living_street)\$"](around:1500,$a);
 out tags geom qt;
 node[place~"^(village|hamlet|suburb|neighbourhood|quarter)\$"](around:30000,$a);
-out tags qt;
+out qt;
 (
   nwr[landuse~"^(industrial|quarry|landfill|farmyard|greenhouse_horticulture|cemetery|military|reservoir)\$"](around:3000,$a);
   nwr[man_made~"^(works|wastewater_plant|silo)\$"](around:3000,$a);
@@ -2137,7 +2141,7 @@ out tags qt;
     return '''
 [out:json][timeout:40];
 node[place~"^(city|town)\$"](around:150000,$a);
-out tags qt;
+out qt;
 nwr[natural=beach](around:50000,$a);
 out tags center qt;
 nwr[tourism~"^(attraction|museum)\$"][wikidata](around:50000,$a);
@@ -2425,7 +2429,7 @@ out geom($bb) qt;
 );
 out tags geom($bb) qt;
 node[highway=motorway_junction](around:15000,$a);
-out tags qt;
+out qt;
 nwr[railway~"^(station|halt)\$"](around:15000,$a);
 out tags center qt;
 nwr[amenity=university](around:25000,$a);
