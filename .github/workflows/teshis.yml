@@ -1,0 +1,39 @@
+name: teshis
+on: workflow_dispatch
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    steps:
+      - name: nufusune
+        run: |
+          UA='Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124 Mobile Safari/537.36'
+          for u in https://www.nufusune.com/biga-ilce-nufusu-canakkale https://www.nufusune.com/biga-mahalleleri-koyleri-canakkale https://www.nufusune.com/8252-canakkale-biga-gurcesme-koy-nufusu; do
+            echo "=== $u"; curl -s -A "$UA" -H 'Accept-Language: tr-TR' -o p.html -w '%{http_code} %{size_download}\n' "$u"
+            python3 - <<'P'
+          import re
+          h=open('p.html',encoding='utf-8',errors='replace').read()
+          print('cf' , 'cf-chl' in h or 'Just a moment' in h)
+          ts=re.findall(r'<table[\s\S]*?</table>',h,re.I)
+          print('tablo',len(ts))
+          for t in ts[:3]: print(t[:1500]); print('---')
+          print('ilyasalan', [m for m in re.findall(r'\d+-[a-z0-9-]*ilyasalan[a-z0-9-]*',h)][:3])
+          P
+          done
+      - name: overpass
+        run: |
+          for r in 10000 25000 50000; do
+            python3 - $r <<'P'
+          import sys,math,json,time,urllib.request,urllib.parse
+          r=float(sys.argv[1]); lat,lon=40.17,27.30
+          dl=r/110574; do=r/(111320*math.cos(lat*math.pi/180))
+          bb=f"{lat-dl:.5f},{lon-do:.5f},{lat+dl:.5f},{lon+do:.5f}"
+          q=f"[out:json][timeout:40][bbox:{bb}];way[natural=coastline];out geom({bb}) qt;"
+          for s in ["https://overpass-api.de/api/interpreter","https://overpass.kumi.systems/api/interpreter","https://overpass.private.coffee/api/interpreter"]:
+            t=time.time()
+            try:
+              req=urllib.request.Request(s,data=urllib.parse.urlencode({'data':q}).encode(),headers={'User-Agent':'TarlaAnaliz/1.0 (kisisel kullanim)'})
+              b=urllib.request.urlopen(req,timeout=45).read()
+              j=json.loads(b); print(r,s,'ok',len(b),len(j.get('elements',[])),j.get('remark'),round(time.time()-t,1))
+            except Exception as e: print(r,s,'HATA',e,round(time.time()-t,1))
+          P
+          done
