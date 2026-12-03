@@ -2368,35 +2368,43 @@ out geom($bb) qt;
   /// Yalnızca türü ve kuş uçuşu mesafesi yazılır; iyi / kötü yorumu yapılmaz.
   static Future<List<Map<String, dynamic>>> _onemliYerler(double lat, double lon) async {
     final a = '${lat.toStringAsFixed(6)},${lon.toStringAsFixed(6)}';
-    final el = await _overpassGetir('''
-[out:json][timeout:50];
+    // iki hafif sorgu, aynı anda (ada göre arama yapılmaz: sunucuyu çok yoruyor)
+    final sonuclar = await Future.wait([
+      _overpassGetir('''
+[out:json][timeout:40];
 (
   nwr[amenity=hospital](around:30000,$a);
   nwr[amenity~"^(clinic|doctors)\$"](around:15000,$a);
   nwr[healthcare=centre](around:15000,$a);
   nwr[amenity=school](around:10000,$a);
   nwr[shop~"^(supermarket|convenience)\$"](around:10000,$a);
-  nwr[amenity=marketplace](around:20000,$a);
+  nwr[amenity=marketplace](around:15000,$a);
   nwr[amenity=fuel](around:15000,$a);
-  nwr[natural=hot_spring](around:40000,$a);
-  nwr[name~"Termal|Kaplıca"](around:25000,$a);
-  nwr[railway~"^(station|halt)\$"](around:40000,$a);
-  nwr[amenity=bus_station](around:40000,$a);
-  node[highway=motorway_junction](around:40000,$a);
-  nwr[tourism=camp_site](around:30000,$a);
-  nwr[name~"Soğuk Hava|Süt Toplama|Kooperatif"](around:15000,$a);
+  nwr[natural=hot_spring](around:30000,$a);
+  nwr[amenity=public_bath](around:30000,$a);
+  nwr[railway~"^(station|halt)\$"](around:30000,$a);
+  nwr[amenity=bus_station](around:30000,$a);
+  node[highway=motorway_junction](around:30000,$a);
+  nwr[tourism=camp_site](around:20000,$a);
+);
+out center qt;
+''', sn: 45).catchError((Object _) => <dynamic>[]),
+      _overpassGetir('''
+[out:json][timeout:40];
+(
   nwr[landuse=quarry](around:10000,$a);
-  nwr[power=plant](around:30000,$a);
+  nwr[power=plant](around:20000,$a);
   node[power=generator]["generator:source"=wind](around:15000,$a);
   nwr[landuse=landfill](around:15000,$a);
   nwr[man_made=wastewater_plant](around:10000,$a);
   nwr[landuse=animal_keeping](around:5000,$a);
-  nwr[name~"Çiftliği|Besi|Tavukçuluk"](around:5000,$a);
   nwr[landuse=military](around:10000,$a);
   nwr[amenity=prison](around:30000,$a);
 );
 out center qt;
-''', sn: 50);
+''', sn: 45).catchError((Object _) => <dynamic>[]),
+    ]);
+    final el = [...sonuclar[0], ...sonuclar[1]];
     (String, String)? tur(Map t) {
       final am = t['amenity'], ad = trKucuk('${t['name:tr'] ?? t['name'] ?? ''}');
       if (am == 'hospital') return ('hizmet', 'Hastane');
@@ -2405,7 +2413,7 @@ out center qt;
       if (t['shop'] == 'supermarket' || t['shop'] == 'convenience') return ('hizmet', 'Market');
       if (am == 'marketplace') return ('hizmet', 'Pazar yeri');
       if (am == 'fuel') return ('hizmet', 'Akaryakıt istasyonu');
-      if (t['natural'] == 'hot_spring') return ('hizmet', 'Kaplıca / termal');
+      if (t['natural'] == 'hot_spring' || am == 'public_bath') return ('hizmet', 'Kaplıca / termal');
       if (t['railway'] == 'station' || t['railway'] == 'halt') return ('hizmet', 'Tren istasyonu');
       if (am == 'bus_station') return ('hizmet', 'Otobüs terminali');
       if (t['highway'] == 'motorway_junction') return ('hizmet', 'Otoyol bağlantısı');
