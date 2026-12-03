@@ -1,0 +1,33 @@
+name: teshis
+on: workflow_dispatch
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          python3 - <<'P'
+          import json,math,urllib.request,urllib.parse
+          H={'User-Agent':'Mozilla/5.0','Origin':'https://parselsorgu.tkgm.gov.tr','Referer':'https://parselsorgu.tkgm.gov.tr/'}
+          A='https://cbsapi.tkgm.gov.tr/megsiswebapi.v3.1/api/'
+          get=lambda u: json.loads(urllib.request.urlopen(urllib.request.Request(u,headers=H),timeout=30).read())
+          def bul(l,ad):
+            for f in l['features']:
+              t=f['properties']['text'].lower().replace('i̇','i')
+              if t.startswith(ad): return f['properties']['id'],f['properties']['text']
+          il=bul(get(A+'idariYapi/ilListe'),'kütahya'); ilce=bul(get(A+f'idariYapi/ilceListe/{il[0]}'),'çavdarhisar')
+          mah=bul(get(A+f'idariYapi/mahalleListe/{ilce[0]}'),'gökler'); print(il,ilce,mah)
+          p=get(A+f'parsel/{mah[0]}/128/3'); print(p['properties'])
+          ring=p['geometry']['coordinates'][0]
+          lat=sum(c[1] for c in ring)/len(ring); lon=sum(c[0] for c in ring)/len(ring); print('merkez',lat,lon)
+          q=f'[out:json][timeout:40];(way[waterway](around:1500,{lat},{lon});way[natural=water](around:1500,{lat},{lon}););out tags geom;'
+          for s in ['https://maps.mail.ru/osm/tools/overpass/api/interpreter','https://overpass-api.de/api/interpreter']:
+            try:
+              b=urllib.request.urlopen(urllib.request.Request(s,data=urllib.parse.urlencode({'data':q}).encode(),headers={'User-Agent':'TarlaAnaliz/1.0'}),timeout=60).read()
+              j=json.loads(b); break
+            except Exception as e: print(s,e)
+          kx=111320*math.cos(math.radians(lat)); ky=110574
+          for e in j['elements']:
+            d=min(math.hypot((g['lon']-lon)*kx,(g['lat']-lat)*ky) for g in e.get('geometry',[]))
+            print(e['type'],e['id'],e.get('tags'),round(d),'m')
+          print('toplam',len(j['elements']))
+          P
