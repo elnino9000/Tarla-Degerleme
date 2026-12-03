@@ -1,0 +1,17 @@
+name: teshis
+on: workflow_dispatch
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          python3 - <<'P'
+          import json,urllib.request,urllib.parse,time
+          for out in ['out tags qt;','out qt;']:
+            q=f'[out:json][timeout:40];node[place~"^(city|town)$"](around:20000,39.3444,28.0045);{out}'
+            for s in ['https://overpass-api.de/api/interpreter','https://maps.mail.ru/osm/tools/overpass/api/interpreter','https://overpass-api.de/api/interpreter']:
+              try:
+                b=urllib.request.urlopen(urllib.request.Request(s,data=urllib.parse.urlencode({'data':q}).encode(),headers={'User-Agent':'TarlaAnaliz/1.0'}),timeout=60).read()
+                j=json.loads(b); print('SONUC',out,[(e.get('tags',{}).get('name'),e.get('lat'),e.get('lon')) for e in j['elements']]); break
+              except Exception as e: print('hata',s,e); time.sleep(5)
+          P
