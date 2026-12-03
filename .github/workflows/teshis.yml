@@ -1,0 +1,42 @@
+name: teshis
+on: workflow_dispatch
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          python3 - <<'P'
+          import json,math,urllib.request,urllib.parse,time
+          H={'User-Agent':'Mozilla/5.0','Origin':'https://parselsorgu.tkgm.gov.tr','Referer':'https://parselsorgu.tkgm.gov.tr/'}
+          A='https://cbsapi.tkgm.gov.tr/megsiswebapi.v3.1/api/'
+          get=lambda u,h=H: json.loads(urllib.request.urlopen(urllib.request.Request(u,headers=h),timeout=40).read())
+          def bul(l,ad):
+            for f in l['features']:
+              t=f['properties']['text'].lower().replace('i̇','i')
+              if t.startswith(ad): return f['properties']['id'],f['properties']['text']
+          il=bul(get(A+'idariYapi/ilListe'),'balıkesir'); ilce=bul(get(A+f'idariYapi/ilceListe/{il[0]}'),'sındırgı')
+          mah=bul(get(A+f'idariYapi/mahalleListe/{ilce[0]}'),'gölcük'); print(il,ilce,mah)
+          p=get(A+f'parsel/{mah[0]}/155/44'); print(p['properties'])
+          ring=p['geometry']['coordinates'][0]
+          lat=sum(c[1] for c in ring)/len(ring); lon=sum(c[0] for c in ring)/len(ring); print('PARSEL',lat,lon)
+          def hav(a1,o1,a2,o2):
+            R=6371;dl=math.radians(a2-a1);do=math.radians(o2-o1)
+            x=math.sin(dl/2)**2+math.cos(math.radians(a1))*math.cos(math.radians(a2))*math.sin(do/2)**2
+            return 2*R*math.asin(math.sqrt(x))
+          U={'User-Agent':'TarlaAnalizTeshis/1.0 (kisisel)'}
+          yerler={}
+          for q in ['Gölcük, Sındırgı, Balıkesir','Sındırgı, Balıkesir','Bigadiç, Balıkesir','Balıkesir','İkizcetepeler Barajı','Kocabey Göleti','Çamköy Göleti']:
+            time.sleep(1.2)
+            try:
+              r=get('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=tr&q='+urllib.parse.quote(q),U)
+              if r:
+                a,o=float(r[0]['lat']),float(r[0]['lon']); yerler[q]=(a,o)
+                print('NOM',q,'|',r[0]['display_name'][:70],'| kuş',round(hav(lat,lon,a,o),1),'km')
+            except Exception as e: print('NOM hata',q,e)
+          for q,(a,o) in yerler.items():
+            if 'Baraj' in q or 'Gölet' in q: continue
+            try:
+              r=get(f'https://router.project-osrm.org/route/v1/driving/{lon},{lat};{o},{a}?overview=false',U)
+              rt=r['routes'][0]; print('OSRM',q,round(rt['distance']/1000,1),'km',round(rt['duration']/60),'dk')
+            except Exception as e: print('OSRM hata',q,e)
+          P
