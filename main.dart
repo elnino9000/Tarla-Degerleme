@@ -1943,7 +1943,13 @@ const _nufusBolumu = '§nüfus';
 
 String _kmYaz(dynamic v) {
   final k = sayiOku(v) ?? 0;
-  return '${sayi(k, ondalik: k < 10 ? 1 : 0)} km';
+  return '${sayi(k, ondalik: k < 1 ? 2 : (k < 10 ? 1 : 0))} km';
+}
+
+/// Konum ve uzaklıklarda birim hep km (kuş uçuşu da, araçla da).
+String _kmYazM(dynamic metre) {
+  final v = sayiOku(metre);
+  return v == null ? '—' : _kmYaz(v / 1000);
 }
 
 /// Parselin bütün bilgileri, bölüm sırasıyla. [_nufusBolumu] satırı nüfus tablosunun yerini işaretler.
@@ -2044,8 +2050,8 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
     final grup = '${m['grup']}';
     final n = (grup == 'koy' && seri.length >= 2) ? null : nufusOf(grup);
     final uz = m['yolM'] != null
-        ? '${mesafe(m['yolM'])} (araçla ${sure(m['dk'])})'
-        : '${mesafe(m['kusM'])} kuş uçuşu';
+        ? '${_kmYazM(m['yolM'])} (araçla ${sure(m['dk'])})'
+        : '${_kmYazM(m['kusM'])} kuş uçuşu';
     final yil = int.tryParse('${n?['yil'] ?? ''}');
     final nufus = n == null
         ? ''
