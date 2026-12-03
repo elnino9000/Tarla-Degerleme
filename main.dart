@@ -1009,7 +1009,7 @@ class _SecimListesiState extends State<SecimListesi> {
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: TextField(
-                autofocus: widget.liste.length > 15,
+                autofocus: true,
                 style: const TextStyle(
                     fontSize: 18,
                     fontWeight: FontWeight.w700,
@@ -1113,6 +1113,8 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
   @override
   void dispose() {
     _saat?.cancel();
+    // sayfa kapandı: yarım kalan analizin tapu sorguları durur, sonuç kaydedilmez
+    if (_calisiyor) TkgmNokta.durdu = true;
     super.dispose();
   }
 
@@ -1170,6 +1172,8 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
       };
     }
     _saat?.cancel();
+    // sayfa kapatılıp yarıda kesildiyse eksik sonuç kaydedilmez; parsel açılınca yeniden analiz edilir
+    if (TkgmNokta.durdu) return;
     k.analiz = sonuc;
     await Gecmis.kaydet(k, basaAl: false);
     if (mounted) {
@@ -1907,7 +1911,7 @@ class _BilgiListesi extends StatelessWidget {
     final mevki = '${p['mevkii'] ?? p['mevki'] ?? p['Mevkii'] ?? ''}'.trim();
     if (al != null) {
       c.add(_satir(Icons.straighten_rounded, kYesil, 'Alan',
-          '${sayi(al)} m² · ${sayi(al / 1000, ondalik: 2)} dönüm${nitelik.isEmpty ? '' : ' · $nitelik'}'));
+          '${sayi(al)} m²${nitelik.isEmpty ? '' : ' · $nitelik'}'));
     }
     if (koyiciMevki(mevki)) {
       c.add(_satir(Icons.cottage_rounded, kYesil, 'Köy içi', 'tapuda mevki: $mevki',
@@ -3437,7 +3441,6 @@ const double _ilanG = 360, _ilanY = 640; // 9:16, 3 katıyla 1080x1920 resim
 
 typedef _IlanSatir = (IconData, Color, String, String);
 
-String _donum(double m2) => sayi(m2 / 1000, ondalik: m2 % 1000 == 0 ? 0 : 1);
 
 /// Afişteki bilgiler: yalnızca analizde gerçekten bulunanlar, her biri bir kez.
 List<_IlanSatir> ilanSatirlari(Kayit k, Map a) {
@@ -3578,7 +3581,7 @@ class _IlanAfis extends StatelessWidget {
     final a = k.analiz ?? const <String, dynamic>{};
     final al = k.alan;
     final nit = (_nitelik(k) ?? 'Tarla').toUpperCase();
-    final baslik = al == null ? nit : '${_donum(al)} DÖNÜM $nit';
+    final baslik = al == null ? nit : '${sayi(al)} m² $nit';
     final satirlar = ilanSatirlari(k, a);
     // uyarılar: kutularda zaten olan (cephe, eğim) tekrar yazılmaz
     final uyari = (a['uyarilar'] as List? ?? const [])
@@ -3674,7 +3677,7 @@ class _IlanAfis extends StatelessWidget {
                             height: 1.0, letterSpacing: -0.5, shadows: golge)),
                   ),
                   const SizedBox(height: 5),
-                  Text('${k.mahalle} · ${k.ilce} / ${k.il}${al == null ? '' : '  ·  ${sayi(al)} m²'}',
+                  Text('${k.mahalle} · ${k.ilce} / ${k.il}',
                       style: const TextStyle(
                           color: kKehribar, fontSize: 15, fontWeight: FontWeight.w900, shadows: golge)),
                 ]),

@@ -228,10 +228,15 @@ class TkgmNokta {
   static int _ardArdaYanitsiz = 0;
   static int sorguSayisi = 0;
 
+  /// Sonuç sayfası kapanınca true: kalan tapu sorguları gönderilmez (ana ekrandaki
+  /// il/ilçe/mahalle listeleri Tapu Kadastro'da sıraya girip yavaşlamasın).
+  static bool durdu = false;
+
   /// Yeni analiz başında sayaçları sıfırla.
   static void sifirla() {
     _ardArdaYanitsiz = 0;
     sorguSayisi = 0;
+    durdu = false;
   }
 
   /// Sorgular sıraya girer; aynı anda tek sorgu, aralarında kısa bekleme.
@@ -242,6 +247,7 @@ class TkgmNokta {
     return () async {
       await onceki;
       try {
+        if (durdu) return YoklamaSonucu(Yoklama.bilinmiyor, const {}, 0, 'durduruldu');
         return await _sor(p);
       } finally {
         bitti.complete();
