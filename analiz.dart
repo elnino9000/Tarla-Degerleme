@@ -566,7 +566,7 @@ class Analiz {
     void Function(Map<String, dynamic>)? ara,
   }) async {
     final s = <String, dynamic>{
-      'surum': 29,
+      'surum': 30,
       'zaman': DateTime.now().toIso8601String(),
       'hatalar': <String>[],
     };
@@ -1088,7 +1088,27 @@ class Analiz {
       }
       try {
         final t = await _ilceNufusTuik(ilAd, ilceAd);
-        if (t != null) s['ilceNufus'] = t;
+        if (t != null) {
+          final liste = t.remove('liste') as Map<String, List<List<dynamic>>>;
+          s['ilceNufus'] = t;
+          // köyün / mahallenin ilçedeki nüfus sırası (aynı sayfadan, ek sorgu yok)
+          final hedef = _slug(adSade(mahalleAd));
+          for (final e in liste.entries) {
+            final i = e.value.indexWhere((x) => _slug(adSade('${x[0]}')) == hedef);
+            if (i < 0) continue;
+            final n = e.value[i][1] as int;
+            final sira = e.value.where((x) => (x[1] as int) > n).length + 1;
+            s['koySirasi'] = {
+              'ad': e.value[i][0],
+              'tur': e.key,
+              'sira': sira,
+              'toplam': e.value.length,
+              'ilce': ilceAd,
+              'kaynak': 'TÜİK ADNKS (nufusune.com)',
+            };
+            break;
+          }
+        }
       } catch (_) {}
       if (s['ilceNufus'] == null) try {
         s['ilceNufus'] = await _nufus(
@@ -1813,10 +1833,47 @@ class Analiz {
       'Accept-Language': 'tr-TR,tr;q=0.9',
     }).timeout(const Duration(seconds: 15));
     if (r.statusCode != 200) return null;
-    final yillar = _yilTablosu(utf8.decode(r.bodyBytes, allowMalformed: true));
+    final html = utf8.decode(r.bodyBytes, allowMalformed: true);
+    final yillar = _yilTablosu(html);
     if (yillar.isEmpty) return null;
     final son = yillar.keys.reduce(math.max);
-    return {'nufus': yillar[son], 'yil': '$son', 'kaynak': 'TÜİK ADNKS (nufusune.com)', 'url': url};
+    return {
+      'nufus': yillar[son],
+      'yil': '$son',
+      'kaynak': 'TÜİK ADNKS (nufusune.com)',
+      'url': url,
+      'liste': _koyMahalleListesi(html),
+    };
+  }
+
+  /// İlçe sayfasındaki "Köyler (N)" ve "Mahalleler (N)" tabloları: tür → [(ad, nüfus)].
+  /// Tablo okunamaz ya da satır sayısı başlıktaki sayıyla tutmazsa o tablo alınmaz.
+  static Map<String, List<List<dynamic>>> _koyMahalleListesi(String html) {
+    String duz(String s) =>
+        s.replaceAll(RegExp(r'<[^>]+>'), ' ').replaceAll('&nbsp;', ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
+    final sonuc = <String, List<List<dynamic>>>{};
+    final parcalar = html.split(RegExp(r'<h2[\s>]', caseSensitive: false));
+    for (final p in parcalar.skip(1)) {
+      final bm = RegExp(r'^[^>]*>?([\s\S]*?)</h2>', caseSensitive: false).firstMatch(p);
+      if (bm == null) continue;
+      final baslik = trKucuk(duz(bm.group(1)!));
+      final sm = RegExp(r'^(köyler|mahalleler)\s*\((\d+)\)').firstMatch(baslik);
+      if (sm == null) continue;
+      final beklenen = int.parse(sm.group(2)!);
+      final satirlar = <List<dynamic>>[];
+      final hucreRe = RegExp(r'role="cell"[^>]*>([\s\S]*?)</div>', caseSensitive: false);
+      for (final sat in RegExp(r'role="row"[^>]*>([\s\S]*?)</div>\s*</div>', caseSensitive: false).allMatches(p)) {
+        final h = [for (final c in hucreRe.allMatches(sat.group(1)! + '</div>')) duz(c.group(1)!)];
+        if (h.length < 2) continue;
+        final n = RegExp(r'^(\d{1,3}(\.\d{3})+|\d+)$').hasMatch(h[1]) ? int.parse(h[1].replaceAll('.', '')) : null;
+        if (n == null || h[0].isEmpty) continue;
+        satirlar.add([h[0], n]);
+      }
+      if (satirlar.isNotEmpty && satirlar.length == beklenen) {
+        sonuc[sm.group(1) == 'köyler' ? 'köy' : 'mahalle'] = satirlar;
+      }
+    }
+    return sonuc;
   }
 
   /// Köy / mahalle nüfusu: TÜİK ADNKS sonuçları (nufusune.com yayını, köy köy yıllık tablo).

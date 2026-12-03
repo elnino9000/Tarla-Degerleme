@@ -3810,7 +3810,7 @@ class _NufusCizgisi extends CustomPainter {
   bool shouldRepaint(_NufusCizgisi o) => false;
 }
 
-Widget _afisNufus(List<(int, int, int?)> seri) {
+Widget _afisNufus(List<(int, int, int?)> seri, {String? sira}) {
   final ilk = seri.first, son = seri.last;
   final fark = son.$2 - ilk.$2;
   final yuzde = ilk.$2 == 0 ? null : fark * 100 / ilk.$2;
@@ -3837,7 +3837,47 @@ Widget _afisNufus(List<(int, int, int?)> seri) {
           ]),
         ),
     ]),
+    if (sira != null)
+      Padding(
+        padding: const EdgeInsets.only(top: 4),
+        child: Text(sira, style: const TextStyle(color: kKehribar, fontSize: 10.5, fontWeight: FontWeight.w800)),
+      ),
   ]);
+}
+
+/// İlçe içindeki nüfus sırası; yalnızca ilk 5'teyse yazılır (TÜİK, ilçe sayfasındaki tablo).
+String? nufusSirasiYazi(Map a) {
+  final s = a['koySirasi'];
+  if (s is! Map) return null;
+  final sira = s['sira'], toplam = s['toplam'];
+  if (sira is! int || toplam is! int || sira > 5) return null;
+  final ilce = tapuYazisi(s['ilce']);
+  return '${s['ad']}, $ilce ilçesinin $toplam ${s['tur'] == 'köy' ? 'köyü' : 'mahallesi'} arasında en kalabalık $sira.';
+}
+
+/// Dipnotlar: çevredeki parsellerin tapu nitelikleri ve rakım (ek sorgu yok, eldeki veriden).
+List<String> dipnotlar(Map a) {
+  final l = <String>[];
+  final gorulen = <String>{};
+  final say = <String, int>{};
+  for (final x in [...(a['komsular'] as List? ?? const []), ...(a['yapiParselleri'] as List? ?? const [])]) {
+    if (x is! Map) continue;
+    final n = trKucuk(tapuYazisi(x['nitelik']));
+    final ap = '${x['adaParsel'] ?? ''}';
+    if (n.isEmpty || ap.isEmpty || !gorulen.add(ap)) continue;
+    say[n] = (say[n] ?? 0) + 1;
+  }
+  if (say.isNotEmpty) {
+    final s = say.entries.toList()..sort((p, q) => q.value.compareTo(p.value));
+    final toplam = say.values.fold<int>(0, (p, q) => p + q);
+    l.add('Çevrede tapusu sorgulanan $toplam parsel: ${s.map((e) => '${e.value} ${e.key}').join(', ')} (Tapu Kadastro)');
+  }
+  final g = a['egim'];
+  final r = g is Map ? g['rakim'] : null;
+  if (r is num) {
+    l.add('Rakım ≈ ${sayi(r.round())} m (${g['kaynak'] ?? 'yükseklik verisi'})');
+  }
+  return l;
 }
 
 /// Konum ve uzaklıklar: zaman çizelgesi; yerleşimler bir renk, su (deniz, göl, baraj) bir renk.
@@ -4022,7 +4062,7 @@ Widget _afisSatir(Bilgi b) => Padding(
         _afisBaslik(bl.$1),
         for (final b in bl.$2) _afisSatir(b),
       ],
-      if (nufusVar && nSeri.length >= 2) _afisNufus(nSeri),
+      if (nufusVar && nSeri.length >= 2) _afisNufus(nSeri, sira: nufusSirasiYazi(a)),
       if (konum.isNotEmpty) _afisKonum(konum, onSil: onSil),
       if (onSorgula != null && a['bitti'] == true) ...[
         if (konum.isEmpty) _afisBaslik('Konum ve uzaklıklar'),
@@ -4039,6 +4079,12 @@ Widget _afisSatir(Bilgi b) => Padding(
         _afisBaslik(bl.$1),
         for (final b in bl.$2) _afisSatir(b),
       ],
+      for (final (i, d) in dipnotlar(a).indexed)
+        Padding(
+          padding: EdgeInsets.only(top: i == 0 ? 8 : 2),
+          child: Text('${'¹²³⁴'[i]} $d',
+              style: const TextStyle(color: kSoluk, fontSize: 9.5, fontWeight: FontWeight.w600, height: 1.25)),
+        ),
       const SizedBox(height: 4),
     ];
 
