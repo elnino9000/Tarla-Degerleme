@@ -24,6 +24,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'analiz.dart';
+import 'gorunum3b.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -1472,6 +1473,12 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 48),
         children: [
           _Harita(rings: rings, yukseklik: 280, ekler: a == null ? const [] : _katmanlar(a)),
+          bosluk,
+          HavadanGorunum(
+            halka: rings,
+            etiket: adaParselYazi(k.ada, k.parsel),
+            baslik: '${k.alan == null ? '' : '${sayi(k.alan!)} m² · '}${k.mahalle}',
+          ),
           bosluk,
           if (mk != null)
             Row(children: [

@@ -2357,6 +2357,10 @@ out tags center qt;
         .toList();
   }
 
+  /// Dışarıdan (3B görünüm) kullanım için yükseklik sorgusu.
+  static Future<(List<double?>, String)> yukseklikler(List<LatLng> ll, String? googleAnahtar) =>
+      _yukseklikler(ll, googleAnahtar);
+
   /// Yükseklikleri parça parça ister (Google 200'lük, OpenTopoData 100'lük paket).
   static Future<(List<double?>, String)> _yukseklikler(List<LatLng> ll, String? googleAnahtar) async {
     final google = googleAnahtar != null && googleAnahtar.trim().isNotEmpty;
