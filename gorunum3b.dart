@@ -134,11 +134,12 @@ class Gorunum3B {
   }
 }
 
-class _Ressam3B extends CustomPainter {
+class Ressam3B extends CustomPainter {
   final Sahne3B s;
   final double yon; // kameranın baktığı yön (radyan, 0 = kuzeye)
-  final String etiket;
-  _Ressam3B(this.s, this.yon, this.etiket);
+  final String etiket; // boşsa parsel iğnesi çizilmez
+  final double merkezOran; // parselin ekrandaki yüksekliği (0 üst, 1 alt)
+  Ressam3B(this.s, this.yon, this.etiket, {this.merkezOran = 0.56});
 
   @override
   void paint(Canvas c, Size boyut) {
@@ -165,7 +166,7 @@ class _Ressam3B extends CustomPainter {
       final dx = x - cx, dy = y - cy, dz = z - cz;
       final derin = dx * fx + dy * fy + dz * fz;
       if (derin < 1) return null;
-      return Offset(W / 2 + F * (dx * rx + dy * ry) / derin, H * 0.56 - F * (dx * ux + dy * uy + dz * uz) / derin);
+      return Offset(W / 2 + F * (dx * rx + dy * ry) / derin, H * merkezOran - F * (dx * ux + dy * uy + dz * uz) / derin);
     }
 
     double derinlik(double x, double y, double z) => (x - cx) * fx + (y - cy) * fy + (z - cz) * fz;
@@ -274,7 +275,7 @@ class _Ressam3B extends CustomPainter {
 
     // parsel etiketi (iğne)
     final mp = s.parsel.isEmpty ? null : s.parsel.first;
-    if (mp != null && merkezEkran != null) {
+    if (etiket.isNotEmpty && mp != null && merkezEkran != null) {
       var ox = 0.0, oy = 0.0;
       for (final p in mp) {
         ox += p.x;
@@ -304,7 +305,7 @@ class _Ressam3B extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_Ressam3B o) => o.yon != yon || o.s != s;
+  bool shouldRepaint(Ressam3B o) => o.yon != yon || o.s != s;
 }
 
 /// Sonuç sayfasındaki kart: düğmeye basınca görünüm hazırlanır (sorgu süresine eklenmez),
@@ -416,7 +417,7 @@ class _HavadanGorunumState extends State<HavadanGorunum> {
             child: AspectRatio(
               aspectRatio: 4 / 5,
               child: Stack(fit: StackFit.expand, children: [
-                CustomPaint(painter: _Ressam3B(s, _yon, widget.etiket)),
+                CustomPaint(painter: Ressam3B(s, _yon, widget.etiket)),
                 Positioned(
                   left: 0,
                   right: 0,
