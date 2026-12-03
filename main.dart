@@ -229,6 +229,7 @@ class Tkgm {
                 'Tapu Kadastro günlük sorgu limiti doldu. Yarın tekrar dene ya da başka bir internete (ör. mobil veri) geçip dene.');
           }
           if (r.statusCode == 200 && govde.trim().isNotEmpty) {
+            TkgmNokta.limitDoldu = false; // yanıt geldi: limit yok (ör. başka internete geçildi)
             return jsonDecode(govde);
           }
           if (r.statusCode == 404 || r.statusCode == 204 ||

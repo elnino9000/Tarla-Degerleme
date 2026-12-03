@@ -267,6 +267,8 @@ class TkgmNokta {
 
   /// Yeni analiz başında sayaçları sıfırla.
   static void sifirla() {
+    // her yeni analizde limit yeniden denenir (ör. mobil veriye geçildiyse)
+    limitDoldu = false;
     _ardArdaYanitsiz = 0;
     sorguSayisi = 0;
     durdu = false;
