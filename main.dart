@@ -4314,7 +4314,7 @@ Widget _afisSatir(Bilgi b) => Padding(
   return (ozet.isEmpty ? null : _afisOzet(ozet), icerik, mevki);
 }
 
-const double _ilanG = 360, _ilanY = 780; // telefon ekranı oranı (3 katıyla 1080 × 2340)
+const double _ilanG = 360, _ilanFoto = 330; // genişlik sabit; boy içeriğe göre uzar (hiçbir bilgi kırpılmaz, küçültülmez)
 
 class _IlanAfis extends StatelessWidget {
   final Kayit kayit;
@@ -4330,19 +4330,17 @@ class _IlanAfis extends StatelessWidget {
 
     final (ozet, icerik, mevki) = afisBolumleri(k, p, a);
 
-    const altYazi = 26.0, haritaMin = 150.0;
+    const altYazi = 30.0;
     const golge = [Shadow(color: Colors.black, blurRadius: 10), Shadow(color: Colors.black54, blurRadius: 3)];
 
     return SizedBox(
       width: _ilanG,
-      height: _ilanY,
       child: ColoredBox(
         color: const Color(0xFF0A0E1C),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Expanded(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: haritaMin),
-              child: Stack(fit: StackFit.expand, children: [
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          SizedBox(
+            height: _ilanFoto,
+            child: Stack(fit: StackFit.expand, children: [
                 harita,
                 const DecoratedBox(
                   decoration: BoxDecoration(
@@ -4384,26 +4382,13 @@ class _IlanAfis extends StatelessWidget {
                     if (mevki != null) ...[const SizedBox(height: 3), _mevkiSatiri(mevki, golge: golge)],
                   ]),
                 ),
-              ]),
-            ),
+            ]),
           ),
-          // özet ve liste: sığmazsa orantılı küçülür (hiçbir bilgi kesilmez)
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxHeight: _ilanY - haritaMin - altYazi),
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.topCenter,
-              child: SizedBox(
-                width: _ilanG,
-                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                  if (ozet != null) ozet,
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 14),
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: icerik),
-                  ),
-                ]),
-              ),
-            ),
+          // özet ve bütün bilgiler: kendi boyunda, küçültülmez; bilgi çoksa afiş aşağı doğru uzar
+          if (ozet != null) ozet,
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: icerik),
           ),
           const SizedBox(
             height: altYazi,
@@ -4658,7 +4643,7 @@ class _RaporSayfasiState extends State<RaporSayfasi> {
               Padding(
                 padding: const EdgeInsets.only(bottom: 10),
                 child: Text(
-                    'Bu afiş telefon ekranı boyutunda tek resim olarak gönderilir.',
+                    'Afiş bütün bilgilerle tek resim olarak gönderilir; bilgi çoksa resim aşağı doğru uzar, hiçbir bilgi kırpılmaz.',
                     style: const TextStyle(color: kSoluk, fontSize: 14, fontWeight: FontWeight.w800)),
               ),
               for (var i = 0; i < sayfalar.length; i++)

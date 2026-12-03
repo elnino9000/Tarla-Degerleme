@@ -18,3 +18,5 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
 7. **Köy içi** bilgisi yalnızca Tapu Kadastro'daki **mevki = "Köyiçi"** kaydından alınır (parselin kendisi ve
    komşuları için). Mevkisi Köyiçi olan parseller "İmar izinli yerler" listesine girer. Başka hiçbir
    işaretten (çevredeki ev, arsa, mesafe) köy içi sonucu çıkarılmaz.
+8. **Hiçbir bilgi kırpılmaz, küçültülmez, atlanmaz** (temel kural). Uygulamada edinilen her bilgi afişte de
+   aynen görünür. Bilgi çoksa afiş aşağı doğru uzar; sığdırmak için yazı küçültülmez, satır gizlenmez.
