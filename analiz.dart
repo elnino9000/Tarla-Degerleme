@@ -260,6 +260,59 @@ class TkgmNokta {
 
   static void _onbellekYaz() {}
 
+  // Bu analizde Tapu Kadastro'dan gelen parseller (sınırları dahil, delikli parseller de).
+  // Yeni nokta bunlardan birinin İÇİNDE ve sınırına en az 3 m uzaktaysa cevap kesin olarak
+  // aynıdır: Tapu Kadastro'ya tekrar sorulmaz (günlük hak boşa harcanmaz). Sınıra yakın
+  // ya da emin olunamayan her noktada yine Tapu Kadastro'ya sorulur.
+  static final List<(List<List<LatLng>>, YoklamaSonucu)> _bilinenler = [];
+
+  static List<List<LatLng>> _tumHalkalar(dynamic g) {
+    final l = <List<LatLng>>[];
+    if (g is! Map) return l;
+    void poligon(dynamic poly) {
+      if (poly is! List) return;
+      for (final h in poly) {
+        if (h is! List) continue;
+        final r = <LatLng>[
+          for (final p in h)
+            if (p is List && p.length >= 2) LatLng((p[1] as num).toDouble(), (p[0] as num).toDouble())
+        ];
+        if (r.length >= 3) l.add(r);
+      }
+    }
+
+    if (g['type'] == 'Polygon') poligon(g['coordinates']);
+    if (g['type'] == 'MultiPolygon' && g['coordinates'] is List) {
+      for (final poly in g['coordinates'] as List) {
+        poligon(poly);
+      }
+    }
+    return l;
+  }
+
+  static YoklamaSonucu? _bilinenden(LatLng p) {
+    final kx = 111320.0 * math.cos(p.latitude * math.pi / 180), ky = 110574.0;
+    for (final (halkalar, sonuc) in _bilinenler) {
+      var icinde = false;
+      var enYakin = double.infinity;
+      for (final h in halkalar) {
+        for (var i = 0, j = h.length - 1; i < h.length; j = i++) {
+          final ax = (h[j].longitude - p.longitude) * kx, ay = (h[j].latitude - p.latitude) * ky;
+          final bx = (h[i].longitude - p.longitude) * kx, by = (h[i].latitude - p.latitude) * ky;
+          // çift-tek kuralı: delikler (içindeki başka parseller) dışarıda sayılır
+          if ((ay > 0) != (by > 0) && 0 < ax + (bx - ax) * (0 - ay) / (by - ay)) icinde = !icinde;
+          final dx = bx - ax, dy = by - ay;
+          final uz = dx * dx + dy * dy;
+          final t = uz == 0 ? 0.0 : (-(ax * dx + ay * dy) / uz).clamp(0.0, 1.0);
+          final px = ax + t * dx, py = ay + t * dy;
+          enYakin = math.min(enYakin, math.sqrt(px * px + py * py));
+        }
+      }
+      if (icinde && enYakin >= 3) return sonuc;
+    }
+    return null;
+  }
+
   static String _anahtar(LatLng p) => '${p.latitude.toStringAsFixed(5)},${p.longitude.toStringAsFixed(5)}';
 
   /// Sonuç sayfası kapanınca true: kalan tapu sorguları gönderilmez (ana ekrandaki
@@ -274,6 +327,7 @@ class TkgmNokta {
     sorguSayisi = 0;
     durdu = false;
     _onbellek = null;
+    _bilinenler.clear();
   }
 
   /// Sorgular sıraya girer; aynı anda tek sorgu, aralarında kısa bekleme.
@@ -292,9 +346,15 @@ class TkgmNokta {
           return YoklamaSonucu(Yoklama.values.byName('${o['d']}'),
               Map<String, dynamic>.from(o['o'] ?? const {}), 200, '', o['g']);
         }
+        final b = _bilinenden(p);
+        if (b != null) return b;
         if (limitDoldu) return YoklamaSonucu(Yoklama.bilinmiyor, const {}, 0, 'limit doldu');
         if (sorguSayisi >= butce) return YoklamaSonucu(Yoklama.bilinmiyor, const {}, 0, 'sorgu sınırı');
         final r = await _sor(p);
+        if (r.durum == Yoklama.parsel && r.geometri != null) {
+          final h = _tumHalkalar(r.geometri);
+          if (h.isNotEmpty) _bilinenler.add((h, r));
+        }
         if (r.durum != Yoklama.bilinmiyor) {
           _onbellek![k] = {
             'd': r.durum.name,
