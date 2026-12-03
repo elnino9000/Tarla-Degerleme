@@ -5,51 +5,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - run: |
-          cat > q.txt <<'Q'
-          [out:json][timeout:50];
-          (
-            nwr[amenity=hospital](around:30000,39.344451,28.004467);
-            nwr[amenity~"^(clinic|doctors)$"](around:15000,39.344451,28.004467);
-            nwr[healthcare=centre](around:15000,39.344451,28.004467);
-            nwr[amenity=school](around:10000,39.344451,28.004467);
-            nwr[shop~"^(supermarket|convenience)$"](around:10000,39.344451,28.004467);
-            nwr[amenity=marketplace](around:20000,39.344451,28.004467);
-            nwr[amenity=fuel](around:15000,39.344451,28.004467);
-            nwr[natural=hot_spring](around:40000,39.344451,28.004467);
-            nwr[name~"Termal|Kaplıca"](around:25000,39.344451,28.004467);
-            nwr[railway~"^(station|halt)$"](around:40000,39.344451,28.004467);
-            nwr[amenity=bus_station](around:40000,39.344451,28.004467);
-            node[highway=motorway_junction](around:40000,39.344451,28.004467);
-            nwr[tourism=camp_site](around:30000,39.344451,28.004467);
-            nwr[name~"Soğuk Hava|Süt Toplama|Kooperatif"](around:15000,39.344451,28.004467);
-            nwr[landuse=quarry](around:10000,39.344451,28.004467);
-            nwr[power=plant](around:30000,39.344451,28.004467);
-            node[power=generator]["generator:source"=wind](around:15000,39.344451,28.004467);
-            nwr[landuse=landfill](around:15000,39.344451,28.004467);
-            nwr[man_made=wastewater_plant](around:10000,39.344451,28.004467);
-            nwr[landuse=animal_keeping](around:5000,39.344451,28.004467);
-            nwr[name~"Çiftliği|Besi|Tavukçuluk"](around:5000,39.344451,28.004467);
-            nwr[landuse=military](around:10000,39.344451,28.004467);
-            nwr[amenity=prison](around:30000,39.344451,28.004467);
-          );
-          out center qt;
-          Q
           python3 - <<'P'
-          import json,urllib.request,urllib.parse,time,math
-          q=open('q.txt').read()
-          for s in ['https://overpass-api.de/api/interpreter','https://maps.mail.ru/osm/tools/overpass/api/interpreter','https://overpass-api.de/api/interpreter','https://overpass-api.de/api/interpreter']:
+          import urllib.request,urllib.parse,time
+          q='[out:json][timeout:20];node[amenity=hospital](around:30000,39.344451,28.004467);out qt;'
+          for s in ['https://overpass-api.de/api/interpreter','https://maps.mail.ru/osm/tools/overpass/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://overpass.private.coffee/api/interpreter']:
+            t=time.time()
             try:
-              b=urllib.request.urlopen(urllib.request.Request(s,data=urllib.parse.urlencode({'data':q}).encode(),headers={'User-Agent':'TarlaAnaliz/1.0'}),timeout=90).read()
-              j=json.loads(b); break
-            except Exception as e: print('hata',e); time.sleep(8)
-          lat,lon=39.344451,28.004467
-          en={}
-          for e in j['elements']:
-            t=e.get('tags',{}); la=e.get('lat') or e.get('center',{}).get('lat'); lo=e.get('lon') or e.get('center',{}).get('lon')
-            if la is None: continue
-            d=math.hypot((lo-lon)*111320*math.cos(math.radians(lat)),(la-lat)*110574)/1000
-            k=t.get('amenity') or t.get('shop') or t.get('landuse') or t.get('power') or t.get('railway') or t.get('highway') or t.get('natural') or t.get('tourism') or t.get('man_made') or 'ad'
-            if k not in en or en[k][0]>d: en[k]=(round(d,1),t.get('name',''))
-          print('ELEMAN',len(j['elements']))
-          for k,v in sorted(en.items(),key=lambda x:x[1][0]): print('YER',k,v)
+              b=urllib.request.urlopen(urllib.request.Request(s,data=urllib.parse.urlencode({'data':q}).encode(),headers={'User-Agent':'TarlaAnaliz/1.0'}),timeout=60).read()
+              print('KUCUK',s,'ok',b[:80],round(time.time()-t,1))
+            except Exception as e: print('KUCUK',s,'hata',e,round(time.time()-t,1))
           P
