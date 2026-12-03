@@ -166,13 +166,20 @@ double parselParsel(List<List<XY>> a, List<List<XY>> b) {
 }
 
 /// Tapu niteliğini gruba ayırır: yapi, orman, kamu, tarim, diger.
+/// Tapuda yapı bulunan / yapı yapılabilecek nitelikler (kullanıcının kararı).
+/// Yalnızca tapudaki nitelik yazısına bakılır; haritadaki bina ya da çevre yorumlanmaz.
+final _imarNitelikRe = RegExp(r'(^|[^a-zçğıöşü])(arsa|ev|evi|evler|bina|kargir|ahşap|konut|hane|depo|ahır|ağıl|'
+    r'dam|damı|samanlık|ambar|müştemilat|dükkan|dükkân|mağaza|işyeri|atölye|fabrika|imalathane|kümes|'
+    r'avlu|lojman|apartman|tesis|değirmen|fırın)');
+bool imarNiteligi(dynamic n) => _imarNitelikRe.hasMatch(trKucuk('${n ?? ''}'));
+
 String nitelikGrubu(String n) {
   final t = trKucuk(n);
   if (t.isEmpty) return 'diger';
   if (t.contains('orman')) return 'orman';
   const yapi = ['ev', 'ahır', 'bina', 'depo', 'samanlık', 'kargir', 'ahşap', 'fabrika',
     'dükkan', 'arsa', 'avlu', 'ağıl', 'kümes', 'okul', 'cami', 'işyeri', 'atölye', 'tesis'];
-  if (yapi.any((k) => RegExp('(^|[^a-zçğıöşü])$k').hasMatch(t))) return 'yapi';
+  if (imarNiteligi(t) || yapi.any((k) => RegExp('(^|[^a-zçğıöşü])$k').hasMatch(t))) return 'yapi';
   if (['mera', 'hazine', 'yol', 'dere', 'harman', 'çayırlık'].any((k) => t.contains(k))) {
     return 'kamu';
   }
@@ -234,7 +241,7 @@ class TkgmNokta {
   static bool limitDoldu = false;
 
   /// Bir analizde Tapu Kadastro'ya gidebilecek en çok nokta sorgusu (önbellekten gelenler sayılmaz).
-  static const int butce = 60;
+  static const int butce = 70;
 
   // nokta sonuçları yalnızca o analiz süresince bellekte tutulur (aynı analizde aynı nokta iki kez sorulmaz);
   // cihazda saklanmaz, her analiz taze sorgu yapar. Eski sürümün sakladığı dosya silinir.
@@ -496,7 +503,7 @@ class Analiz {
     void Function(Map<String, dynamic>)? ara,
   }) async {
     final s = <String, dynamic>{
-      'surum': 26,
+      'surum': 27,
       'zaman': DateTime.now().toIso8601String(),
       'hatalar': <String>[],
     };
@@ -1135,6 +1142,45 @@ class Analiz {
       });
     }
     s['yapilar'] = yapiKayit;
+    // en yakın yapıların bulunduğu parselleri tapuya sor; tapu niteliği yapıya uygunsa
+    // (arsa, ev, ahır, depo, dam...) ya da mevki Köyiçi ise parsel sınırından sınıra ölç
+    durum?.call('Yakındaki yapı parsellerinin tapu niteliği soruluyor...');
+    final yapiParselleri = <String, Map<String, dynamic>>{};
+    var soruldu = 0;
+    for (final yp in yapilar) {
+      if (soruldu >= 10 || yp.m > 1500) break;
+      final ll = y.geri(yp.merkez);
+      // aynı parsele düşen yapıyı tekrar sorma
+      if (yapiParselleri.values.any((v) => v['_xy'] != null && parselIcinde(yp.merkez, v['_xy'] as List<List<XY>>))) {
+        continue;
+      }
+      soruldu++;
+      final r = await TkgmNokta.sor(ll);
+      if (r.durum != Yoklama.parsel || kendisi(r)) continue;
+      final mevki = (r.ozellik['mevkii'] ?? r.ozellik['mevki'] ?? '').toString();
+      final halka = halkalar(r.geometri);
+      final xy = halka.map((h) => h.map(y.p).toList()).toList();
+      if (xy.isEmpty || xy.first.length < 3) continue; // sınırı gelmediyse ölçü uydurma
+      final anahtar = '${r.ozellik['mahalleAd']}|${r.adaParsel}';
+      final uygun = imarNiteligi(r.nitelik) ||
+          trKucuk(mevki).replaceAll(RegExp(r'[\s.\-]'), '').contains('köyiçi');
+      final d = parselParsel(xy, parsel);
+      yapiParselleri[anahtar] = {
+        '_xy': xy,
+        'uygun': uygun,
+        'nitelik': r.nitelik,
+        'adaParsel': r.adaParsel,
+        'mevki': mevki,
+        'm': d < 1 ? 0.0 : d,
+        'cizgi': [
+          for (final p in halka.first) [p.latitude, p.longitude]
+        ],
+      };
+    }
+    s['yapiParselleri'] = [
+      for (final v in yapiParselleri.values)
+        if (v['uygun'] == true) {for (final e in v.entries) if (!e.key.startsWith('_') && e.key != 'uygun') e.key: e.value}
+    ]..sort((p, q) => (p['m'] as double).compareTo(q['m'] as double));
     s['tkgmCalisti'] = tkgmCalisti;
 
     // komşular (gerçek sınır mesafesiyle)
@@ -1503,7 +1549,7 @@ class Analiz {
       for (final m in yerler) {
         if (!turler.contains(m['place'])) continue;
         if ((m['kusM'] as double) > enFazla) continue;
-        if (adSade(m['ad'] as String) == hedef) return m;
+        if (adSade(m['ad'] as String) == hedef || _slug(adSade(m['ad'] as String)) == _slug(hedef)) return m;
       }
       return null;
     }
@@ -1523,7 +1569,17 @@ class Analiz {
 
     const tumYer = {'village', 'hamlet', 'neighbourhood', 'suburb', 'quarter', 'town', 'city'};
     var koy = adla(mahalleAd, tumYer, 30000);
-    koy ??= await adresle('$mahalleAd, $ilceAd, $ilAd', 40000);
+    for (final q in [
+      '$mahalleAd, $ilceAd, $ilAd',
+      '${adSade(mahalleAd)}, $ilceAd, $ilAd',
+      '${adSade(mahalleAd)} köyü, $ilceAd',
+      '${adSade(mahalleAd)}, $ilceAd',
+    ]) {
+      if (koy != null) break;
+      final n = await adresle(q, 40000);
+      // adres servisi başka bir yeri verirse kullanma: adı eşleşmeli
+      if (n != null && _slug(adSade('${n['ad']}')) == _slug(adSade(mahalleAd))) koy = n;
+    }
     if (koy != null) {
       ekle({...koy, 'ad': mahalleAd}, 'Bağlı olduğu köy / mahalle', 'koy');
     } else {

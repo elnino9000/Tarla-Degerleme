@@ -1485,7 +1485,7 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
             ),
           ),
         );
-    final komsular = (a['komsular'] as List? ?? const []);
+    final komsular = [...(a['komsular'] as List? ?? const []), ...(a['yapiParselleri'] as List? ?? const [])];
     final yollar = (a['yollar'] as List? ?? const []);
     final kenarlar = (a['kenarlar'] as List? ?? const []);
     final komsuCizgi = <Polyline>[];
@@ -2002,6 +2002,10 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
       ozelYer: grup == 'ozel' ? m as Map : null,
     )));
   }
+  if (a['merkezler'] is List && !(a['merkezler'] as List).any((x) => x['grup'] == 'koy')) {
+    konum.add((0.0, Bilgi(kb, Icons.holiday_village_rounded, kSoluk, kayit.mahalle,
+        'bağlı olduğu köy / mahalle · merkezi haritada bulunamadı, uzaklık ölçülemedi', degerRenk: kSoluk)));
+  }
   final gd = a['golDeniz'] as Map?;
   if (sayiOku(gd?['denizKm']) != null) {
     konum.add((sayiOku(gd!['denizKm'])! * 1000,
@@ -2507,8 +2511,6 @@ String adaParselMetni(dynamic ap) {
 
 /// Tapuda arsa, ev/bina, depo, ahır, ağıl nitelikli yakın parseller (kullanıcının kararı: bunlar imar izinli yerlerdir).
 /// Kaynak yalnızca tapu kaydı; en yakından uzağa, tekrarsız.
-final _imarIzinliNitelik = RegExp(
-    r'(^|[^a-zçğıöşü])(arsa|arsası|ev|evi|bina|binası|kargir|ahşap|konut|depo|deposu|ahır|ahırı|ağıl|ağılı)([^a-zçğıöşü]|$)');
 
 /// Tapu Kadastro'da mevki "Köyiçi" / "Köy içi" mi? (köy içi bilgisinin tek kaynağı budur)
 bool koyiciMevki(dynamic mevki) {
@@ -2525,7 +2527,7 @@ List<(double, String, String)> imarIzinliYerler(Map? a, {int enFazla = 5}) {
     final d = sayiOku(m);
     final koyici = koyiciMevki(mevki);
     if (d == null) return;
-    if (!koyici && (n.isEmpty || !_imarIzinliNitelik.hasMatch(trKucuk(n)))) return;
+    if (!koyici && (n.isEmpty || !imarNiteligi(n))) return;
     n = tapuYazisi(n);
     if (koyici) n = n.isEmpty ? 'Köyiçi' : '$n · Köyiçi';
     final anahtar = '${ap ?? n}';
@@ -2536,6 +2538,9 @@ List<(double, String, String)> imarIzinliYerler(Map? a, {int enFazla = 5}) {
   final ky = a['koyYerlesim'] as Map?;
   if (ky?['tur'] == 'yapi') ekle(ky?['nitelik'], ky?['adaParsel'], ky?['m']);
   for (final x in (a['komsular'] as List? ?? const [])) {
+    ekle(x['nitelik'], x['adaParsel'], x['m'], x['mevki']);
+  }
+  for (final x in (a['yapiParselleri'] as List? ?? const [])) {
     ekle(x['nitelik'], x['adaParsel'], x['m'], x['mevki']);
   }
   l.sort((x, y) => x.$1.compareTo(y.$1));
