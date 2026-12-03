@@ -438,7 +438,7 @@ class Analiz {
     void Function(Map<String, dynamic>)? ara,
   }) async {
     final s = <String, dynamic>{
-      'surum': 22,
+      'surum': 23,
       'zaman': DateTime.now().toIso8601String(),
       'hatalar': <String>[],
     };
@@ -944,7 +944,13 @@ class Analiz {
         };
       }
 
-      s['koyNufus'] = haritaNufus(koy.isNotEmpty ? koy.first : null);
+      // önce TÜİK ADNKS (en güncel yıl), yoksa eski kaynaklar
+      try {
+        s['koyNufus'] = await olc('nufusTuik', _nufusTuik(ilAd, ilceAd, mahalleAd));
+      } catch (e) {
+        teshis['nufusTuikHata'] = '$e';
+      }
+      s['koyNufus'] ??= haritaNufus(koy.isNotEmpty ? koy.first : null);
       s['ilceNufus'] = haritaNufus(ilce.isNotEmpty ? ilce.first : null);
       if (s['koyNufus'] == null) try {
         s['koyNufus'] = await olc('nufus', _nufus(
@@ -1539,6 +1545,66 @@ class Analiz {
   }
 
   /// Köy/ilçe nüfusu: Wikidata (TÜİK kaynaklı nüfus kayıtları), yılıyla.
+  static String _slug(String s) {
+    const harf = {
+      'ç': 'c', 'ğ': 'g', 'ı': 'i', 'i̇': 'i', 'ö': 'o', 'ş': 's', 'ü': 'u', 'â': 'a', 'î': 'i', 'û': 'u',
+    };
+    var t = trKucuk(s);
+    harf.forEach((k, v) => t = t.replaceAll(k, v));
+    t = t.replaceAll(RegExp(r'[^a-z0-9]+'), '-');
+    return t.replaceAll(RegExp(r'^-+|-+$'), '');
+  }
+
+  /// Köy / mahalle nüfusu: TÜİK ADNKS sonuçları (nufusune.com yayını, köy köy yıllık tablo).
+  /// Bulunamazsa null; tahmin yapılmaz.
+  static Future<Map<String, dynamic>?> _nufusTuik(String il, String ilce, String mahalle) async {
+    const ua = {
+      'User-Agent': 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124 Mobile Safari/537.36',
+      'Accept-Language': 'tr-TR,tr;q=0.9',
+    };
+    final ad = mahalle
+        .replaceAll(RegExp(r'\s+(köyü|köy|koyu|mahallesi|mahalle|mah\.?)$', caseSensitive: false), '')
+        .trim();
+    final ilS = _slug(il), adS = _slug(ad);
+    var ilceS = _slug(ilce);
+    if (ilceS.contains('merkez')) ilceS = 'merkez';
+    if (ilS.isEmpty || ilceS.isEmpty || adS.isEmpty) return null;
+    final liste = await http
+        .get(Uri.parse('https://www.nufusune.com/$ilceS-mahalleleri-koyleri-$ilS'), headers: ua)
+        .timeout(const Duration(seconds: 15));
+    if (liste.statusCode != 200) return null;
+    final lHtml = utf8.decode(liste.bodyBytes, allowMalformed: true);
+    final adRe = RegExp.escape(adS);
+    final m = RegExp('(\\d+-[a-z0-9-]*?-$adRe-(koy|mahallesi)-nufusu)').firstMatch(lHtml);
+    if (m == null) return null;
+    final url = 'https://www.nufusune.com/${m.group(1)}';
+    final sayfa = await http.get(Uri.parse(url), headers: ua).timeout(const Duration(seconds: 15));
+    if (sayfa.statusCode != 200) return null;
+    final metin = utf8
+        .decode(sayfa.bodyBytes, allowMalformed: true)
+        .replaceAll(RegExp(r'<script[\s\S]*?</script>', caseSensitive: false), ' ')
+        .replaceAll(RegExp(r'<[^>]+>'), ' ')
+        .replaceAll('&nbsp;', ' ');
+    const sayiK = r'(\d{1,3}(?:\.\d{3})+|\d+)';
+    final satir = RegExp('\\b(20\\d\\d)(?:\\s*yılı)?\\s+$sayiK\\s+$sayiK\\s+$sayiK\\b');
+    final yillar = <int, int>{};
+    for (final r in satir.allMatches(metin)) {
+      final y = int.parse(r.group(1)!);
+      final n = int.tryParse(r.group(2)!.replaceAll('.', ''));
+      if (n != null) yillar.putIfAbsent(y, () => n);
+    }
+    if (yillar.isEmpty) return null;
+    final son = yillar.keys.reduce(math.max);
+    return {
+      'nufus': yillar[son],
+      'yil': '$son',
+      if (yillar[son - 1] != null) 'oncekiYil': '${son - 1}',
+      if (yillar[son - 1] != null) 'onceki': yillar[son - 1],
+      'kaynak': 'TÜİK ADNKS (nufusune.com)',
+      'url': url,
+    };
+  }
+
   static Future<Map<String, dynamic>?> _nufus(String? qid, String ad, String ust) async {
     const ua = {'User-Agent': 'TarlaAnaliz/1.0 (kisisel kullanim)', 'Accept': 'application/json'};
     var id = qid;

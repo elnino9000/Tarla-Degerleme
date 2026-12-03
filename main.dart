@@ -1094,7 +1094,7 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
     super.initState();
     _emsalYukle();
     final a = k.analiz;
-    if (a == null || a['surum'] != 22 || a['bitti'] != true) _calistir();
+    if (a == null || a['surum'] != 23 || a['bitti'] != true) _calistir();
   }
 
   void _git(String bolum) {
@@ -1864,7 +1864,10 @@ class _BilgiListesi extends StatelessWidget {
           ? '${mesafe(m['yolM'])} (araçla ${sure(m['dk'])})'
           : '${mesafe(m['kusM'])} kuş uçuşu';
       final yil = int.tryParse('${n?['yil'] ?? ''}');
-      final nufus = n == null ? '' : ' · nüfus ${sayi(n['nufus'] as num)}${yil == null ? '' : ' ($yil${yil < 2025 ? ', eski veri' : ''})'}';
+      final nufus = n == null
+          ? ''
+          : ' · nüfus ${sayi(n['nufus'] as num)}${yil == null ? '' : ' ($yil${yil < 2025 ? ', eski veri' : ''})'}'
+              '${n['onceki'] == null ? '' : ' · ${n['oncekiYil']}: ${sayi(n['onceki'] as num)}'}';
       konum.add(_satir(
         grup == 'koy'
             ? Icons.holiday_village_rounded
@@ -1955,7 +1958,7 @@ class _BilgiListesi extends StatelessWidget {
     c.add(const Padding(
       padding: EdgeInsets.only(top: 12),
       child: Text(
-          'Kaynak: Tapu Kadastro, OpenStreetMap, Wikidata. Mesafeler parsel sınırından. Haritaya işlenmemiş şeyler görünmez.',
+          'Kaynak: Tapu Kadastro, OpenStreetMap; köy nüfusu TÜİK ADNKS (nufusune.com), yoksa Wikidata. Mesafeler parsel sınırından. Haritaya işlenmemiş şeyler görünmez.',
           style: TextStyle(fontSize: 12, color: kSoluk, fontWeight: FontWeight.w600)),
     ));
     return _Kart(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: c));
