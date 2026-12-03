@@ -236,35 +236,21 @@ class TkgmNokta {
   /// Bir analizde Tapu Kadastro'ya gidebilecek en çok nokta sorgusu (önbellekten gelenler sayılmaz).
   static const int butce = 60;
 
-  // nokta sonuçları cihazda saklanır: aynı noktayı tekrar sormaz (yeniden analizlerde limit harcanmaz)
+  // nokta sonuçları yalnızca o analiz süresince bellekte tutulur (aynı analizde aynı nokta iki kez sorulmaz);
+  // cihazda saklanmaz, her analiz taze sorgu yapar. Eski sürümün sakladığı dosya silinir.
   static Map<String, dynamic>? _onbellek;
-  static Future<File> _dosya() async =>
-      File('${(await getApplicationSupportDirectory()).path}/tkgm_nokta_onbellek.json');
+  static bool _eskiDosyaSilindi = false;
   static Future<void> _onbellekYukle() async {
-    if (_onbellek != null) return;
+    _onbellek ??= <String, dynamic>{};
+    if (_eskiDosyaSilindi) return;
+    _eskiDosyaSilindi = true;
     try {
-      final f = await _dosya();
-      _onbellek = await f.exists()
-          ? Map<String, dynamic>.from(jsonDecode(await f.readAsString()))
-          : <String, dynamic>{};
-    } catch (_) {
-      _onbellek = <String, dynamic>{};
-    }
+      final f = File('${(await getApplicationSupportDirectory()).path}/tkgm_nokta_onbellek.json');
+      if (await f.exists()) await f.delete();
+    } catch (_) {}
   }
 
-  static Timer? _yazZamanlayici;
-  static void _onbellekYaz() {
-    _yazZamanlayici?.cancel();
-    _yazZamanlayici = Timer(const Duration(seconds: 2), () async {
-      try {
-        final o = _onbellek!;
-        while (o.length > 4000) {
-          o.remove(o.keys.first);
-        }
-        await (await _dosya()).writeAsString(jsonEncode(o));
-      } catch (_) {}
-    });
-  }
+  static void _onbellekYaz() {}
 
   static String _anahtar(LatLng p) => '${p.latitude.toStringAsFixed(5)},${p.longitude.toStringAsFixed(5)}';
 
@@ -277,6 +263,7 @@ class TkgmNokta {
     _ardArdaYanitsiz = 0;
     sorguSayisi = 0;
     durdu = false;
+    _onbellek = null;
   }
 
   /// Sorgular sıraya girer; aynı anda tek sorgu, aralarında kısa bekleme.
