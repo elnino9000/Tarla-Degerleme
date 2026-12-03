@@ -1948,7 +1948,7 @@ String _kmYaz(dynamic v) {
 
 /// Parselin bütün bilgileri, bölüm sırasıyla. [_nufusBolumu] satırı nüfus tablosunun yerini işaretler.
 List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
-  final bitti = a['bitti'] == true;
+
   final al = kayit.alan;
   final l = <Bilgi>[];
 
@@ -1986,8 +1986,6 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
   if (ey != null) {
     l.add(Bilgi(pb, Icons.terrain_rounded, egimRenk(ey), 'Eğim',
         '%${ey.round()}${g?['tahmini'] == true ? ' (tahmini)' : ''}', degerRenk: egimRenk(ey)));
-  } else if (!bitti) {
-    l.add(Bilgi(pb, Icons.terrain_rounded, kSoluk, 'Eğim', 'ölçülüyor...', degerRenk: kSoluk));
   }
   if (al != null) {
     for (final s in const [(20000.0, 'tarla ise'), (5000.0, 'bağ/bahçe ise'), (3000.0, 'sera ise')]) {
@@ -2007,9 +2005,6 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
       l.add(Bilgi(ib, Icons.home_work_rounded, x.$1 <= 100 ? kYesil : (x.$1 <= 300 ? kKehribar : kMor),
           x.$2, '${mesafe(x.$1)}${x.$3.isEmpty ? '' : ' · ${x.$3}'}'));
     }
-  } else if (bitti) {
-    l.add(Bilgi(ib, Icons.home_work_rounded, kSoluk, 'İmar izinli yer',
-        'yakın çevrede tapuda arsa / yapı nitelikli parsel bulunamadı', degerRenk: kSoluk));
   }
 
   // ulaşım
@@ -2021,8 +2016,6 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
   } else if (e?['kadastroYolM'] != null) {
     l.add(Bilgi(ub, Icons.signpost_rounded, kKehribar, 'En yakın kadastro yolu',
         '${mesafe(e!['kadastroYolM'])}${e['kadastroYolTur'] == null ? '' : ' · ${e['kadastroYolTur']}'}'));
-  } else if (!bitti) {
-    l.add(Bilgi(ub, Icons.signpost_rounded, kSoluk, 'Kadastro yolu', 'aranıyor...', degerRenk: kSoluk));
   }
   final asf = e?['asfalt'] as Map?;
   if (asf != null) {
@@ -2084,10 +2077,6 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
       ozelYer: grup == 'ozel' ? m as Map : null,
     )));
   }
-  if (a['merkezler'] is List && !(a['merkezler'] as List).any((x) => x['grup'] == 'koy')) {
-    konum.add((0.0, Bilgi(kb, Icons.holiday_village_rounded, kSoluk, kayit.mahalle,
-        'bağlı olduğu köy / mahalle · merkezi haritada bulunamadı, uzaklık ölçülemedi', degerRenk: kSoluk)));
-  }
   final gd = a['golDeniz'] as Map?;
   if (sayiOku(gd?['denizKm']) != null) {
     konum.add((sayiOku(gd!['denizKm'])! * 1000,
@@ -2101,13 +2090,6 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
   }
   konum.sort((x, y) => x.$1.compareTo(y.$1));
   l.addAll(konum.map((e) => e.$2));
-  if (gd != null && (gd['hata'] == true || gd['denizHata'] == true || gd['golHata'] == true)) {
-    final ne = gd['hata'] == true || (gd['denizHata'] == true && gd['golHata'] == true)
-        ? 'Deniz / göl'
-        : (gd['denizHata'] == true ? 'Deniz' : 'Göl / baraj');
-    l.add(Bilgi(kb, Icons.water_rounded, kSoluk, ne, 'harita verisi alınamadı, yenile ile tekrar dene',
-        degerRenk: kSoluk));
-  }
 
   // altyapı ve su
   const ab = 'Altyapı ve su';
