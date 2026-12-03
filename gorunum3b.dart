@@ -1,7 +1,7 @@
-// Havadan (eğik) 3B görünüm: gerçek uydu görüntüsü (Esri) gerçek yükseklik verisinin
-// (EU-DEM / SRTM, OpenTopoData) üzerine serilir; arazi bir maket bloğu gibi gösterilir,
-// yamaçlar güneş ışığıyla gölgelenir. Yükseklik abartısı kullanıcı seçerse uygulanır ve
-// görüntünün üstüne yazılır; hiçbir şey eklenmez ya da uydurulmaz.
+// Havadan (drone bakışı) 3B görünüm: gerçek uydu görüntüsü (Esri) gerçek yükseklik verisinin
+// (EU-DEM / SRTM, OpenTopoData) üzerine serilir. Yakın çevre yüksek çözünürlükte, uzak çevre
+// ufka kadar daha düşük çözünürlükte çizilir; gökyüzü ve hava pusu eklenir. Yükseklik abartısı
+// yalnızca kullanıcı seçerse uygulanır ve görüntünün üstüne yazılır; arazi uydurulmaz.
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
@@ -16,17 +16,36 @@ import 'package:share_plus/share_plus.dart';
 
 import 'analiz.dart';
 
-class Sahne3B {
+/// Bir çözünürlük katmanı: kare alan, uydu dokusu ve yükseklik ızgarası.
+class Katman3B {
   final ui.Image doku;
-  final int n; // yükseklik ızgarası n x n
-  final double yari; // karenin yarı genişliği (m)
-  final List<double> z; // göreli yükseklik (m), satır satır güneyden kuzeye
+  final int n;
+  final double yari;
+  final List<double> z; // tabana göre yükseklik (m), satır satır güneyden kuzeye
+  final Offset Function(XY) dk; // yerel nokta → doku pikseli
+  Katman3B(this.doku, this.n, this.yari, this.z, this.dk);
+
+  double yukseklik(double x, double y) {
+    final s = 2 * yari / (n - 1);
+    final fx = ((x + yari) / s).clamp(0.0, n - 1.0001);
+    final fy = ((y + yari) / s).clamp(0.0, n - 1.0001);
+    final i = fx.floor(), j = fy.floor();
+    final tx = fx - i, ty = fy - j;
+    double v(int a, int b) => z[b * n + a];
+    final alt = v(i, j) * (1 - tx) + v(i + 1, j) * tx;
+    final ust = v(i, j + 1) * (1 - tx) + v(i + 1, j + 1) * tx;
+    return alt * (1 - ty) + ust * ty;
+  }
+}
+
+class Sahne3B {
+  final Katman3B uzak, yakin;
   final List<List<XY>> parsel;
-  final List<Offset> Function(List<XY>) dokuKoord;
   final String kaynak;
   final bool duz;
-  double? parselFark; // parsel köşeleri arasındaki yükseklik farkı (m, ızgaradan)
-  Sahne3B(this.doku, this.n, this.yari, this.z, this.parsel, this.dokuKoord, this.kaynak, this.duz) {
+  final double boy; // parselin merkezden en uzak noktası (m)
+  double? parselFark;
+  Sahne3B(this.uzak, this.yakin, this.parsel, this.kaynak, this.duz, this.boy) {
     if (!duz && parsel.isNotEmpty) {
       double a = 1e9, b = -1e9;
       for (final p in parsel.first) {
@@ -38,17 +57,10 @@ class Sahne3B {
     }
   }
 
-  /// (x, y) noktasında ızgaradan çift doğrusal yükseklik.
   double yukseklik(double x, double y) {
-    final s = 2 * yari / (n - 1);
-    final fx = ((x + yari) / s).clamp(0.0, n - 1.0001);
-    final fy = ((y + yari) / s).clamp(0.0, n - 1.0001);
-    final i = fx.floor(), j = fy.floor();
-    final tx = fx - i, ty = fy - j;
-    double v(int a, int b) => z[b * n + a];
-    final alt = v(i, j) * (1 - tx) + v(i + 1, j) * tx;
-    final ust = v(i, j + 1) * (1 - tx) + v(i + 1, j + 1) * tx;
-    return alt * (1 - ty) + ust * ty;
+    final s = yakin.yari * 0.97;
+    if (x.abs() < s && y.abs() < s) return yakin.yukseklik(x, y);
+    return uzak.yukseklik(x, y);
   }
 }
 
@@ -64,6 +76,51 @@ class Gorunum3B {
     return (await c.getNextFrame()).image;
   }
 
+  /// Kare alanın uydu dokusu (Esri karoları birleştirilir).
+  static Future<(ui.Image, Offset Function(XY))> _doku(Yerel y, double yari, double hedefPx, int enCokZ) async {
+    final mpp = 2 * yari / hedefPx;
+    final cosL = math.cos(y.lat0 * math.pi / 180);
+    final z = (math.log(156543.03 * cosL / mpp) / math.ln2).floor().clamp(12, enCokZ);
+    final sw = y.geri(XY(-yari, -yari)), ne = y.geri(XY(yari, yari));
+    final x0 = _px(sw.longitude, z), x1 = _px(ne.longitude, z);
+    final y0 = _py(ne.latitude, z), y1 = _py(sw.latitude, z);
+    final tx0 = (x0 / 256).floor(), tx1 = (x1 / 256).floor();
+    final ty0 = (y0 / 256).floor(), ty1 = (y1 / 256).floor();
+    final w = (x1 - x0).ceil(), h = (y1 - y0).ceil();
+    final kayit = ui.PictureRecorder();
+    final tuval = Canvas(kayit);
+    tuval.drawRect(Rect.fromLTWH(0, 0, w.toDouble(), h.toDouble()), Paint()..color = const Color(0xFF4A5A3A));
+    final isler = <Future<void>>[];
+    for (var tx = tx0; tx <= tx1; tx++) {
+      for (var ty = ty0; ty <= ty1; ty++) {
+        isler.add(() async {
+          try {
+            final r = await http
+                .get(Uri.parse(
+                    'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/$z/$ty/$tx'))
+                .timeout(const Duration(seconds: 20));
+            if (r.statusCode != 200) return;
+            final img = await _resim(r.bodyBytes);
+            tuval.drawImage(img, Offset(tx * 256 - x0, ty * 256 - y0), Paint()..filterQuality = FilterQuality.medium);
+          } catch (_) {}
+        }());
+      }
+    }
+    await Future.wait(isler);
+    final doku = await kayit.endRecording().toImage(w, h);
+    Offset dk(XY p) {
+      final ll = y.geri(p);
+      return Offset(_px(ll.longitude, z) - x0, _py(ll.latitude, z) - y0);
+    }
+
+    return (doku, dk);
+  }
+
+  static List<LatLng> _izgara(Yerel y, double yari, int n) => [
+        for (var j = 0; j < n; j++)
+          for (var i = 0; i < n; i++) y.geri(XY(-yari + 2 * yari * i / (n - 1), -yari + 2 * yari * j / (n - 1)))
+      ];
+
   static Future<Sahne3B> hazirla(List<List<LatLng>> halka, {void Function(String)? durum}) async {
     final tum = halka.expand((e) => e).toList();
     double minA = 90, maxA = -90, minO = 180, maxO = -180;
@@ -77,72 +134,44 @@ class Gorunum3B {
     final parsel = halka.map((h) => h.map(y.p).toList()).toList();
     var boy = 0.0;
     for (final p in parsel.expand((e) => e)) {
-      boy = math.max(boy, math.max(p.x.abs(), p.y.abs()));
+      boy = math.max(boy, math.sqrt(p.x * p.x + p.y * p.y));
     }
-    final yari = (boy * 2.6).clamp(120.0, 600.0);
+    final yakinYari = (boy * 3.5).clamp(180.0, 700.0);
+    const uzakYari = 2600.0;
 
-    // ---- uydu karoları
     durum?.call('Uydu görüntüsü indiriliyor...');
-    final mpp = 2 * yari / 1100;
-    final cosL = math.cos(y.lat0 * math.pi / 180);
-    final z = (math.log(156543.03 * cosL / mpp) / math.ln2).floor().clamp(13, 18);
-    final sw = y.geri(XY(-yari, -yari)), ne = y.geri(XY(yari, yari));
-    final x0 = _px(sw.longitude, z), x1 = _px(ne.longitude, z);
-    final y0 = _py(ne.latitude, z), y1 = _py(sw.latitude, z);
-    final tx0 = (x0 / 256).floor(), tx1 = (x1 / 256).floor();
-    final ty0 = (y0 / 256).floor(), ty1 = (y1 / 256).floor();
-    final w = (x1 - x0).ceil(), h = (y1 - y0).ceil();
-    final kayit = ui.PictureRecorder();
-    final tuval = Canvas(kayit);
-    tuval.drawRect(Rect.fromLTWH(0, 0, w.toDouble(), h.toDouble()), Paint()..color = const Color(0xFF2A3326));
-    final isler = <Future<void>>[];
-    for (var tx = tx0; tx <= tx1; tx++) {
-      for (var ty = ty0; ty <= ty1; ty++) {
-        isler.add(() async {
-          final r = await http
-              .get(Uri.parse(
-                  'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/$z/$ty/$tx'))
-              .timeout(const Duration(seconds: 20));
-          if (r.statusCode != 200) return;
-          final img = await _resim(r.bodyBytes);
-          tuval.drawImage(img, Offset(tx * 256 - x0, ty * 256 - y0), Paint()..filterQuality = FilterQuality.medium);
-        }());
-      }
-    }
-    await Future.wait(isler);
-    final doku = await kayit.endRecording().toImage(w, h);
+    final dokular = await Future.wait([
+      _doku(y, uzakYari, 1400, 16),
+      _doku(y, yakinYari, 1800, 18),
+    ]);
 
-    List<Offset> dokuKoord(List<XY> l) => [
-          for (final p in l)
-            () {
-              final ll = y.geri(p);
-              return Offset(_px(ll.longitude, z) - x0, _py(ll.latitude, z) - y0);
-            }()
-        ];
-
-    // ---- yükseklik ızgarası
     durum?.call('Yükseklik verisi alınıyor...');
-    const n = 21;
-    final noktalar = <LatLng>[
-      for (var j = 0; j < n; j++)
-        for (var i = 0; i < n; i++) y.geri(XY(-yari + 2 * yari * i / (n - 1), -yari + 2 * yari * j / (n - 1)))
-    ];
-    var zz = List<double>.filled(n * n, 0);
+    const nU = 23, nY = 17;
+    var zU = List<double>.filled(nU * nU, 0), zY = List<double>.filled(nY * nY, 0);
     var kaynak = '';
     var duz = false;
     try {
-      final (ham, k) = await Analiz.yukseklikler(noktalar, null);
+      final (ham, k) = await Analiz.yukseklikler([..._izgara(y, uzakYari, nU), ..._izgara(y, yakinYari, nY)], null);
       final dolu = ham.whereType<double>().toList();
       if (dolu.length < ham.length * 0.9) throw 'eksik';
       final ort = dolu.reduce((a, b) => a + b) / dolu.length;
       final enAz = dolu.reduce(math.min);
-      zz = [for (final v in ham) (v ?? ort) - enAz];
+      final tumZ = [for (final v in ham) (v ?? ort) - enAz];
+      zU = tumZ.sublist(0, nU * nU);
+      zY = tumZ.sublist(nU * nU);
       kaynak = k;
     } catch (_) {
       duz = true;
       kaynak = 'yükseklik verisi alınamadı, düz gösteriliyor';
     }
-    return Sahne3B(doku, n, yari, zz, parsel, dokuKoord, kaynak, duz);
+    return Sahne3B(
+      Katman3B(dokular[0].$1, nU, uzakYari, zU, dokular[0].$2),
+      Katman3B(dokular[1].$1, nY, yakinYari, zY, dokular[1].$2),
+      parsel,
+      kaynak,
+      duz,
+      boy,
+    );
   }
 }
 
@@ -150,24 +179,17 @@ class Ressam3B extends CustomPainter {
   final Sahne3B s;
   final double yon; // kameranın baktığı yön (radyan, 0 = kuzeye)
   final String etiket; // boşsa parsel iğnesi çizilmez
-  final double merkezOran; // eski kullanım için (yerleşim artık otomatik sığdırılır)
   final double egimDer; // kamera eğimi (derece)
   final double abarti; // yükseklik abartısı (1 = gerçek)
-  Ressam3B(this.s, this.yon, this.etiket, {this.merkezOran = 0.5, this.egimDer = 40, this.abarti = 1});
+  Ressam3B(this.s, this.yon, this.etiket, {this.egimDer = 30, this.abarti = 1});
 
   @override
   void paint(Canvas c, Size boyut) {
     final W = boyut.width, H = boyut.height;
     final egim = egimDer * math.pi / 180;
-    final yari = s.yari;
     double zOf(double x, double y) => s.yukseklik(x, y) * abarti;
-    var zMax = 0.0;
-    for (final v in s.z) {
-      zMax = math.max(zMax, v * abarti);
-    }
-    final taban = -math.max(yari * 0.06, zMax * 0.25 + 8);
-    final hedefZ = zMax / 2;
-    final D = yari * 3.2;
+    final hedefZ = zOf(0, 0);
+    final D = math.max(s.boy * 4.2, 160.0);
     final cx = -math.sin(yon) * D * math.cos(egim);
     final cy = -math.cos(yon) * D * math.cos(egim);
     final cz = hedefZ + D * math.sin(egim);
@@ -181,140 +203,102 @@ class Ressam3B extends CustomPainter {
     rx /= rl;
     ry /= rl;
     final ux = ry * fz, uy = -rx * fz, uz = rx * fy - ry * fx;
-
-    // ham izdüşüm (odak 1), sonra bloğun tamamı ekrana sığdırılır: kırpılma olmaz
-    Offset? ham(double x, double y, double z) {
+    final F = W * 1.0;
+    final merkezY = H * 0.6;
+    Offset? yansit(double x, double y, double z) {
       final dx = x - cx, dy = y - cy, dz = z - cz;
       final derin = dx * fx + dy * fy + dz * fz;
-      if (derin < 1) return null;
-      return Offset((dx * rx + dy * ry) / derin, -(dx * ux + dy * uy + dz * uz) / derin);
+      if (derin < 2) return null;
+      return Offset(W / 2 + F * (dx * rx + dy * ry) / derin, merkezY - F * (dx * ux + dy * uy + dz * uz) / derin);
     }
 
     double derinlik(double x, double y, double z) => (x - cx) * fx + (y - cy) * fy + (z - cz) * fz;
 
-    // sığdırma: kenar boyunca yüzey ve taban noktaları
-    double minX = 1e9, maxX = -1e9, minY = 1e9, maxY = -1e9;
-    void kat(Offset? o) {
-      if (o == null) return;
-      minX = math.min(minX, o.dx);
-      maxX = math.max(maxX, o.dx);
-      minY = math.min(minY, o.dy);
-      maxY = math.max(maxY, o.dy);
-    }
+    // ufuk çizgisi (yatay ileri yön)
+    final hx = fx / math.sqrt(fx * fx + fy * fy), hy = fy / math.sqrt(fx * fx + fy * fy);
+    final ufukY = merkezY - F * (hx * ux + hy * uy) / (hx * fx + hy * fy);
 
-    for (var k = 0; k <= 20; k++) {
-      final t = -yari + 2 * yari * k / 20;
-      for (final p in [XY(t, -yari), XY(t, yari), XY(-yari, t), XY(yari, t)]) {
-        kat(ham(p.x, p.y, zOf(p.x, p.y)));
-        kat(ham(p.x, p.y, taban));
-      }
-    }
-    const ustBosluk = 54.0, altBosluk = 70.0;
-    final olcek = math.min((W * 0.94) / (maxX - minX), (H - ustBosluk - altBosluk) / (maxY - minY));
-    final ox = W / 2 - (minX + maxX) / 2 * olcek;
-    final oy = ustBosluk + (H - ustBosluk - altBosluk) / 2 - (minY + maxY) / 2 * olcek;
-    Offset? yansit(double x, double y, double z) {
-      final h = ham(x, y, z);
-      return h == null ? null : Offset(ox + h.dx * olcek, oy + h.dy * olcek);
-    }
-
-    // arka plan
+    // gökyüzü
+    const gokUst = Color(0xFF3F74C4), gokAlt = Color(0xFFCFE0EE), pus = Color(0xFFD9E4EC);
     c.drawRect(
         Offset.zero & boyut,
         Paint()
-          ..shader = ui.Gradient.linear(Offset.zero, Offset(0, H),
-              [const Color(0xFF1B2A4A), const Color(0xFF0B1020)]));
-    c.drawOval(
-        Rect.fromCenter(center: Offset(W / 2, oy + (maxY - minY) * olcek * 0.45), width: W * 0.9, height: H * 0.18),
+          ..shader = ui.Gradient.linear(Offset.zero, Offset(0, math.max(ufukY, 1)), [gokUst, gokAlt]));
+    c.drawCircle(
+        Offset(W * 0.78, ufukY - H * 0.05),
+        W * 0.45,
         Paint()
-          ..color = const Color(0x66000000)
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 18));
+          ..shader = ui.Gradient.radial(Offset(W * 0.78, ufukY - H * 0.05), W * 0.45,
+              [const Color(0x66FFF3D6), const Color(0x00FFF3D6)]));
 
-    // yüzey ağı
-    const m = 64;
-    final pts = <XY>[];
-    final ek = <Offset?>[];
-    final zs = <double>[];
-    for (var j = 0; j < m; j++) {
-      for (var i = 0; i < m; i++) {
-        final x = -yari + 2 * yari * i / (m - 1), y = -yari + 2 * yari * j / (m - 1);
-        final z = zOf(x, y);
-        pts.add(XY(x, y));
-        zs.add(z);
-        ek.add(yansit(x, y, z));
+    final lx = -0.5, ly = 0.5, lz = 0.7071; // güneş: kuzeybatı, 45°
+
+    void katmanCiz(Katman3B k, int m, {double kenarPayi = 0}) {
+      final yari = k.yari - kenarPayi;
+      final adim = 2 * yari / (m - 1);
+      final pts = <XY>[], ek = <Offset?>[], zs = <double>[];
+      for (var j = 0; j < m; j++) {
+        for (var i = 0; i < m; i++) {
+          final x = -yari + adim * i, y = -yari + adim * j;
+          final z = zOf(x, y);
+          pts.add(XY(x, y));
+          zs.add(z);
+          ek.add(yansit(x, y, z));
+        }
       }
-    }
-    // güneş ışığı (kuzeybatıdan, 45°): yamaçlar gölgelenir, eğim gözle görülür
-    final adim = 2 * yari / (m - 1);
-    const lx = -0.5, ly = 0.5, lz = 0.7071;
-    final renk = <Color>[];
-    for (var j = 0; j < m; j++) {
-      for (var i = 0; i < m; i++) {
-        final zl = zs[j * m + math.max(i - 1, 0)], zr = zs[j * m + math.min(i + 1, m - 1)];
-        final zd = zs[math.max(j - 1, 0) * m + i], zu = zs[math.min(j + 1, m - 1) * m + i];
-        final gx = (zr - zl) / (2 * adim), gy = (zu - zd) / (2 * adim);
-        final nl = math.sqrt(gx * gx + gy * gy + 1);
-        final isik = ((-gx * lx - gy * ly + lz) / nl);
-        final v = (0.42 + 0.58 * (isik / 0.7071)).clamp(0.38, 1.0);
-        final b = (v * 255).round();
-        renk.add(Color.fromARGB(255, b, b, b));
+      final renk = <Color>[];
+      for (var j = 0; j < m; j++) {
+        for (var i = 0; i < m; i++) {
+          final zl = zs[j * m + math.max(i - 1, 0)], zr = zs[j * m + math.min(i + 1, m - 1)];
+          final zd = zs[math.max(j - 1, 0) * m + i], zu = zs[math.min(j + 1, m - 1) * m + i];
+          final gx = (zr - zl) / (2 * adim), gy = (zu - zd) / (2 * adim);
+          final isik = (-gx * lx - gy * ly + lz) / math.sqrt(gx * gx + gy * gy + 1);
+          final v = (0.70 + 0.30 * (isik / 0.7071)).clamp(0.5, 1.0);
+          final b = (v * 255).round();
+          renk.add(Color.fromARGB(255, b, b, b));
+        }
       }
+      final hucre = <(double, int)>[];
+      for (var j = 0; j < m - 1; j++) {
+        for (var i = 0; i < m - 1; i++) {
+          final kk = j * m + i;
+          hucre.add((derinlik(pts[kk].x + adim / 2, pts[kk].y + adim / 2, zs[kk]), kk));
+        }
+      }
+      hucre.sort((a, b) => b.$1.compareTo(a.$1));
+      final dkl = [for (final p in pts) k.dk(p)];
+      final konum = <Offset>[], tex = <Offset>[], rk = <Color>[];
+      for (final h in hucre) {
+        final a = h.$2, b = a + 1, cc = a + m, d = cc + 1;
+        final pa = ek[a], pb = ek[b], pc = ek[cc], pd = ek[d];
+        if (pa == null || pb == null || pc == null || pd == null) continue;
+        konum.addAll([pa, pb, pd, pa, pd, pc]);
+        tex.addAll([dkl[a], dkl[b], dkl[d], dkl[a], dkl[d], dkl[cc]]);
+        rk.addAll([renk[a], renk[b], renk[d], renk[a], renk[d], renk[cc]]);
+      }
+      c.drawVertices(
+          ui.Vertices(ui.VertexMode.triangles, konum, textureCoordinates: tex, colors: rk),
+          BlendMode.modulate,
+          Paint()
+            ..shader = ImageShader(k.doku, TileMode.clamp, TileMode.clamp, Matrix4.identity().storage)
+            ..filterQuality = FilterQuality.medium);
     }
 
-    // blok kenarları (toprak kesit), sonra yüzey üstüne çizilir
-    final kenar = Path();
-    final kenarlar = [
-      [for (var i = 0; i < m; i++) 0 * m + i], // güney
-      [for (var i = 0; i < m; i++) (m - 1) * m + i], // kuzey
-      [for (var j = 0; j < m; j++) j * m], // batı
-      [for (var j = 0; j < m; j++) j * m + m - 1], // doğu
-    ];
-    for (final kn in kenarlar) {
-      final ust = [for (final k in kn) ek[k]];
-      final alt = [for (final k in kn) yansit(pts[k].x, pts[k].y, taban)];
-      if (ust.contains(null) || alt.contains(null)) continue;
-      final p = Path()..moveTo(ust.first!.dx, ust.first!.dy);
-      for (final o in ust.skip(1)) {
-        p.lineTo(o!.dx, o.dy);
-      }
-      for (final o in alt.reversed) {
-        p.lineTo(o!.dx, o.dy);
-      }
-      p.close();
-      kenar.addPath(p, Offset.zero);
-    }
-    c.drawPath(
-        kenar,
+    katmanCiz(s.uzak, 72);
+    // uzak arazinin bittiği kenarı ve ufku saran hava pusu
+    final pusBas = math.max(0.0, ufukY - H * 0.02), pusSon = ufukY + H * 0.22;
+    c.drawRect(
+        Rect.fromLTRB(0, 0, W, pusSon),
         Paint()
-          ..shader = ui.Gradient.linear(Offset(0, oy + minY * olcek), Offset(0, oy + maxY * olcek),
-              [const Color(0xFF8A6A48), const Color(0xFF4A3524)]));
+          ..shader = ui.Gradient.linear(Offset(0, pusBas), Offset(0, pusSon),
+              [pus, pus.withValues(alpha: 0.55), pus.withValues(alpha: 0)], [0, 0.35, 1]));
+    c.drawRect(
+        Rect.fromLTRB(0, 0, W, pusBas),
+        Paint()
+          ..shader = ui.Gradient.linear(Offset.zero, Offset(0, math.max(pusBas, 1)), [gokUst, gokAlt]));
+    katmanCiz(s.yakin, 64, kenarPayi: 1);
 
-    final doku = s.dokuKoord(pts);
-    final hucreler = <(double, int, int)>[];
-    for (var j = 0; j < m - 1; j++) {
-      for (var i = 0; i < m - 1; i++) {
-        final k = j * m + i;
-        final p = pts[k];
-        hucreler.add((derinlik(p.x + adim / 2, p.y + adim / 2, zs[k]), i, j));
-      }
-    }
-    hucreler.sort((a, b) => b.$1.compareTo(a.$1)); // uzaktan yakına
-    final konum = <Offset>[], tex = <Offset>[], rk = <Color>[];
-    for (final h in hucreler) {
-      final a = h.$3 * m + h.$2, b = a + 1, cc = a + m, d = cc + 1;
-      final pa = ek[a], pb = ek[b], pc = ek[cc], pd = ek[d];
-      if (pa == null || pb == null || pc == null || pd == null) continue;
-      konum.addAll([pa, pb, pd, pa, pd, pc]);
-      tex.addAll([doku[a], doku[b], doku[d], doku[a], doku[d], doku[cc]]);
-      rk.addAll([renk[a], renk[b], renk[d], renk[a], renk[d], renk[cc]]);
-    }
-    final boya = Paint()
-      ..shader = ImageShader(s.doku, TileMode.clamp, TileMode.clamp, Matrix4.identity().storage)
-      ..filterQuality = FilterQuality.medium;
-    c.drawVertices(ui.Vertices(ui.VertexMode.triangles, konum, textureCoordinates: tex, colors: rk),
-        BlendMode.modulate, boya);
-
-    // parsel sınırı (arazinin üstünde)
+    // parsel sınırı
     Offset? enUstNokta;
     var enUst = double.infinity;
     for (final halka in s.parsel) {
@@ -325,7 +309,7 @@ class Ressam3B extends CustomPainter {
         final a = l[k], b = l[k + 1];
         for (var t = 0; t < 8; t++) {
           final x = a.x + (b.x - a.x) * t / 8, y = a.y + (b.y - a.y) * t / 8;
-          final q = yansit(x, y, zOf(x, y) + 0.8);
+          final q = yansit(x, y, zOf(x, y) + 0.6);
           if (q == null) continue;
           if (ilk) {
             yol.moveTo(q.dx, q.dy);
@@ -340,7 +324,7 @@ class Ressam3B extends CustomPainter {
         }
       }
       yol.close();
-      c.drawPath(yol, Paint()..color = const Color(0x40FFD23F));
+      c.drawPath(yol, Paint()..color = const Color(0x38FFD23F));
       c.drawPath(
           yol,
           Paint()
@@ -357,7 +341,6 @@ class Ressam3B extends CustomPainter {
             ..strokeWidth = 2.6);
     }
 
-    // parsel etiketi (iğne)
     final mp = s.parsel.isEmpty ? null : s.parsel.first;
     if (etiket.isNotEmpty && mp != null && enUstNokta != null) {
       var px = 0.0, py = 0.0;
@@ -367,8 +350,8 @@ class Ressam3B extends CustomPainter {
       }
       px /= mp.length;
       py /= mp.length;
-      final dip = yansit(px, py, zOf(px, py) + 0.8) ?? enUstNokta;
-      final tepe = Offset(dip.dx, math.max(ustBosluk + 20, math.min(enUst, dip.dy) - 40));
+      final dip = yansit(px, py, zOf(px, py) + 0.6) ?? enUstNokta;
+      final tepe = Offset(dip.dx, math.max(60, math.min(enUst, dip.dy) - 48));
       c.drawLine(dip, tepe, Paint()
         ..color = Colors.white
         ..strokeWidth = 2.2);
@@ -387,8 +370,15 @@ class Ressam3B extends CustomPainter {
       tp.paint(c, Offset(r.left + 10, r.top + 5));
     }
 
+    // kenar kararması (objektif etkisi)
+    c.drawRect(
+        Offset.zero & boyut,
+        Paint()
+          ..shader = ui.Gradient.radial(Offset(W / 2, H / 2), math.max(W, H) * 0.75,
+              [const Color(0x00000000), const Color(0x55000000)], [0.6, 1]));
+
     // kuzey oku
-    final ku = Offset(W - 30, ustBosluk + 2);
+    final ku = Offset(W - 30, 30);
     final kd = Offset(math.sin(-yon), -math.cos(-yon));
     c.drawCircle(ku, 15, Paint()..color = const Color(0x88000000));
     final ok = Path()
@@ -397,11 +387,6 @@ class Ressam3B extends CustomPainter {
       ..lineTo(ku.dx + kd.dy * 5 - kd.dx * 6, ku.dy - kd.dx * 5 - kd.dy * 6)
       ..close();
     c.drawPath(ok, Paint()..color = const Color(0xFFFF5A5A));
-    final kt = TextPainter(
-        text: const TextSpan(text: 'K', style: TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.w900)),
-        textDirection: TextDirection.ltr)
-      ..layout();
-    kt.paint(c, ku - Offset(kt.width / 2, kt.height / 2) - kd * 1);
   }
 
   @override
@@ -424,8 +409,8 @@ class _HavadanGorunumState extends State<HavadanGorunum> {
   String? _durum, _hata;
   bool _hazirlaniyor = false;
   double _yon = 0;
-  double _egim = 40;
-  double _abarti = 2;
+  double _egim = 30;
+  double _abarti = 1.5;
   final _sinir = GlobalKey();
 
   Future<void> _hazirla() async {
@@ -513,7 +498,7 @@ class _HavadanGorunumState extends State<HavadanGorunum> {
       GestureDetector(
         onPanUpdate: (d) => setState(() {
           _yon -= d.delta.dx * 0.01;
-          _egim = (_egim + d.delta.dy * 0.25).clamp(18.0, 80.0);
+          _egim = (_egim + d.delta.dy * 0.25).clamp(12.0, 75.0);
         }),
         child: RepaintBoundary(
           key: _sinir,
@@ -532,7 +517,7 @@ class _HavadanGorunumState extends State<HavadanGorunum> {
                     child: Text(
                         [
                           if (s.parselFark != null) 'Parsel içi yükseklik farkı ≈ ${s.parselFark!.round()} m',
-                          _abarti == 1 ? 'Yükseklik gerçek ölçüde' : 'Yükseklik ${_abarti.round()} kat abartılı',
+                          _abarti == 1 ? 'Yükseklik gerçek ölçüde' : 'Yükseklik ${_abarti == 1.5 ? '1,5' : _abarti.round()} kat abartılı',
                         ].join('\n'),
                         style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w800)),
                   ),
@@ -552,7 +537,7 @@ class _HavadanGorunumState extends State<HavadanGorunum> {
                       Text(widget.baslik,
                           style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w900)),
                       const SizedBox(height: 4),
-                      Text('Uydu: Esri World Imagery · Yükseklik: ${s.kaynak} · 3B görünüm, ölçek abartısız',
+                      Text('Uydu: Esri World Imagery · Yükseklik: ${s.kaynak}',
                           style: const TextStyle(color: Color(0xDDFFFFFF), fontSize: 10.5, fontWeight: FontWeight.w700)),
                     ]),
                   ),
@@ -569,11 +554,11 @@ class _HavadanGorunumState extends State<HavadanGorunum> {
       ),
       const SizedBox(height: 6),
       Row(children: [
-        for (final a in const [1.0, 2.0, 3.0])
+        for (final a in const [1.0, 1.5, 3.0])
           Padding(
             padding: const EdgeInsets.only(right: 6),
             child: ChoiceChip(
-              label: Text(a == 1 ? 'Gerçek' : '${a.round()}x', style: const TextStyle(fontWeight: FontWeight.w900)),
+              label: Text(a == 1 ? 'Gerçek' : '${a == 1.5 ? '1,5' : a.round()}x', style: const TextStyle(fontWeight: FontWeight.w900)),
               selected: _abarti == a,
               onSelected: (_) => setState(() => _abarti = a),
             ),
