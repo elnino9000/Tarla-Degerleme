@@ -4000,30 +4000,12 @@ class RaporSayfasi extends StatefulWidget {
 class _RaporSayfasiState extends State<RaporSayfasi> {
   final _sayfalar = <GlobalKey>[];
   bool _hazirlaniyor = false;
-  Sahne3B? _sahne;
-  bool _sahneBitti = false;
-  double _yon = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    // afişin üstündeki görüntü: havadan 3B görünüm (hazırlanamazsa düz uydu haritası kalır)
-    Gorunum3B.hazirla(widget.rings).then((s) {
-      if (mounted) setState(() => _sahne = s);
-    }).catchError((Object _) {}).whenComplete(() {
-      if (mounted) setState(() => _sahneBitti = true);
-    });
-  }
 
   /// Her sayfa telefon ekranı görüntüsü gibi ayrı bir resim olur; WhatsApp küçültüp yazıları
   /// okunmaz hale getirmesin ve hiçbir bilgi kırpılmasın diye tek uzun resim yapılmaz.
   Future<void> _paylas() async {
     setState(() => _hazirlaniyor = true);
     try {
-      // 3B görünüm hazırlanıyorsa bekle (en çok 30 sn)
-      for (var i = 0; i < 60 && !_sahneBitti; i++) {
-        await Future.delayed(const Duration(milliseconds: 500));
-      }
       // harita karolarının yüklenmesi için bekleme
       await Future.delayed(const Duration(milliseconds: 2500));
       await WidgetsBinding.instance.endOfFrame;
@@ -4061,23 +4043,9 @@ class _RaporSayfasiState extends State<RaporSayfasi> {
     final bitti = a?['bitti'] == true;
     final sayfalar = ilanSayfalari(
         k,
-        _sahne == null
-            ? IgnorePointer(
-                child: _Harita(rings: widget.rings, yukseklik: 290, ekler: const [], sade: true),
-              )
-            : Stack(fit: StackFit.expand, children: [
-                CustomPaint(painter: Ressam3B(_sahne!, _yon, '', merkezOran: 0.42)),
-                Positioned(
-                  top: 8,
-                  right: 10,
-                  child: Text('Uydu: Esri · Yükseklik: ${_sahne!.kaynak} · 3B görünüm',
-                      style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 9.5,
-                          fontWeight: FontWeight.w800,
-                          shadows: [Shadow(blurRadius: 4, color: Colors.black)])),
-                ),
-              ]));
+        IgnorePointer(
+          child: _Harita(rings: widget.rings, yukseklik: 290, ekler: const [], sade: true),
+        ));
     while (_sayfalar.length < sayfalar.length) {
       _sayfalar.add(GlobalKey());
     }
@@ -4097,25 +4065,16 @@ class _RaporSayfasiState extends State<RaporSayfasi> {
               Padding(
                 padding: const EdgeInsets.only(bottom: 10),
                 child: Text(
-                    _sahneBitti
-                        ? (_sahne == null
-                            ? 'Bu afiş telefon ekranı boyutunda tek resim olarak gönderilir. 3B görünüm hazırlanamadı, uydu haritası kullanıldı.'
-                            : 'Bu afiş telefon ekranı boyutunda tek resim olarak gönderilir. Üstteki 3B görünümü parmağınla sağa sola çevirebilirsin.')
-                        : 'Havadan 3B görünüm hazırlanıyor...',
+                    'Bu afiş telefon ekranı boyutunda tek resim olarak gönderilir.',
                     style: const TextStyle(color: kSoluk, fontSize: 14, fontWeight: FontWeight.w800)),
               ),
               for (var i = 0; i < sayfalar.length; i++)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 16),
-                  child: GestureDetector(
-                    // afişteki 3B görünüm parmakla çevrilebilir
-                    onHorizontalDragUpdate:
-                        _sahne == null ? null : (d) => setState(() => _yon -= d.delta.dx * 0.01),
-                    child: FittedBox(
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(18),
-                        child: RepaintBoundary(key: _sayfalar[i], child: sayfalar[i]),
-                      ),
+                  child: FittedBox(
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(18),
+                      child: RepaintBoundary(key: _sayfalar[i], child: sayfalar[i]),
                     ),
                   ),
                 ),
