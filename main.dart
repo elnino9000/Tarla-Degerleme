@@ -2745,6 +2745,20 @@ class _Harita extends StatefulWidget {
 
 class _HaritaState extends State<_Harita> {
   bool _uydu = true;
+
+  EdgeInsets _pay(BoxConstraints k) {
+    final g = k.maxWidth.isFinite ? k.maxWidth : 360.0;
+    final y = k.maxHeight.isFinite ? k.maxHeight : widget.yukseklik;
+    if (!widget.sade) {
+      final p = math.min(95.0, math.min(g, y) * 0.25);
+      return EdgeInsets.all(p);
+    }
+    // parsel için alanın en az %40'ı kalsın
+    final yan = math.min(40.0, g * 0.1);
+    final ust = math.min(50.0, y * 0.12);
+    final alt = math.min(40.0 + widget.altPay, y * 0.45);
+    return EdgeInsets.fromLTRB(yan, ust, yan, alt);
+  }
   @override
   Widget build(BuildContext context) {
     final tum = widget.rings.expand((r) => r).toList();
@@ -2757,15 +2771,14 @@ class _HaritaState extends State<_Harita> {
       borderRadius: BorderRadius.circular(widget.sade ? 0 : 26),
       child: SizedBox(
         height: widget.yukseklik,
-        child: Stack(children: [
+        child: LayoutBuilder(builder: (context, kutu) => Stack(children: [
           FlutterMap(
             options: MapOptions(
               initialCameraFit: CameraFit.bounds(
                 bounds: LatLngBounds.fromPoints(tum),
-                padding: widget.sade
-                    ? EdgeInsets.fromLTRB(40, 50, 40, 40 + widget.altPay)
-                    : const EdgeInsets.all(95),
+                padding: _pay(kutu),
                 maxZoom: 17.5,
+                minZoom: 12,
               ),
               interactionOptions: const InteractionOptions(
                 flags: InteractiveFlag.all & ~InteractiveFlag.rotate,
@@ -2814,7 +2827,7 @@ class _HaritaState extends State<_Harita> {
                     fontWeight: FontWeight.w700,
                     shadows: [Shadow(blurRadius: 4)])),
           ),
-        ]),
+        ])),
       ),
     );
   }
