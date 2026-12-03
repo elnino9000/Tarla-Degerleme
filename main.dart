@@ -1835,6 +1835,209 @@ Widget _afisNufusTablosu(List<(int, int, int?)> seri) {
   );
 }
 
+/// Tek bilgi satırı. Uygulamadaki liste ve WhatsApp afişi AYNI listeden üretilir:
+/// uygulamada ne görünüyorsa afişte de o görünür.
+class Bilgi {
+  final String bolum;
+  final IconData ikon;
+  final Color renk;
+  final String baslik, deger;
+  final Color degerRenk;
+  final String? not;
+  final Map? ozelYer; // kullanıcının sorguladığı yer (uygulamada silinebilir)
+  const Bilgi(this.bolum, this.ikon, this.renk, this.baslik, this.deger,
+      {this.degerRenk = Colors.white, this.not, this.ozelYer});
+}
+
+const _nufusBolumu = '§nüfus';
+
+String _kmYaz(dynamic v) {
+  final k = sayiOku(v) ?? 0;
+  return '${sayi(k, ondalik: k < 10 ? 1 : 0)} km';
+}
+
+/// Parselin bütün bilgileri, bölüm sırasıyla. [_nufusBolumu] satırı nüfus tablosunun yerini işaretler.
+List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
+  final bitti = a['bitti'] == true;
+  final al = kayit.alan;
+  final l = <Bilgi>[];
+
+  for (final x in (a['sit'] as List? ?? const [])) {
+    final ad = '${x['ad'] ?? ''}';
+    l.add(Bilgi('', Icons.account_balance_rounded, kKirmizi, 'SİT / KORUMA ALANI',
+        ad.isEmpty ? '${x['tur']}' : '$ad · ${x['tur']}',
+        degerRenk: kKirmizi, not: 'e-Plan ve tapu beyanından doğrula.'));
+  }
+
+  // parsel
+  const pb = 'Parsel';
+  final nitelik = '${p['nitelik'] ?? ''}'.trim();
+  final mevki = '${p['mevkii'] ?? p['mevki'] ?? p['Mevkii'] ?? ''}'.trim();
+  if (al != null) {
+    l.add(Bilgi(pb, Icons.straighten_rounded, kYesil, 'Alan', '${sayi(al)} m²${nitelik.isEmpty ? '' : ' · $nitelik'}'));
+  }
+  if (koyiciMevki(mevki)) {
+    l.add(Bilgi(pb, Icons.cottage_rounded, kYesil, 'Köy içi', 'tapuda mevki: $mevki',
+        degerRenk: kYesil,
+        not: 'Köy yerleşik alanında konut için yapı ruhsatı aranmaz; valilik proje onayı ve muhtarlığa '
+            'bildirim gerekir. En çok 2 kat (7,50 m), taban alanı parselin %40\'ı (İmar Kanunu m.27, '
+            'Plansız Alanlar İmar Yönetmeliği). Belediye / mücavir alan ve büyükşehir mahallelerinde '
+            'belediyeye sorulur.'));
+  } else if (mevki.isNotEmpty) {
+    l.add(Bilgi(pb, Icons.place_rounded, kMor, 'Mevki', mevki));
+  }
+  final g = a['egim'] as Map?;
+  final ey = sayiOku(g?['yuzde']);
+  if (ey != null) {
+    l.add(Bilgi(pb, Icons.terrain_rounded, egimRenk(ey), 'Eğim',
+        '%${ey.round()}${g?['tahmini'] == true ? ' (tahmini)' : ''}', degerRenk: egimRenk(ey)));
+  } else if (!bitti) {
+    l.add(Bilgi(pb, Icons.terrain_rounded, kSoluk, 'Eğim', 'ölçülüyor...', degerRenk: kSoluk));
+  }
+  if (al != null) {
+    for (final s in const [(20000.0, 'tarla ise'), (5000.0, 'bağ/bahçe ise'), (3000.0, 'sera ise')]) {
+      final parca = (al / s.$1).floor();
+      if (parca >= 2) {
+        l.add(Bilgi(pb, Icons.grid_view_rounded, kYesil, 'Bölünebilir', '${s.$2} en çok $parca parça'));
+        break;
+      }
+    }
+  }
+
+  // imar izinli yerler
+  const ib = 'İmar izinli yerler (tapu niteliği)';
+  final izinli = imarIzinliYerler(a);
+  if (izinli.isNotEmpty) {
+    for (final x in izinli) {
+      l.add(Bilgi(ib, Icons.home_work_rounded, x.$1 <= 100 ? kYesil : (x.$1 <= 300 ? kKehribar : kMor),
+          x.$2, '${mesafe(x.$1)}${x.$3.isEmpty ? '' : ' · ${x.$3}'}'));
+    }
+  } else if (bitti) {
+    l.add(Bilgi(ib, Icons.home_work_rounded, kSoluk, 'İmar izinli yer',
+        'yakın çevrede tapuda arsa / yapı nitelikli parsel bulunamadı', degerRenk: kSoluk));
+  }
+
+  // ulaşım
+  const ub = 'Ulaşım';
+  final e = a['erisim'] as Map?;
+  if (e?['durum'] == 'kadastro') {
+    l.add(Bilgi(ub, Icons.signpost_rounded, kYesil, 'Kadastro yoluna cephe',
+        '${(sayiOku(e!['cepheM']) ?? 0).round()} metre', degerRenk: kYesil));
+  } else if (e?['kadastroYolM'] != null) {
+    l.add(Bilgi(ub, Icons.signpost_rounded, kKehribar, 'En yakın kadastro yolu',
+        '${mesafe(e!['kadastroYolM'])}${e['kadastroYolTur'] == null ? '' : ' · ${e['kadastroYolTur']}'}'));
+  } else if (!bitti) {
+    l.add(Bilgi(ub, Icons.signpost_rounded, kSoluk, 'Kadastro yolu', 'aranıyor...', degerRenk: kSoluk));
+  }
+  final asf = e?['asfalt'] as Map?;
+  if (asf != null) {
+    l.add(Bilgi(ub, Icons.add_road_rounded, kMavi, 'Asfalt yol',
+        '${mesafe(asf['m'])} · ${asf['tur']}${'${asf['ad'] ?? ''}'.isEmpty ? '' : ' (${asf['ad']})'}'));
+  }
+  final ana = a['anaYol'] as Map?;
+  if (ana != null && (asf == null || (ana['m'] as num) > (asf['m'] as num) + 50)) {
+    l.add(Bilgi(ub, Icons.alt_route_rounded, kMavi, 'Ana yol',
+        '${mesafe(ana['m'])} · ${ana['tur']}${'${ana['ad'] ?? ''}'.isEmpty ? '' : ' (${ana['ad']})'}'));
+  }
+  for (final y in (a['yollar'] as List? ?? const []).take(3)) {
+    final kad = y['kadastro'];
+    final durum = kad == true
+        ? 'kadastro yolu'
+        : kad == false
+            ? 'başka parselin içinden geçiyor'
+            : 'tapu durumu bilinmiyor';
+    l.add(Bilgi(ub, Icons.route_rounded, kad == true ? kYesil : (kad == false ? kKehribar : kSoluk),
+        '${y['tur']}${'${y['ad'] ?? ''}'.isEmpty ? '' : ' (${y['ad']})'}', '${mesafe(y['m'])} · $durum'));
+  }
+
+  // nüfus tablosu yeri
+  final seri = nufusSerisi(a['koyNufus'] as Map?);
+  if (seri.length >= 2) l.add(Bilgi(_nufusBolumu, Icons.groups_rounded, kKehribar, '', ''));
+
+  // konum
+  const kb = 'Konum ve uzaklıklar';
+  Map? nufusOf(String grup) => grup == 'koy'
+      ? a['koyNufus'] as Map?
+      : grup == 'ilce'
+          ? a['ilceNufus'] as Map?
+          : null;
+  for (final m in (a['merkezler'] as List? ?? const [])) {
+    final grup = '${m['grup']}';
+    final n = (grup == 'koy' && seri.length >= 2) ? null : nufusOf(grup);
+    final uz = m['yolM'] != null
+        ? '${mesafe(m['yolM'])} (araçla ${sure(m['dk'])})'
+        : '${mesafe(m['kusM'])} kuş uçuşu';
+    final yil = int.tryParse('${n?['yil'] ?? ''}');
+    final nufus = n == null
+        ? ''
+        : ' · nüfus ${sayi(n['nufus'] as num)}${yil == null ? '' : ' ($yil${yil < 2025 ? ', eski veri' : ''})'}'
+            '${n['onceki'] == null ? '' : ' · ${n['oncekiYil']}: ${sayi(n['onceki'] as num)}'}';
+    l.add(Bilgi(
+      kb,
+      grup == 'koy'
+          ? Icons.holiday_village_rounded
+          : grup == 'ozel'
+              ? Icons.star_rounded
+              : grup == 'bolge'
+                  ? Icons.place_rounded
+                  : Icons.location_city_rounded,
+      grup == 'ozel' ? kYesil : (grup == 'koy' ? kKehribar : kMor),
+      '${m['ad']}',
+      '$uz$nufus',
+      ozelYer: grup == 'ozel' ? m as Map : null,
+    ));
+  }
+  final gd = a['golDeniz'] as Map?;
+  if (sayiOku(gd?['denizKm']) != null) {
+    l.add(Bilgi(kb, Icons.sailing_rounded, kMavi, 'Deniz', '${_kmYaz(gd!['denizKm'])} kuş uçuşu'));
+  }
+  for (final gl in (gd?['goller'] as List? ?? const [])) {
+    l.add(Bilgi(kb, Icons.water_rounded, const Color(0xFF3DD6F5), '${gl['ad']}',
+        '${_kmYaz(gl['km'])} kuş uçuşu${golAdiTuruIceriyor(gl) ? '' : ' · ${gl['tur']}'}'));
+  }
+
+  // altyapı ve su
+  const ab = 'Altyapı ve su';
+  if (!osmYok(a)) {
+    const renkler = {'elektrik': kKehribar, 'su': kMavi, 'gaz': kKirmizi, 'iletisim': kMor};
+    const ikonlar = {
+      'elektrik': Icons.electric_bolt_rounded,
+      'su': Icons.water_drop_rounded,
+      'gaz': Icons.local_fire_department_rounded,
+      'iletisim': Icons.cell_tower_rounded,
+    };
+    for (final w in (a['altyapi'] as List? ?? const [])) {
+      final grup = '${w['grup']}';
+      l.add(Bilgi(ab, ikonlar[grup] ?? Icons.plumbing_rounded, renkler[grup] ?? kSoluk, '${w['tur']}',
+          '${mesafe(w['m'])}${'${w['ad'] ?? ''}'.isEmpty ? '' : ' · ${w['ad']}'}'));
+    }
+    for (final w in (a['sular'] as List? ?? const [])) {
+      l.add(Bilgi(ab, Icons.water_rounded, const Color(0xFF3DD6F5), 'Dere / çay', suYazisi(w as Map)));
+    }
+  }
+
+  // çevre
+  const cb = 'Çevre (3 km)';
+  if (a['orman'] != null) l.add(Bilgi(cb, Icons.forest_rounded, kYesil, 'Orman alanı', mesafe(a['orman'])));
+  if (a['demiryolu'] != null) l.add(Bilgi(cb, Icons.train_rounded, kSoluk, 'Demiryolu', mesafe(a['demiryolu'])));
+  for (final x in (a['cevre'] as List? ?? const [])) {
+    l.add(Bilgi(cb, Icons.factory_rounded, kMor, '${x['tur']}',
+        '${mesafe(x['m'])}${'${x['ad'] ?? ''}'.isEmpty ? '' : ' · ${x['ad']}'}'));
+  }
+
+  // projeler
+  const prb = 'Yakındaki projeler ve tesisler';
+  final d = a['deger'] as Map?;
+  for (final x in [...(d?['projeler'] as List? ?? const []), ...(d?['tesisler'] as List? ?? const [])]) {
+    final durum = '${x['durum']}';
+    final renk = durum == 'Yapımda' ? kYesil : (durum == 'Planlı' ? kKehribar : kMavi);
+    final ad = '${x['ad'] ?? ''}';
+    l.add(Bilgi(prb, Icons.trending_up_rounded, renk, '${x['tur']}${ad.isEmpty ? '' : ' ($ad)'}',
+        '${_kmYaz(x['km'])} · $durum'));
+  }
+  return l;
+}
+
 // ---------------------------------------------------------------- tek liste: tüm bilgiler bir arada
 class _BilgiListesi extends StatelessWidget {
   final Kayit kayit;
@@ -1848,35 +2051,35 @@ class _BilgiListesi extends StatelessWidget {
   static Widget _bolum(String ad) => Padding(
         padding: const EdgeInsets.only(top: 14, bottom: 4),
         child: Row(children: [
-          Text(ad.toUpperCase(),
-              style: const TextStyle(
-                  color: kKehribar, fontSize: 12.5, fontWeight: FontWeight.w900, letterSpacing: 1.6)),
+          Flexible(
+            child: Text(ad.toUpperCase(),
+                style: const TextStyle(
+                    color: kKehribar, fontSize: 12.5, fontWeight: FontWeight.w900, letterSpacing: 1.6)),
+          ),
           const SizedBox(width: 10),
           const Expanded(child: Divider(color: kKenar, thickness: 1)),
         ]),
       );
 
-  static Widget _satir(IconData ikon, Color renk, String baslik, String deger,
-          {Color degerRenk = Colors.white, Widget? sag, String? not}) =>
-      Padding(
+  static Widget _satir(Bilgi b, {Widget? sag}) => Padding(
         padding: const EdgeInsets.symmetric(vertical: 5),
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          _Simge(ikon, renk, boy: 26),
+          _Simge(b.ikon, b.renk, boy: 26),
           const SizedBox(width: 10),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text.rich(TextSpan(children: [
                 TextSpan(
-                    text: '$baslik  ',
+                    text: '${b.baslik}  ',
                     style: const TextStyle(color: kSoluk, fontWeight: FontWeight.w800, fontSize: 14.5)),
                 TextSpan(
-                    text: deger,
-                    style: TextStyle(color: degerRenk, fontWeight: FontWeight.w900, fontSize: 15.5)),
+                    text: b.deger,
+                    style: TextStyle(color: b.degerRenk, fontWeight: FontWeight.w900, fontSize: 15.5)),
               ])),
-              if (not != null)
+              if (b.not != null)
                 Padding(
                   padding: const EdgeInsets.only(top: 2),
-                  child: Text(not,
+                  child: Text(b.not!,
                       style: const TextStyle(color: kSoluk, fontWeight: FontWeight.w600, fontSize: 12.5)),
                 ),
             ]),
@@ -1885,170 +2088,14 @@ class _BilgiListesi extends StatelessWidget {
         ]),
       );
 
-  static String _km(dynamic v) {
-    final k = sayiOku(v) ?? 0;
-    return '${sayi(k, ondalik: k < 10 ? 1 : 0)} km';
-  }
-
   @override
   Widget build(BuildContext context) {
     final a = analiz ?? const <String, dynamic>{};
     final bitti = a['bitti'] == true;
-    final al = kayit.alan;
     final c = <Widget>[];
-
-    // ---------------- sit uyarısı en üstte
-    for (final x in (a['sit'] as List? ?? const [])) {
-      final ad = '${x['ad'] ?? ''}';
-      c.add(_satir(Icons.account_balance_rounded, kKirmizi, 'SİT / KORUMA ALANI',
-          ad.isEmpty ? '${x['tur']}' : '$ad · ${x['tur']}',
-          degerRenk: kKirmizi, not: 'e-Plan ve tapu beyanından doğrula.'));
-    }
-
-    // ---------------- parsel
-    c.add(_bolum('Parsel'));
-    final nitelik = '${p['nitelik'] ?? ''}'.trim();
-    final mevki = '${p['mevkii'] ?? p['mevki'] ?? p['Mevkii'] ?? ''}'.trim();
-    if (al != null) {
-      c.add(_satir(Icons.straighten_rounded, kYesil, 'Alan',
-          '${sayi(al)} m²${nitelik.isEmpty ? '' : ' · $nitelik'}'));
-    }
-    if (koyiciMevki(mevki)) {
-      c.add(_satir(Icons.cottage_rounded, kYesil, 'Köy içi', 'tapuda mevki: $mevki',
-          degerRenk: kYesil,
-          not: 'Köy yerleşik alanında konut için yapı ruhsatı aranmaz; valilik proje onayı ve muhtarlığa '
-              'bildirim gerekir. En çok 2 kat (7,50 m), taban alanı parselin %40\'ı (İmar Kanunu m.27, '
-              'Plansız Alanlar İmar Yönetmeliği). Belediye / mücavir alan ve büyükşehir mahallelerinde '
-              'belediyeye sorulur.'));
-    } else if (mevki.isNotEmpty) {
-      c.add(_satir(Icons.place_rounded, kMor, 'Mevki', mevki));
-    }
-    final g = a['egim'] as Map?;
-    final ey = sayiOku(g?['yuzde']);
-    if (ey != null) {
-      c.add(_satir(Icons.terrain_rounded, egimRenk(ey), 'Eğim',
-          '%${ey.round()}${g?['tahmini'] == true ? ' (tahmini)' : ''}', degerRenk: egimRenk(ey)));
-    } else if (!bitti) {
-      c.add(_satir(Icons.terrain_rounded, kSoluk, 'Eğim', 'ölçülüyor...', degerRenk: kSoluk));
-    }
-    final e = a['erisim'] as Map?;
-    if (al != null) {
-      for (final s in const [(20000.0, 'tarla ise'), (5000.0, 'bağ/bahçe ise'), (3000.0, 'sera ise')]) {
-        final parca = (al / s.$1).floor();
-        if (parca >= 2) {
-          c.add(_satir(Icons.grid_view_rounded, kYesil, 'Bölünebilir', '${s.$2} en çok $parca parça'));
-          break;
-        }
-      }
-    }
-
-    final izinli = imarIzinliYerler(a);
-    if (izinli.isNotEmpty) {
-      c.add(_bolum('İmar izinli yerler (tapu niteliği)'));
-      for (final x in izinli) {
-        c.add(_satir(Icons.home_work_rounded, x.$1 <= 100 ? kYesil : (x.$1 <= 300 ? kKehribar : kMor),
-            x.$2, '${mesafe(x.$1)}${x.$3.isEmpty ? '' : ' · ${x.$3}'}'));
-      }
-    } else if (bitti) {
-      c.add(_satir(Icons.home_work_rounded, kSoluk, 'İmar izinli yer',
-          'yakın çevrede tapuda arsa / yapı nitelikli parsel bulunamadı', degerRenk: kSoluk));
-    }
-
-    // ---------------- ulaşım
-    final ulasim = <Widget>[];
-    if (e?['durum'] == 'kadastro') {
-      ulasim.add(_satir(Icons.signpost_rounded, kYesil, 'Kadastro yoluna cephe',
-          '${(sayiOku(e!['cepheM']) ?? 0).round()} metre', degerRenk: kYesil));
-    } else if (e?['kadastroYolM'] != null) {
-      ulasim.add(_satir(Icons.signpost_rounded, kKehribar, 'En yakın kadastro yolu',
-          '${mesafe(e!['kadastroYolM'])}${e['kadastroYolTur'] == null ? '' : ' · ${e['kadastroYolTur']}'}'));
-    } else if (!bitti) {
-      ulasim.add(_satir(Icons.signpost_rounded, kSoluk, 'Kadastro yolu', 'aranıyor...', degerRenk: kSoluk));
-    }
-    final asf = e?['asfalt'] as Map?;
-    if (asf != null) {
-      ulasim.add(_satir(Icons.add_road_rounded, kMavi, 'Asfalt yol',
-          '${mesafe(asf['m'])} · ${asf['tur']}${'${asf['ad'] ?? ''}'.isEmpty ? '' : ' (${asf['ad']})'}'));
-    }
-    final ana = a['anaYol'] as Map?;
-    if (ana != null && (asf == null || (ana['m'] as num) > (asf['m'] as num) + 50)) {
-      ulasim.add(_satir(Icons.alt_route_rounded, kMavi, 'Ana yol',
-          '${mesafe(ana['m'])} · ${ana['tur']}${'${ana['ad'] ?? ''}'.isEmpty ? '' : ' (${ana['ad']})'}'));
-    }
-    for (final y in (a['yollar'] as List? ?? const []).take(3)) {
-      final kad = y['kadastro'];
-      final durum = kad == true
-          ? 'kadastro yolu'
-          : kad == false
-              ? 'başka parselin içinden geçiyor'
-              : 'tapu durumu bilinmiyor';
-      ulasim.add(_satir(Icons.route_rounded, kad == true ? kYesil : (kad == false ? kKehribar : kSoluk),
-          '${y['tur']}${'${y['ad'] ?? ''}'.isEmpty ? '' : ' (${y['ad']})'}', '${mesafe(y['m'])} · $durum'));
-    }
-    if (ulasim.isNotEmpty) c..add(_bolum('Ulaşım'))..addAll(ulasim);
-
-    // ---------------- köy / mahalle nüfusu (TÜİK)
-    final seri = nufusSerisi(a['koyNufus'] as Map?);
-    if (seri.length >= 2) {
-      c.add(_bolum('${kayit.mahalle} nüfusu'));
-      c.add(_NufusTablosu(seri));
-      c.add(Padding(
-        padding: const EdgeInsets.only(top: 3),
-        child: Text('Kaynak: ${(a['koyNufus'] as Map)['kaynak'] ?? 'TÜİK ADNKS'}',
-            style: const TextStyle(color: kSoluk, fontSize: 12, fontWeight: FontWeight.w600)),
-      ));
-    }
-
-    // ---------------- konum
-    final konum = <Widget>[];
-    Map? nufusOf(String grup) => grup == 'koy'
-        ? a['koyNufus'] as Map?
-        : grup == 'ilce'
-            ? a['ilceNufus'] as Map?
-            : null;
-    for (final m in (a['merkezler'] as List? ?? const [])) {
-      final grup = '${m['grup']}';
-      final n = (grup == 'koy' && seri.length >= 2) ? null : nufusOf(grup);
-      final uz = m['yolM'] != null
-          ? '${mesafe(m['yolM'])} (araçla ${sure(m['dk'])})'
-          : '${mesafe(m['kusM'])} kuş uçuşu';
-      final yil = int.tryParse('${n?['yil'] ?? ''}');
-      final nufus = n == null
-          ? ''
-          : ' · nüfus ${sayi(n['nufus'] as num)}${yil == null ? '' : ' ($yil${yil < 2025 ? ', eski veri' : ''})'}'
-              '${n['onceki'] == null ? '' : ' · ${n['oncekiYil']}: ${sayi(n['onceki'] as num)}'}';
-      konum.add(_satir(
-        grup == 'koy'
-            ? Icons.holiday_village_rounded
-            : grup == 'ozel'
-                ? Icons.star_rounded
-                : grup == 'bolge'
-                    ? Icons.place_rounded
-                    : Icons.location_city_rounded,
-        grup == 'ozel' ? kYesil : (grup == 'koy' ? kKehribar : kMor),
-        '${m['ad']}',
-        '$uz$nufus',
-        sag: grup == 'ozel' && onSil != null
-            ? GestureDetector(
-                onTap: () => onSil!(m as Map),
-                child: const Padding(
-                  padding: EdgeInsets.only(left: 6),
-                  child: Icon(Icons.close_rounded, color: kSoluk, size: 20),
-                ))
-            : null,
-      ));
-    }
-    final gd = a['golDeniz'] as Map?;
-    if (sayiOku(gd?['denizKm']) != null) {
-      konum.add(_satir(Icons.sailing_rounded, kMavi, 'Deniz', '${_km(gd!['denizKm'])} kuş uçuşu'));
-    }
-    for (final gl in (gd?['goller'] as List? ?? const [])) {
-      konum.add(_satir(Icons.water_rounded, const Color(0xFF3DD6F5), '${gl['ad']}',
-          '${_km(gl['km'])} kuş uçuşu${golAdiTuruIceriyor(gl) ? '' : ' · ${gl['tur']}'}'));
-    }
-    if (konum.isNotEmpty || onSorgula != null) {
-      c.add(_bolum('Konum ve uzaklıklar'));
-      c.addAll(konum);
+    var sonBolum = '';
+    var konumVar = false;
+    void sorgulaDugmesi() {
       if (onSorgula != null && bitti) {
         c.add(Padding(
           padding: const EdgeInsets.only(top: 6),
@@ -2061,48 +2108,38 @@ class _BilgiListesi extends StatelessWidget {
       }
     }
 
-    // ---------------- altyapı ve su
-    final alt = <Widget>[];
-    if (!osmYok(a)) {
-      const renkler = {'elektrik': kKehribar, 'su': kMavi, 'gaz': kKirmizi, 'iletisim': kMor};
-      const ikonlar = {
-        'elektrik': Icons.electric_bolt_rounded,
-        'su': Icons.water_drop_rounded,
-        'gaz': Icons.local_fire_department_rounded,
-        'iletisim': Icons.cell_tower_rounded,
-      };
-      for (final w in (a['altyapi'] as List? ?? const [])) {
-        final grup = '${w['grup']}';
-        alt.add(_satir(ikonlar[grup] ?? Icons.plumbing_rounded, renkler[grup] ?? kSoluk, '${w['tur']}',
-            '${mesafe(w['m'])}${'${w['ad'] ?? ''}'.isEmpty ? '' : ' · ${w['ad']}'}'));
+    for (final b in bilgiListesi(kayit, p, a)) {
+      if (b.bolum != sonBolum) {
+        if (sonBolum == 'Konum ve uzaklıklar') sorgulaDugmesi();
+        sonBolum = b.bolum;
+        if (b.bolum == _nufusBolumu) {
+          c.add(_bolum('${kayit.mahalle} nüfusu'));
+          c.add(_NufusTablosu(nufusSerisi(a['koyNufus'] as Map?)));
+          c.add(Padding(
+            padding: const EdgeInsets.only(top: 3),
+            child: Text('Kaynak: ${(a['koyNufus'] as Map)['kaynak'] ?? 'TÜİK ADNKS'}',
+                style: const TextStyle(color: kSoluk, fontSize: 12, fontWeight: FontWeight.w600)),
+          ));
+          continue;
+        }
+        if (b.bolum.isNotEmpty) c.add(_bolum(b.bolum));
+        if (b.bolum == 'Konum ve uzaklıklar') konumVar = true;
       }
-      for (final w in (a['sular'] as List? ?? const [])) {
-        alt.add(_satir(Icons.water_rounded, const Color(0xFF3DD6F5), 'Dere / çay', suYazisi(w as Map)));
-      }
+      c.add(_satir(b,
+          sag: b.ozelYer != null && onSil != null
+              ? GestureDetector(
+                  onTap: () => onSil!(b.ozelYer!),
+                  child: const Padding(
+                    padding: EdgeInsets.only(left: 6),
+                    child: Icon(Icons.close_rounded, color: kSoluk, size: 20),
+                  ))
+              : null));
     }
-    if (alt.isNotEmpty) c..add(_bolum('Altyapı ve su'))..addAll(alt);
-
-    // ---------------- çevre (3 km)
-    final cevre = <Widget>[];
-    if (a['orman'] != null) cevre.add(_satir(Icons.forest_rounded, kYesil, 'Orman alanı', mesafe(a['orman'])));
-    if (a['demiryolu'] != null) cevre.add(_satir(Icons.train_rounded, kSoluk, 'Demiryolu', mesafe(a['demiryolu'])));
-    for (final x in (a['cevre'] as List? ?? const [])) {
-      cevre.add(_satir(Icons.factory_rounded, kMor,
-          '${x['tur']}', '${mesafe(x['m'])}${'${x['ad'] ?? ''}'.isEmpty ? '' : ' · ${x['ad']}'}'));
+    if (sonBolum == 'Konum ve uzaklıklar') sorgulaDugmesi();
+    if (!konumVar && onSorgula != null && bitti) {
+      c.add(_bolum('Konum ve uzaklıklar'));
+      sorgulaDugmesi();
     }
-    if (cevre.isNotEmpty) c..add(_bolum('Çevre (3 km)'))..addAll(cevre);
-
-    // ---------------- projeler
-    final d = a['deger'] as Map?;
-    final proje = <Widget>[];
-    for (final x in [...(d?['projeler'] as List? ?? const []), ...(d?['tesisler'] as List? ?? const [])]) {
-      final durum = '${x['durum']}';
-      final renk = durum == 'Yapımda' ? kYesil : (durum == 'Planlı' ? kKehribar : kMavi);
-      final ad = '${x['ad'] ?? ''}';
-      proje.add(_satir(Icons.trending_up_rounded, renk, '${x['tur']}${ad.isEmpty ? '' : ' ($ad)'}',
-          '${_km(x['km'])} · $durum'));
-    }
-    if (proje.isNotEmpty) c..add(_bolum('Yakındaki projeler ve tesisler'))..addAll(proje);
 
     c.add(const Padding(
       padding: EdgeInsets.only(top: 12),
@@ -3437,138 +3474,54 @@ Future<void> whatsappGonder(BuildContext context, Kayit k) async {
 }
 
 // ---------------------------------------------------------------- emlakçı ilanı tarzı paylaşım afişi
-const double _ilanG = 360, _ilanY = 640; // 9:16, 3 katıyla 1080x1920 resim
+const double _ilanG = 360, _ilanY = 640, _ilanYEnCok = 780; // 9:16 – 9:19,5 (3 katıyla 1080 genişlik)
 
-typedef _IlanSatir = (IconData, Color, String, String);
-
-
-/// Afişteki bilgiler: yalnızca analizde gerçekten bulunanlar, her biri bir kez.
-List<_IlanSatir> ilanSatirlari(Kayit k, Map a) {
-  final l = <_IlanSatir>[];
-  final e = a['erisim'] as Map?;
-  if (e?['durum'] == 'kadastro') {
-    l.add((Icons.signpost_rounded, kYesil, 'Kadastro yoluna cephe',
-        '${(sayiOku(e!['cepheM']) ?? 0).round()} metre'));
-  } else if (e?['kadastroYolM'] != null) {
-    l.add((Icons.signpost_rounded, kKehribar, 'En yakın kadastro yolu', mesafe(e!['kadastroYolM'])));
-  }
-  final kendiMevki = (k.veri['properties'] is Map)
-      ? (k.veri['properties']['mevkii'] ?? k.veri['properties']['mevki'])
-      : null;
-  if (koyiciMevki(kendiMevki)) {
-    l.add((Icons.cottage_rounded, kYesil, 'Köy içi', 'tapuda mevki: $kendiMevki'));
-  }
-  final izinli = imarIzinliYerler(a, enFazla: 1);
-  if (izinli.isNotEmpty) {
-    final x = izinli.first;
-    l.add((Icons.home_work_rounded, x.$1 <= 100 ? kYesil : (x.$1 <= 300 ? kKehribar : kMor),
-        'En yakın imar izinli yer', '${mesafe(x.$1)} · ${x.$2}'));
-  }
-  final eg = a['egim'] as Map?;
-  final ey = sayiOku(eg?['yuzde']);
-  if (ey != null) l.add((Icons.terrain_rounded, egimRenk(ey), 'Eğim', '%${ey.round()}'));
-  final koy = _merkez(a, 'koy');
-  if (koy != null) {
-    l.add((Icons.holiday_village_rounded, kMor, 'Köy merkezi',
-        '${_merkezKisa(koy)}${a['koyNufus'] != null && nufusSerisi(a['koyNufus'] as Map?).length < 2 ? ' · nüfus ${_nufusKisa(a['koyNufus'] as Map?)}' : ''}'));
-  } else if (a['koyNufus'] != null && nufusSerisi(a['koyNufus'] as Map?).length < 2) {
-    l.add((Icons.holiday_village_rounded, kMor, 'Köy nüfusu', _nufusKisa(a['koyNufus'] as Map?)));
-  }
-  final ilce = _merkez(a, 'ilce');
-  if (ilce != null) l.add((Icons.location_city_rounded, kMor, 'İlçe merkezi', _merkezKisa(ilce)));
-  final il = _merkez(a, 'il');
-  if (il != null) l.add((Icons.apartment_rounded, kMor, 'İl merkezi', _merkezKisa(il)));
-  final asf = e?['asfalt'] as Map?;
-  if (asf != null) l.add((Icons.add_road_rounded, kMavi, 'Asfalt yol', '${mesafe(asf['m'])} · ${asf['tur']}'));
-  for (final g in const [
-    ('elektrik', 'Elektrik', Icons.electric_bolt_rounded, kKehribar),
-    ('su', 'Su', Icons.water_drop_rounded, kMavi),
-    ('gaz', 'Doğalgaz', Icons.local_fire_department_rounded, kKirmizi),
-  ]) {
-    final x = (a['altyapi'] as List? ?? const [])
-        .where((w) => w['grup'] == g.$1 && (w['m'] as num) <= 1000)
-        .toList();
-    if (x.isNotEmpty) l.add((g.$3, g.$4, g.$2, '${mesafe(x.first['m'])} · ${x.first['tur']}'));
-  }
-  final dere = (a['sular'] as List? ?? const []).where((w) => (w['m'] as num) <= 1000).toList();
-  if (dere.isNotEmpty) {
-    l.add((Icons.water_rounded, const Color(0xFF3DD6F5), 'Dere / çay', suYazisi(dere.first as Map)));
-  }
-  final gd = a['golDeniz'] as Map?;
-  final deniz = sayiOku(gd?['denizKm']);
-  if (deniz != null) {
-    l.add((Icons.sailing_rounded, kMavi, 'Denize', '${sayi(deniz, ondalik: deniz < 10 ? 1 : 0)} km'));
-  }
-  for (final g in (gd?['goller'] as List? ?? const []).take(1)) {
-    final km = sayiOku(g['km']) ?? 0;
-    l.add((Icons.water_rounded, const Color(0xFF3DD6F5), '${g['ad']}', '${sayi(km, ondalik: km < 10 ? 1 : 0)} km'));
-  }
-  final al = k.alan;
-  if (al != null) {
-    for (final s in const [(20000.0, 'tarla'), (5000.0, 'bağ/bahçe'), (3000.0, 'sera')]) {
-      final parca = (al / s.$1).floor();
-      if (parca >= 2) {
-        l.add((Icons.grid_view_rounded, kYesil, 'Bölünebilir', '${s.$2} ise $parca parça'));
-        break;
-      }
-    }
-  }
-  for (final m in (a['merkezler'] as List? ?? const [])) {
-    if (m['grup'] != 'bolge' && m['grup'] != 'ozel') continue;
-    l.add((Icons.place_rounded, kMor, '${m['ad']}', _merkezKisa(m as Map).replaceFirst('${m['ad']} · ', '')));
-  }
-  final d = a['deger'] as Map?;
-  for (final x in [...(d?['projeler'] as List? ?? const []), ...(d?['tesisler'] as List? ?? const [])]) {
-    final km = sayiOku(x['km']) ?? 0;
-    final durum = '${x['durum']}';
-    final ad = '${x['ad'] ?? ''}';
-    l.add((
-      Icons.trending_up_rounded,
-      durum == 'Yapımda' ? kYesil : (durum == 'Planlı' ? kKehribar : kMavi),
-      '${x['tur']}${durum == 'Mevcut' ? '' : ' ($durum)'}',
-      '${ad.isEmpty ? '' : '$ad · '}${sayi(km, ondalik: km < 10 ? 1 : 0)} km'
-    ));
-  }
-  return l;
+/// Göl adı türü zaten söylüyorsa (Bafa Gölü, Derince Barajı) türü ayrıca yazma.
+bool golAdiTuruIceriyor(Map g) {
+  final ad = trKucuk('${g['ad'] ?? ''}');
+  return ad.contains('göl') || ad.contains('baraj') || ad.contains('lagün');
 }
 
-Widget _afisKutusu(_IlanSatir s) => Container(
-      padding: const EdgeInsets.fromLTRB(8, 8, 8, 9),
+
+Widget _afisBilgiKutusu(Bilgi b) => Container(
+      padding: const EdgeInsets.fromLTRB(8, 7, 8, 8),
       decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [s.$2.withValues(alpha: 0.22), const Color(0xFF141A36)],
+          colors: [b.renk.withValues(alpha: 0.22), const Color(0xFF141A36)],
         ),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: s.$2.withValues(alpha: 0.45), width: 1.2),
+        borderRadius: BorderRadius.circular(13),
+        border: Border.all(color: b.renk.withValues(alpha: 0.45), width: 1.2),
       ),
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        _Simge(s.$1, s.$2, boy: 26),
+        _Simge(b.ikon, b.renk, boy: 24),
         const SizedBox(width: 7),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(s.$3,
+            Text(b.baslik,
                 style: const TextStyle(color: kSoluk, fontSize: 10.5, fontWeight: FontWeight.w800, height: 1.15)),
             const SizedBox(height: 1),
-            Text(s.$4,
-                style: const TextStyle(color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.w900, height: 1.12)),
+            Text(b.deger,
+                style: TextStyle(
+                    color: b.degerRenk, fontSize: 13, fontWeight: FontWeight.w900, height: 1.12)),
+            if (b.not != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text(b.not!,
+                    style: const TextStyle(color: kSoluk, fontSize: 9, fontWeight: FontWeight.w700, height: 1.15)),
+              ),
           ]),
         ),
       ]),
     );
 
-/// Göl adı türü zaten söylüyorsa (Bafa Gölü, Derince Barajı) türü ayrıca yazma.
-bool golAdiTuruIceriyor(Map g) {
-  final ad = trKucuk('${g['ad'] ?? ''}');
-  return ad.contains('göl') || ad.contains('baraj') || ad.contains('gölet') || ad.contains('lagün');
-}
-
-/// Kutunun yaklaşık yüksekliği (iki sütuna dengeli dağıtmak ve afişi tam doldurmak için).
-double _kutuBoyu(_IlanSatir s) {
-  int satir(String t, int harf) => (t.length / harf).ceil().clamp(1, 6).toInt();
-  final ic = satir(s.$3, 19) * 12.1 + 1 + satir(s.$4, 14) * 15.2;
-  return (ic < 26 ? 26 : ic) + 17 + 2.4;
+double _bilgiBoyu(Bilgi b, {bool genis = false}) {
+  int satir(String t, int harf) => (t.length / harf).ceil().clamp(1, 12).toInt();
+  final k = genis ? 2.1 : 1.0;
+  var ic = satir(b.baslik, (19 * k).round()) * 12.1 + 1 + satir(b.deger, (15 * k).round()) * 14.6;
+  if (b.not != null) ic += 2 + satir(b.not!, (27 * k).round()) * 10.4;
+  return (ic < 24 ? 24 : ic) + 15 + 2.4;
 }
 
 class _IlanAfis extends StatelessWidget {
@@ -3579,57 +3532,88 @@ class _IlanAfis extends StatelessWidget {
   Widget build(BuildContext context) {
     final k = kayit;
     final a = k.analiz ?? const <String, dynamic>{};
+    final p = Map<String, dynamic>.from(k.veri['properties'] ?? {});
     final al = k.alan;
     final nit = (_nitelik(k) ?? 'Tarla').toUpperCase();
     final baslik = al == null ? nit : '${sayi(al)} m² $nit';
-    final satirlar = ilanSatirlari(k, a);
-    // uyarılar: kutularda zaten olan (cephe, eğim) tekrar yazılmaz
-    final uyari = (a['uyarilar'] as List? ?? const [])
-        .map((x) => '$x')
-        .where((u) =>
-            !u.startsWith('Tapu Kadastro') && !u.startsWith('Parselin yanındaki yol') && !u.startsWith('Eğim'))
-        .toList();
+    const ara = 7.0;
 
-    // iki sütun, boşluksuz (her kutu kısa olan sütuna)
-    const ara = 8.0;
-    final sol = <_IlanSatir>[], sag = <_IlanSatir>[];
-    var hSol = 0.0, hSag = 0.0;
-    for (final s in satirlar) {
-      final h = _kutuBoyu(s) + ara;
-      if (hSol <= hSag) {
-        sol.add(s);
-        hSol += h;
-      } else {
-        sag.add(s);
-        hSag += h;
-      }
+    // uygulamadaki listenin aynısı, bölüm bölüm; her bölüm iki sütun
+    final bolumler = <(String, List<Bilgi>)>[];
+    for (final b in bilgiListesi(k, p, a)) {
+      if (bolumler.isEmpty || bolumler.last.$1 != b.bolum) bolumler.add((b.bolum, []));
+      bolumler.last.$2.add(b);
     }
     final nSeri = nufusSerisi(a['koyNufus'] as Map?);
-    var icerikH = (hSol > hSag ? hSol : hSag);
-    if (nSeri.length >= 2) icerikH += 66 + ara;
-    if (uyari.isNotEmpty) {
-      icerikH += 6 + 10 + 14 + uyari.fold<double>(0, (t, u) => t + ((u.length / 48).ceil()) * 15.5 + 3) + 10;
-    }
-    // harita bilgi azsa büyür, çoksa küçülür; yine sığmazsa içerik orantılı küçülür ve genişliği doldurur
-    const altYazi = 30.0, ust = 12.0;
-    var haritaH = _ilanY - altYazi - ust - icerikH;
-    if (haritaH > 360) haritaH = 360;
-    if (haritaH < 210) haritaH = 210;
-    final kalan = _ilanY - altYazi - ust - haritaH;
-    final olcek = icerikH > kalan ? kalan / icerikH : 1.0;
-    final icG = (_ilanG - 24) / olcek;
-    const golge = [Shadow(color: Colors.black, blurRadius: 10), Shadow(color: Colors.black54, blurRadius: 3)];
 
-    Widget sutun(List<_IlanSatir> l) => Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            for (final s in l) ...[_afisKutusu(s), const SizedBox(height: ara)]
-          ],
-        );
+    var icerikH = 0.0;
+    final parcalar = <Widget>[];
+    for (final bl in bolumler) {
+      if (bl.$1 == _nufusBolumu) {
+        parcalar.add(_afisNufusTablosu(nSeri));
+        parcalar.add(const SizedBox(height: ara));
+        icerikH += 66 + ara;
+        continue;
+      }
+      if (bl.$1.isNotEmpty) {
+        parcalar.add(Padding(
+          padding: const EdgeInsets.only(bottom: 4, left: 2),
+          child: Text(bl.$1.toUpperCase(),
+              style: const TextStyle(color: kKehribar, fontSize: 9.5, fontWeight: FontWeight.w900, letterSpacing: 1.3)),
+        ));
+        icerikH += 16;
+      }
+      // notlu (uzun) bilgiler tam genişlik, diğerleri iki sütun
+      final genisler = bl.$2.where((b) => b.not != null).toList();
+      final dar = bl.$2.where((b) => b.not == null).toList();
+      for (final b in genisler) {
+        parcalar.add(_afisBilgiKutusu(b));
+        parcalar.add(const SizedBox(height: ara));
+        icerikH += _bilgiBoyu(b, genis: true) + ara;
+      }
+      final sol = <Bilgi>[], sag = <Bilgi>[];
+      var hSol = 0.0, hSag = 0.0;
+      for (final b in dar) {
+        final h = _bilgiBoyu(b) + ara;
+        if (hSol <= hSag) {
+          sol.add(b);
+          hSol += h;
+        } else {
+          sag.add(b);
+          hSag += h;
+        }
+      }
+      if (dar.isNotEmpty) {
+        Widget sutun(List<Bilgi> l) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              for (final b in l) ...[_afisBilgiKutusu(b), const SizedBox(height: ara)]
+            ]);
+        parcalar.add(Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(child: sutun(sol)),
+          const SizedBox(width: ara),
+          Expanded(child: sutun(sag)),
+        ]));
+        icerikH += hSol > hSag ? hSol : hSag;
+      }
+      parcalar.add(const SizedBox(height: 3));
+      icerikH += 3;
+    }
+
+    // afiş boyu: telefon ekranı oranında (9:16 ile 9:20 arası); harita kalan yere göre
+    const altYazi = 28.0, ust = 10.0, haritaMin = 170.0, haritaMax = 340.0;
+    var afisY = icerikH + haritaMin + altYazi + ust;
+    if (afisY < _ilanY) afisY = _ilanY;
+    if (afisY > _ilanYEnCok) afisY = _ilanYEnCok;
+    var haritaH = afisY - altYazi - ust - icerikH;
+    if (haritaH > haritaMax) haritaH = haritaMax;
+    if (haritaH < haritaMin) haritaH = haritaMin;
+    final kalan = afisY - altYazi - ust - haritaH;
+    final olcek = icerikH > kalan ? kalan / icerikH : 1.0;
+    final icG = (_ilanG - 20) / olcek;
+    const golge = [Shadow(color: Colors.black, blurRadius: 10), Shadow(color: Colors.black54, blurRadius: 3)];
 
     return SizedBox(
       width: _ilanG,
-      height: _ilanY,
+      height: afisY,
       child: DecoratedBox(
         decoration: const BoxDecoration(
           gradient: LinearGradient(
@@ -3687,39 +3671,13 @@ class _IlanAfis extends StatelessWidget {
           const SizedBox(height: ust),
           Expanded(
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
+              padding: const EdgeInsets.symmetric(horizontal: 10),
               child: FittedBox(
                 fit: BoxFit.scaleDown,
                 alignment: Alignment.topCenter,
                 child: SizedBox(
                   width: icG,
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                    Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Expanded(child: sutun(sol)),
-                      const SizedBox(width: ara),
-                      Expanded(child: sutun(sag)),
-                    ]),
-                    if (nSeri.length >= 2) ...[_afisNufusTablosu(nSeri), const SizedBox(height: ara)],
-                    if (uyari.isNotEmpty)
-                      Container(
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: kKehribar.withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(color: kKehribar.withValues(alpha: 0.6)),
-                        ),
-                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          const Text('DİKKAT',
-                              style: TextStyle(color: kKehribar, fontSize: 11, fontWeight: FontWeight.w900, letterSpacing: 1.5)),
-                          for (final u in uyari)
-                            Padding(
-                              padding: const EdgeInsets.only(top: 3),
-                              child: Text('• $u',
-                                  style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w800)),
-                            ),
-                        ]),
-                      ),
-                  ]),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: parcalar),
                 ),
               ),
             ),
