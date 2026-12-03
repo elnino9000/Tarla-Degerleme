@@ -155,8 +155,14 @@ class Tkgm {
           final r = await http
               .get(Uri.parse(adres + yol), headers: _basliklar)
               .timeout(const Duration(seconds: 20));
-          if (r.statusCode == 200 && r.body.trim().isNotEmpty) {
-            return jsonDecode(utf8.decode(r.bodyBytes));
+          final govde = utf8.decode(r.bodyBytes, allowMalformed: true);
+          if (trKucuk(govde).contains('limit')) {
+            TkgmNokta.limitDoldu = true;
+            throw TkgmHatasi(
+                'Tapu Kadastro günlük sorgu limiti doldu. Yarın tekrar dene ya da başka bir internete (ör. mobil veri) geçip dene.');
+          }
+          if (r.statusCode == 200 && govde.trim().isNotEmpty) {
+            return jsonDecode(govde);
           }
           if (r.statusCode == 404 || r.statusCode == 204 ||
               (r.statusCode == 200 && r.body.trim().isEmpty)) {
@@ -1094,7 +1100,7 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
     super.initState();
     _emsalYukle();
     final a = k.analiz;
-    if (a == null || a['surum'] != 24 || a['bitti'] != true) _calistir();
+    if (a == null || a['bitti'] != true || (a['tkgmEksik'] == true && !TkgmNokta.limitDoldu)) _calistir();
   }
 
   void _git(String bolum) {
@@ -1174,6 +1180,8 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
     _saat?.cancel();
     // sayfa kapatılıp yarıda kesildiyse eksik sonuç kaydedilmez; parsel açılınca yeniden analiz edilir
     if (TkgmNokta.durdu) return;
+    // limit dolduysa tapu bilgileri eksik: işaretle, parsel sonra açılınca (limit açılmışsa) yeniden analiz edilir
+    sonuc['tkgmEksik'] = TkgmNokta.limitDoldu;
     k.analiz = sonuc;
     await Gecmis.kaydet(k, basaAl: false);
     if (mounted) {
@@ -1862,6 +1870,11 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
   final al = kayit.alan;
   final l = <Bilgi>[];
 
+  if (a['tkgmEksik'] == true) {
+    l.add(const Bilgi('', Icons.error_rounded, kKirmizi, 'TAPU KADASTRO LİMİTİ',
+        'Günlük sorgu limiti doldu, tapu bilgileri eksik',
+        degerRenk: kKirmizi, not: 'Yarın parseli açınca kendiliğinden yeniden sorgulanır.'));
+  }
   for (final x in (a['sit'] as List? ?? const [])) {
     final ad = '${x['ad'] ?? ''}';
     l.add(Bilgi('', Icons.account_balance_rounded, kKirmizi, 'SİT / KORUMA ALANI',

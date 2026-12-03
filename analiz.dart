@@ -14,7 +14,9 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 
+import 'dart:io';
 import 'package:http/http.dart' as http;
+import 'package:path_provider/path_provider.dart';
 import 'package:latlong2/latlong.dart';
 
 // ---------------------------------------------------------------- yardımcı
@@ -228,6 +230,44 @@ class TkgmNokta {
   static int _ardArdaYanitsiz = 0;
   static int sorguSayisi = 0;
 
+  /// Tapu Kadastro günlük sorgu limiti doldu: bu oturumda başka sorgu gönderilmez.
+  static bool limitDoldu = false;
+
+  /// Bir analizde Tapu Kadastro'ya gidebilecek en çok nokta sorgusu (önbellekten gelenler sayılmaz).
+  static const int butce = 60;
+
+  // nokta sonuçları cihazda saklanır: aynı noktayı tekrar sormaz (yeniden analizlerde limit harcanmaz)
+  static Map<String, dynamic>? _onbellek;
+  static Future<File> _dosya() async =>
+      File('${(await getApplicationSupportDirectory()).path}/tkgm_nokta_onbellek.json');
+  static Future<void> _onbellekYukle() async {
+    if (_onbellek != null) return;
+    try {
+      final f = await _dosya();
+      _onbellek = await f.exists()
+          ? Map<String, dynamic>.from(jsonDecode(await f.readAsString()))
+          : <String, dynamic>{};
+    } catch (_) {
+      _onbellek = <String, dynamic>{};
+    }
+  }
+
+  static Timer? _yazZamanlayici;
+  static void _onbellekYaz() {
+    _yazZamanlayici?.cancel();
+    _yazZamanlayici = Timer(const Duration(seconds: 2), () async {
+      try {
+        final o = _onbellek!;
+        while (o.length > 4000) {
+          o.remove(o.keys.first);
+        }
+        await (await _dosya()).writeAsString(jsonEncode(o));
+      } catch (_) {}
+    });
+  }
+
+  static String _anahtar(LatLng p) => '${p.latitude.toStringAsFixed(5)},${p.longitude.toStringAsFixed(5)}';
+
   /// Sonuç sayfası kapanınca true: kalan tapu sorguları gönderilmez (ana ekrandaki
   /// il/ilçe/mahalle listeleri Tapu Kadastro'da sıraya girip yavaşlamasın).
   static bool durdu = false;
@@ -248,7 +288,25 @@ class TkgmNokta {
       await onceki;
       try {
         if (durdu) return YoklamaSonucu(Yoklama.bilinmiyor, const {}, 0, 'durduruldu');
-        return await _sor(p);
+        await _onbellekYukle();
+        final k = _anahtar(p);
+        final o = _onbellek![k];
+        if (o is Map) {
+          return YoklamaSonucu(Yoklama.values.byName('${o['d']}'),
+              Map<String, dynamic>.from(o['o'] ?? const {}), 200, '', o['g']);
+        }
+        if (limitDoldu) return YoklamaSonucu(Yoklama.bilinmiyor, const {}, 0, 'limit doldu');
+        if (sorguSayisi >= butce) return YoklamaSonucu(Yoklama.bilinmiyor, const {}, 0, 'sorgu sınırı');
+        final r = await _sor(p);
+        if (r.durum != Yoklama.bilinmiyor) {
+          _onbellek![k] = {
+            'd': r.durum.name,
+            if (r.ozellik.isNotEmpty) 'o': r.ozellik,
+            if (r.geometri != null) 'g': r.geometri,
+          };
+          _onbellekYaz();
+        }
+        return r;
       } finally {
         bitti.complete();
       }
@@ -282,16 +340,22 @@ class TkgmNokta {
         kod = r.statusCode;
         final govde = utf8.decode(r.bodyBytes, allowMalformed: true);
         not = govde.length > 120 ? govde.substring(0, 120) : govde;
+        if (trKucuk(govde).contains('limit')) {
+          limitDoldu = true;
+          return YoklamaSonucu(Yoklama.bilinmiyor, const {}, kod, 'Tapu Kadastro günlük sorgu limiti doldu');
+        }
         if (kod == 429 || kod >= 500) {
           if (deneme == 0) await Future.delayed(const Duration(seconds: 2));
           continue;
         }
         if (kod == 200) {
+          if (govde.trim().isEmpty) return YoklamaSonucu(Yoklama.bos, const {}, kod, not);
           dynamic j;
           try {
             j = jsonDecode(govde);
           } catch (_) {
-            return YoklamaSonucu(Yoklama.bos, const {}, kod, not);
+            // JSON olmayan yanıt (hata sayfası vb.) "parsel yok" sayılmaz
+            return YoklamaSonucu(Yoklama.bilinmiyor, const {}, kod, not);
           }
           if (j is Map && j['type'] == 'Feature' && j['properties'] is Map) {
             return YoklamaSonucu(Yoklama.parsel,
@@ -299,8 +363,9 @@ class TkgmNokta {
           }
           return YoklamaSonucu(Yoklama.bos, const {}, kod, not);
         }
-        // 4xx: o noktada parsel yok
-        return YoklamaSonucu(Yoklama.bos, const {}, kod, not);
+        // yalnızca "bulunamadı" yanıtları parsel yok demektir; erişim / yetki hataları bilinmiyor
+        if (kod == 404 || kod == 204 || kod == 400) return YoklamaSonucu(Yoklama.bos, const {}, kod, not);
+        return YoklamaSonucu(Yoklama.bilinmiyor, const {}, kod, not);
       } catch (e) {
         not = e.toString();
       }
@@ -1173,7 +1238,7 @@ class Analiz {
       }
     }
     var lo = q, hi = bos;
-    for (var i = 0; i < 6 && (hi - lo).boy > 2; i++) {
+    for (var i = 0; i < 5 && (hi - lo).boy > 2; i++) {
       final orta = (lo + hi) * 0.5;
       final r = await TkgmNokta.sor(y.geri(orta));
       if (r.durum == Yoklama.bos) {
@@ -1205,7 +1270,7 @@ class Analiz {
       }
     }
     kenarlar.sort((p, q) => q.$1.compareTo(p.$1));
-    final secilen = kenarlar.take(8).toList();
+    final secilen = kenarlar.take(6).toList();
     bool dereUstunde(XY p) {
       for (final su in sular) {
         for (var j = 0; j + 1 < su.length; j++) {
@@ -1215,7 +1280,7 @@ class Analiz {
       return false;
     }
 
-    for (final ek in const [15.0, 35.0, 60.0, 100.0, 160.0, 230.0]) {
+    for (final ek in const [20.0, 50.0, 100.0, 180.0]) {
       final bulunan = <XY>[];
       for (final k in secilen) {
         final p = k.$2 + k.$3 * ek;
@@ -1225,7 +1290,7 @@ class Analiz {
       }
       if (bulunan.isEmpty) continue;
       double? enKisa;
-      for (final p in bulunan.take(3)) {
+      for (final p in bulunan.take(1)) {
         final d = await _kamuKenari(y, parsel, p);
         if (enKisa == null || d < enKisa) enKisa = d;
       }
