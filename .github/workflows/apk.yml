@@ -4,6 +4,10 @@ on:
   workflow_dispatch:
 permissions:
   contents: write
+# aynı anda iki derleme yayın yapıp birbirinin indirme bağlantısını silmesin
+concurrency:
+  group: apk-yayin
+  cancel-in-progress: true
 jobs:
   build:
     runs-on: ubuntu-latest
