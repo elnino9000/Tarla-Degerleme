@@ -4409,6 +4409,7 @@ class _IlanAfis extends StatelessWidget {
 
 /// Göl adı türü zaten söylüyorsa (Bafa Gölü, Derince Barajı) türü ayrıca yazma.
 bool golAdiTuruIceriyor(Map g) {
+  if (g['adsiz'] == true) return false;
   final ad = trKucuk('${g['ad'] ?? ''}');
   return ad.contains('göl') || ad.contains('baraj') || ad.contains('lagün');
 }

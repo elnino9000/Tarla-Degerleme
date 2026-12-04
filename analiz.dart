@@ -572,7 +572,7 @@ class Analiz {
     void Function(Map<String, dynamic>)? ara,
   }) async {
     final s = <String, dynamic>{
-      'surum': 35,
+      'surum': 36,
       'zaman': DateTime.now().toIso8601String(),
       'hatalar': <String>[],
     };
@@ -2357,6 +2357,10 @@ out tags center qt;
   relation[natural=water][name][water~"^(lake|reservoir|lagoon|oxbow)\$"];
   way[natural=water][name][!water];
   relation[natural=water][name][!water];
+  way[natural=water][water=reservoir];
+  relation[natural=water][water=reservoir];
+  way[landuse=reservoir];
+  relation[landuse=reservoir];
 );
 out geom($bb) qt;
 ''', sn: 45);
@@ -2376,12 +2380,30 @@ out geom($bb) qt;
           maxO = math.max(maxO, p[1]);
         }
         if (enYakin > 40) continue;
-        // gölet / havuz gibi küçük sular: en az 500 m boyunda olsun
-        final boy = math.max(
-            (maxA - minA) * 110.574, (maxO - minO) * 111.32 * math.cos(lat * math.pi / 180));
-        if (boy < 0.5) continue;
-        final ad = (t['name:tr'] ?? t['name'] ?? '').toString();
-        final tur = t['water'] == 'reservoir' ? 'Baraj' : (t['water'] == 'lagoon' ? 'Lagün' : 'Göl');
+        // Boyutuna göre eleme yapılmaz: haritada kayıtlı her baraj / gölet olduğu gibi alınır.
+        final ad = (t['name:tr'] ?? t['name'] ?? '').toString().trim();
+        final rezervuar = t['water'] == 'reservoir' || t['landuse'] == 'reservoir';
+        final tur = rezervuar ? 'Baraj / gölet' : (t['water'] == 'lagoon' ? 'Lagün' : 'Göl');
+        if (ad.isEmpty) {
+          // Adı haritaya girilmemiş baraj gölü / gölet: yalnızca 15 km içindekiler, yeri ile birlikte
+          if (enYakin > 15) continue;
+          final merkezA = (minA + maxA) / 2, merkezO = (minO + maxO) / 2;
+          // aynı su için hem natural=water hem landuse=reservoir kaydı olabilir: 300 m içindeki ikinciyi alma
+          final ayni = goller.values.any((g) =>
+              g['adsiz'] == true &&
+              (((g['lat'] as double) - merkezA).abs() * 110.574 < 0.3) &&
+              (((g['lon'] as double) - merkezO).abs() * 88 < 0.3));
+          if (ayni) continue;
+          goller['#${ham['type']}${ham['id']}'] = {
+            'ad': 'Baraj gölü / gölet',
+            'tur': 'haritada adı kayıtlı değil',
+            'km': enYakin,
+            'adsiz': true,
+            'lat': merkezA,
+            'lon': merkezO,
+          };
+          continue;
+        }
         final onceki = goller[ad];
         if (onceki == null || (onceki['km'] as double) > enYakin) {
           goller[ad] = {'ad': ad, 'tur': tur, 'km': enYakin};
@@ -2389,7 +2411,7 @@ out geom($bb) qt;
       }
       final liste = goller.values.toList()
         ..sort((a, b) => (a['km'] as double).compareTo(b['km'] as double));
-      sonuc['goller'] = liste.take(3).toList();
+      sonuc['goller'] = liste.take(6).toList();
     } catch (e) {
       sonuc['golHata'] = true;
       sonuc['goller'] = <Map<String, dynamic>>[];
