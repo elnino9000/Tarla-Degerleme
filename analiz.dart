@@ -26,11 +26,17 @@ String trKucuk(String s) =>
 
 /// "Kocabaş Mahallesi", "KOCABAŞ KÖYÜ" → "kocabaş"
 String adSade(String s) {
-  var t = trKucuk(s);
+  var t = trKucuk(s).replaceAll(RegExp(r'\s*\([^)]*\)\s*'), ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
   for (final ek in [' mahallesi', ' mah.', ' köyü', ' mh.', ' mh', ' köy']) {
     if (t.endsWith(ek)) t = t.substring(0, t.length - ek.length);
   }
   return t.trim();
+}
+
+/// Adın parantez içindeki ikinci hâli ("Gümüşkavak(Kababeledan)" → "kababeledan"), yoksa null.
+String? adParantez(String s) {
+  final p = RegExp(r'\(([^)]+)\)').firstMatch(s)?.group(1);
+  return p == null ? null : adSade(p);
 }
 
 List<List<LatLng>> halkalar(dynamic geometri) {
@@ -566,7 +572,7 @@ class Analiz {
     void Function(Map<String, dynamic>)? ara,
   }) async {
     final s = <String, dynamic>{
-      'surum': 34,
+      'surum': 35,
       'zaman': DateTime.now().toIso8601String(),
       'hatalar': <String>[],
     };
@@ -1118,6 +1124,10 @@ class Analiz {
             break;
           }
         }
+      } catch (_) {}
+      try {
+        final t = await _ilNufusTuik(ilAd);
+        if (t != null) s['ilNufus'] = t;
       } catch (_) {}
       if (s['ilceNufus'] == null) try {
         s['ilceNufus'] = await _nufus(
@@ -1674,6 +1684,8 @@ class Analiz {
 
     const tumYer = {'village', 'hamlet', 'neighbourhood', 'suburb', 'quarter', 'town', 'city'};
     var koy = adla(mahalleAd, tumYer, 30000);
+    final ikinciAd = adParantez(mahalleAd);
+    if (koy == null && ikinciAd != null) koy = adla(ikinciAd, tumYer, 30000);
     for (final q in [
       '$mahalleAd, $ilceAd, $ilAd',
       '${adSade(mahalleAd)}, $ilceAd, $ilAd',
@@ -1683,7 +1695,11 @@ class Analiz {
       if (koy != null) break;
       final n = await adresle(q, 40000);
       // adres servisi başka bir yeri verirse kullanma: adı eşleşmeli
-      if (n != null && _slug(adSade('${n['ad']}')) == _slug(adSade(mahalleAd))) koy = n;
+      if (n != null &&
+          (_slug(adSade('${n['ad']}')) == _slug(adSade(mahalleAd)) ||
+              (ikinciAd != null && _slug(adSade('${n['ad']}')) == _slug(ikinciAd)))) {
+        koy = n;
+      }
     }
     if (koy != null) {
       ekle({...koy, 'ad': mahalleAd}, 'Bağlı olduğu köy / mahalle', 'koy');
@@ -1691,16 +1707,44 @@ class Analiz {
       hata('$mahalleAd köy/mahalle merkezi haritada bulunamadı.');
     }
     final ilceSade = adSade(ilceAd);
+    // adres servisinden gelen yer yalnızca adı tutuyorsa kullanılır
+    Future<Map<String, dynamic>?> adlaAdres(String ad, String sorgu, double enFazla) async {
+      final n = await adresle(sorgu, enFazla);
+      return n != null && _slug(adSade('${n['ad']}')) == _slug(adSade(ad)) ? n : null;
+    }
+
+    // haritadan ada göre ayrıca sor (genel bölge sorgusu yanıt vermediyse)
+    Future<Map<String, dynamic>?> adlaHarita(String ad, double enFazla) async {
+      try {
+        final el = await _overpassGetir(
+            '[out:json][timeout:25];node[place~"^(city|town)\$"]["name"="${ad.replaceAll('"', '')}"](around:${enFazla.round()},${y.lat0},${y.lon0});out qt;',
+            sn: 30);
+        for (final e in el) {
+          if (e is! Map || e['lat'] == null) continue;
+          final p = y.xy((e['lat'] as num).toDouble(), (e['lon'] as num).toDouble());
+          return {'ad': ad, 'lat': (e['lat'] as num).toDouble(), 'lon': (e['lon'] as num).toDouble(),
+                  'kusM': noktaParsel(p, parsel), 'place': 'town'};
+        }
+      } catch (_) {}
+      return null;
+    }
+
     Map<String, dynamic>? ilceM;
     if (ilceSade != 'merkez') {
       ilceM = adla(ilceAd, {'town', 'city', 'village', 'suburb'}, 150000) ??
-          await adresle('$ilceAd, $ilAd', 150000);
+          await adlaHarita(ilceAd, 150000) ??
+          await adlaAdres(ilceAd, '$ilceAd, $ilAd', 150000);
     }
-    final ilM = adla(ilAd, {'city', 'town'}, 300000) ?? await adresle('$ilAd, Türkiye', 300000);
+    final ilM = adla(ilAd, {'city', 'town'}, 300000) ??
+        await adlaHarita(ilAd, 300000) ??
+        await adlaAdres(ilAd, '$ilAd, Türkiye', 300000);
     if (ilceM != null) {
       ekle(ilceM, 'İlçe merkezi', 'ilce');
-    } else if (ilM != null) {
-      ekle(ilM, 'İlçe merkezi (il merkezinde)', 'ilce');
+    } else if (ilceSade == 'merkez' && ilM != null) {
+      // ilçenin adı gerçekten "Merkez" ise merkezi il merkezidir
+      ekle(ilM, 'İlçe merkezi (il merkezi)', 'ilce');
+    } else {
+      hata('$ilceAd ilçe merkezi haritada bulunamadı (il merkezi onun yerine konmadı).');
     }
     if (ilM != null) ekle(ilM, 'İl merkezi', 'il');
     final digerIlce = ilceAdlari.map(adSade).where((a) => a != ilceSade && a != 'merkez').toSet();
@@ -1847,6 +1891,22 @@ class Analiz {
     return enIyi;
   }
 
+  /// İl nüfusu: TÜİK ADNKS (nufusune.com il sayfası), en güncel yıl.
+  static Future<Map<String, dynamic>?> _ilNufusTuik(String il) async {
+    final ilS = _slug(il);
+    if (ilS.isEmpty) return null;
+    final url = 'https://www.nufusune.com/$ilS-nufusu';
+    final r = await http.get(Uri.parse(url), headers: const {
+      'User-Agent': 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124 Mobile Safari/537.36',
+      'Accept-Language': 'tr-TR,tr;q=0.9',
+    }).timeout(const Duration(seconds: 15));
+    if (r.statusCode != 200) return null;
+    final yillar = _yilTablosu(utf8.decode(r.bodyBytes, allowMalformed: true));
+    if (yillar.isEmpty) return null;
+    final son = yillar.keys.reduce(math.max);
+    return {'nufus': yillar[son], 'yil': '$son', 'kaynak': 'TÜİK ADNKS (nufusune.com)', 'url': url};
+  }
+
   /// İlçe nüfusu: TÜİK ADNKS (nufusune.com ilçe sayfası), en güncel yıl.
   static Future<Map<String, dynamic>?> _ilceNufusTuik(String il, String ilce) async {
     final ilS = _slug(il);
@@ -1910,6 +1970,7 @@ class Analiz {
       'Accept-Language': 'tr-TR,tr;q=0.9',
     };
     final ad = mahalle
+        .replaceAll(RegExp(r'\s*\([^)]*\)'), '')
         .replaceAll(RegExp(r'\s+(köyü|köy|koyu|mahallesi|mahalle|mah\.?)$', caseSensitive: false), '')
         .trim();
     final ilS = _slug(il), adS = _slug(ad);

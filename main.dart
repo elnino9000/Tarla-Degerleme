@@ -2054,7 +2054,10 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
       ? a['koyNufus'] as Map?
       : grup == 'ilce'
           ? a['ilceNufus'] as Map?
-          : null;
+          : grup == 'il'
+              ? a['ilNufus'] as Map?
+              : null;
+  String nufusTuru(String grup) => grup == 'ilce' ? 'ilçe nüfusu' : grup == 'il' ? 'il nüfusu' : 'nüfus';
   for (final m in (a['merkezler'] as List? ?? const [])) {
     final grup = '${m['grup']}';
     final n = (grup == 'koy' && seri.length >= 2) ? null : nufusOf(grup);
@@ -2064,7 +2067,7 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
     final yil = int.tryParse('${n?['yil'] ?? ''}');
     final nufus = n == null
         ? ''
-        : ' · nüfus ${sayi(n['nufus'] as num)}${yil == null ? '' : ' ($yil)'}'
+        : ' · ${nufusTuru(grup)} ${sayi(n['nufus'] as num)}${yil == null ? '' : ' ($yil)'}'
             '${n['onceki'] == null || n['okuma'] != 3 ? '' : ' · ${n['oncekiYil']}: ${sayi(n['onceki'] as num)}'}';
     final metre = sayiOku(m['yolM']) ?? sayiOku(m['kusM']) ?? double.infinity;
     konum.add((metre, Bilgi(
