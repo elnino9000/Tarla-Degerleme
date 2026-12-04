@@ -572,7 +572,7 @@ class Analiz {
     void Function(Map<String, dynamic>)? ara,
   }) async {
     final s = <String, dynamic>{
-      'surum': 36,
+      'surum': 37,
       'zaman': DateTime.now().toIso8601String(),
       'hatalar': <String>[],
     };
@@ -649,6 +649,7 @@ class Analiz {
     double? hat, ormanM, demiryoluM, dere;
     String? dereAd;
     final suListe = <Map<String, dynamic>>[];
+    final suUclar = <List<XY>>[];
     final altyapi = <Map<String, dynamic>>[];
     final sitler = <Map<String, dynamic>>[];
     final projeler = <Map<String, dynamic>>[];
@@ -857,13 +858,17 @@ class Analiz {
           if (c.length >= 2) {
             sular.add(c);
             final (d, _) = cizgiParsel(c, parsel);
-            const turAdi = {'river': 'Nehir / çay', 'stream': 'Dere', 'canal': 'Kanal', 'ditch': 'Arık / hendek'};
+            const turAdi = {
+              'river': 'Nehir / çay', 'stream': 'Dere', 'canal': 'Kanal', 'ditch': 'Arık / hendek',
+              'drain': 'Tahliye kanalı',
+            };
             suListe.add({
               'tur': turAdi[t['waterway']] ?? 'Su yolu',
-              'ad': (t['name:tr'] ?? t['name'] ?? '').toString(),
+              'ad': (t['name:tr'] ?? t['name'] ?? '').toString().trim(),
               'm': d,
               'mevsimlik': t['intermittent'] == 'yes',
             });
+            suUclar.add([c.first, c.last]);
             if (dere == null || d < dere) {
               dere = d;
               dereAd = t['name']?.toString();
@@ -941,18 +946,33 @@ class Analiz {
     if (ormanM != null) s['orman'] = ormanM;
     if (demiryoluM != null) s['demiryolu'] = demiryoluM;
     if (dere != null) s['dere'] = {'m': dere, if (dereAd != null) 'ad': dereAd};
-    // su yolları: aynı ad ya da aynı türün tekrarlarını at, yakından uzağa
-    suListe.sort((a, b) => (a['m'] as double).compareTo(b['m'] as double));
-    final suSon = <Map<String, dynamic>>[];
-    for (final w in suListe) {
-      final ad = w['ad'] as String;
-      if (ad.isNotEmpty && suSon.any((x) => x['ad'] == ad)) continue;
-      if (ad.isEmpty && suSon.where((x) => x['tur'] == w['tur'] && (x['ad'] as String).isEmpty).isNotEmpty) {
-        continue;
+    // su yolları (3 km): hiçbiri elenmez. Haritada bir dere birden çok parça hâlinde kayıtlıdır;
+    // adlı parçalar adına göre, adsız parçalar uç uca bağlı oldukları (aynı akarsu) için birleştirilir.
+    final kok = List<int>.generate(suListe.length, (i) => i);
+    int suKok(int i) => kok[i] == i ? i : (kok[i] = suKok(kok[i]));
+    for (var i = 0; i < suListe.length; i++) {
+      for (var j = i + 1; j < suListe.length; j++) {
+        final ai = suListe[i]['ad'] as String, aj = suListe[j]['ad'] as String;
+        var ayni = false;
+        if (ai.isNotEmpty || aj.isNotEmpty) {
+          ayni = ai == aj;
+        } else if (suListe[i]['tur'] == suListe[j]['tur']) {
+          for (final p in suUclar[i]) {
+            for (final q in suUclar[j]) {
+              if ((p - q).boy < 2) ayni = true;
+            }
+          }
+        }
+        if (ayni) kok[suKok(i)] = suKok(j);
       }
-      suSon.add(w);
-      if (suSon.length >= 5) break;
     }
+    final gruplar = <int, Map<String, dynamic>>{};
+    for (var i = 0; i < suListe.length; i++) {
+      final w = suListe[i];
+      final g = gruplar[suKok(i)];
+      if (g == null || (g['m'] as double) > (w['m'] as double)) gruplar[suKok(i)] = w;
+    }
+    final suSon = gruplar.values.toList()..sort((a, b) => (a['m'] as double).compareTo(b['m'] as double));
     s['sular'] = suSon;
     final asfaltlar = yollar.where((e) => asfaltMi(e.tags)).toList();
     final erisim = <String, dynamic>{'durum': 'bekliyor'};
@@ -2176,7 +2196,7 @@ out tags geom qt;
 out tags center qt;
 way[railway~"^(rail|light_rail)\$"](around:5000,$a);
 out tags geom qt;
-way[waterway~"^(river|stream|canal|ditch)\$"](around:3000,$a);
+way[waterway~"^(river|stream|canal|ditch|drain)\$"](around:3000,$a);
 out tags geom qt;
 way[landuse=forest](around:800,$a);
 out tags geom qt;
@@ -2347,23 +2367,33 @@ out tags center qt;
       sonuc['denizHata'] = true;
     }
 
-    // ---- göller ve barajlar (40 km)
+    // ---- içinde su olan her yer: göl, baraj, gölet, havuz (15 km içinde adlı adsız hepsi),
+    //      adlı büyük göller / barajlar (40 km) ve adlı nehirler (20 km; 3 km içindekiler zaten dereler listesinde)
     try {
       final bb = kutu(40000);
+      final a = '${lat.toStringAsFixed(6)},${lon.toStringAsFixed(6)}';
       final el = await _overpassGetir('''
-[out:json][timeout:45][bbox:$bb];
+[out:json][timeout:60][bbox:$bb];
 (
   way[natural=water][name][water~"^(lake|reservoir|lagoon|oxbow)\$"];
   relation[natural=water][name][water~"^(lake|reservoir|lagoon|oxbow)\$"];
   way[natural=water][name][!water];
   relation[natural=water][name][!water];
-  way[natural=water][water=reservoir];
-  relation[natural=water][water=reservoir];
-  way[landuse=reservoir];
-  relation[landuse=reservoir];
+  way[landuse=reservoir][name];
+  relation[landuse=reservoir][name];
+  way[natural=water](around:15000,$a);
+  relation[natural=water](around:15000,$a);
+  way[landuse=reservoir](around:15000,$a);
+  relation[landuse=reservoir](around:15000,$a);
+  way[waterway=river][name](around:20000,$a);
 );
 out geom($bb) qt;
-''', sn: 45);
+''', sn: 60);
+      const suTurleri = {
+        'reservoir': 'Baraj / gölet', 'pond': 'Gölet / havuz', 'lake': 'Göl', 'lagoon': 'Lagün',
+        'oxbow': 'Göl', 'basin': 'Havuz', 'wastewater': 'Atık su havuzu', 'fishpond': 'Balık havuzu',
+        'reflecting_pool': 'Süs havuzu',
+      };
       final goller = <String, Map<String, dynamic>>{};
       for (final ham in el) {
         if (ham is! Map) continue;
@@ -2380,12 +2410,23 @@ out geom($bb) qt;
           maxO = math.max(maxO, p[1]);
         }
         if (enYakin > 40) continue;
-        // Boyutuna göre eleme yapılmaz: haritada kayıtlı her baraj / gölet olduğu gibi alınır.
         final ad = (t['name:tr'] ?? t['name'] ?? '').toString().trim();
-        final rezervuar = t['water'] == 'reservoir' || t['landuse'] == 'reservoir';
-        final tur = rezervuar ? 'Baraj / gölet' : (t['water'] == 'lagoon' ? 'Lagün' : 'Göl');
+        // Boyutuna göre eleme yapılmaz; tür, haritadaki kaydın kendisinden alınır.
+        if (t['waterway'] == 'river') {
+          if (enYakin <= 3 || enYakin > 20 || ad.isEmpty) continue; // 3 km içi: dereler listesinde
+          final anahtar = 'nehir:$ad';
+          final onceki = goller[anahtar];
+          if (onceki == null || (onceki['km'] as double) > enYakin) {
+            goller[anahtar] = {'ad': ad, 'tur': 'Nehir / çay', 'km': enYakin};
+          }
+          continue;
+        }
+        final w = t['water']?.toString();
+        // akarsu yatağı alanları dere / nehir çizgisi olarak zaten sayılıyor
+        if (w != null && RegExp(r'^(river|stream|canal|ditch|drain|stream_pool|rapids)$').hasMatch(w)) continue;
+        final tur = t['landuse'] == 'reservoir' ? 'Baraj / gölet' : (suTurleri[w] ?? 'Göl / su yüzeyi');
         if (ad.isEmpty) {
-          // Adı haritaya girilmemiş baraj gölü / gölet: yalnızca 15 km içindekiler, yeri ile birlikte
+          // Adı haritaya girilmemiş su: 15 km içindekilerin hepsi, "adı kayıtlı değil" notuyla
           if (enYakin > 15) continue;
           final merkezA = (minA + maxA) / 2, merkezO = (minO + maxO) / 2;
           // aynı su için hem natural=water hem landuse=reservoir kaydı olabilir: 300 m içindeki ikinciyi alma
@@ -2395,8 +2436,8 @@ out geom($bb) qt;
               (((g['lon'] as double) - merkezO).abs() * 88 < 0.3));
           if (ayni) continue;
           goller['#${ham['type']}${ham['id']}'] = {
-            'ad': 'Baraj gölü / gölet',
-            'tur': 'haritada adı kayıtlı değil',
+            'ad': tur == 'Baraj / gölet' ? 'Baraj gölü / gölet' : tur,
+            'tur': 'adı haritada kayıtlı değil',
             'km': enYakin,
             'adsiz': true,
             'lat': merkezA,
@@ -2411,7 +2452,10 @@ out geom($bb) qt;
       }
       final liste = goller.values.toList()
         ..sort((a, b) => (a['km'] as double).compareTo(b['km'] as double));
-      sonuc['goller'] = liste.take(6).toList();
+      // 15 km içindekilerin hepsi; daha uzaktakilerden en yakın 3 adlı göl / baraj / nehir
+      final yakin = liste.where((g) => (g['km'] as double) <= 15).toList();
+      final uzak = liste.where((g) => (g['km'] as double) > 15).take(3);
+      sonuc['goller'] = [...yakin, ...uzak];
     } catch (e) {
       sonuc['golHata'] = true;
       sonuc['goller'] = <Map<String, dynamic>>[];

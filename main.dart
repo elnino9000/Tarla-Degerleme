@@ -2663,7 +2663,7 @@ String koyYerlesimYazisi(Map? k) {
 String suYazisi(Map w) {
   final ad = (w['ad'] ?? '').toString();
   final ms = w['mevsimlik'] == true ? ' (mevsimlik)' : '';
-  return '${mesafe(w['m'])} · ${w['tur']}${ad.isEmpty ? '' : ' – $ad'}$ms';
+  return '${mesafe(w['m'])} · ${w['tur']}${ad.isEmpty ? ' – adı haritada kayıtlı değil' : ' – $ad'}$ms';
 }
 
 String altyapiOzet(Map? a, String grup, bool bitti) {
