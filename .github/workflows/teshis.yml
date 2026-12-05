@@ -39,8 +39,8 @@ jobs:
             return min(hav(lat,lon,x['lat'],x['lon']) for x in g), round(max((max(la)-min(la))*110.6,(max(lo)-min(lo))*85)*1000)
           a=f'{lat},{lon}'
           lat,lon=40.03830529411765,26.91897411764706; a=f'{lat},{lon}'
-          for q in [f'[out:json][timeout:90];(way[natural=water](around:11000,{a});relation[natural=water](around:11000,{a});way[landuse=reservoir](around:11000,{a}););out geom;',
-                    f'[out:json][timeout:90];way[waterway=dam](around:12000,{a});out geom;',
+          for q in [f'[out:json][timeout:90];(way[natural=water](around:7000,{a});way[landuse=reservoir](around:7000,{a}););out geom;',
+                    f'[out:json][timeout:90];nwr[landuse~"^(quarry|landfill|industrial)$"](around:7000,{a});out geom;',
                     f'[out:json][timeout:90];(way[natural=water][name](around:27000,{a});relation[natural=water][name](around:27000,{a}););out center;']:
             time.sleep(3)
             el=ovp(q)
