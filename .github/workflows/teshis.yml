@@ -1,0 +1,55 @@
+name: teshis
+on: workflow_dispatch
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          python3 - <<'P'
+          import json,math,urllib.request,urllib.parse,time
+          lat,lon=40.397262,27.806648
+          def hav(a1,o1,a2,o2):
+            R=6371;dl=math.radians(a2-a1);do=math.radians(o2-o1)
+            x=math.sin(dl/2)**2+math.cos(math.radians(a1))*math.cos(math.radians(a2))*math.sin(do/2)**2
+            return 2*R*math.asin(math.sqrt(x))
+          def ovp(q):
+            for s in ['https://overpass-api.de/api/interpreter','https://maps.mail.ru/osm/tools/overpass/api/interpreter','https://overpass.kumi.systems/api/interpreter']:
+              t0=time.time()
+              try:
+                r=json.loads(urllib.request.urlopen(urllib.request.Request(s,data=urllib.parse.urlencode({'data':q}).encode(),headers={'User-Agent':'TarlaAnalizTeshis/1.0'}),timeout=60).read())['elements']
+                print('OVP ok',s,round(time.time()-t0),'sn'); return r
+              except Exception as e: print('OVP hata',s,round(time.time()-t0),'sn',e)
+            return []
+          a=f'{lat},{lon}'
+          q=f'''[out:json][timeout:40];(
+            nwr[amenity~"^(school|fuel|bus_station|marketplace|public_bath)$"](around:15000,{a});
+            nwr[shop~"^(supermarket|convenience)$"](around:3000,{a});
+            nwr[amenity~"^(clinic|doctors)$"](around:5000,{a});nwr[healthcare=centre](around:5000,{a});
+            nwr[tourism=camp_site](around:5000,{a});nwr[natural=hot_spring](around:30000,{a});
+            nwr[landuse~"^(quarry|military)$"](around:10000,{a});nwr[man_made=wastewater_plant](around:10000,{a});
+            nwr[power=plant](around:20000,{a});nwr[amenity=prison](around:30000,{a});
+          );out center qt;'''
+          best={}
+          for e in ovp(q):
+            t=e.get('tags',{}); c=e.get('center') or e
+            if 'lat' not in c: continue
+            d=hav(lat,lon,c['lat'],c['lon'])
+            k=next((t[x]+':'+x for x in ['amenity','shop','healthcare','tourism','natural','landuse','man_made','power'] if x in t),'?')
+            if k not in best or best[k][0]>d: best[k]=(round(d,2),t.get('name',''),t.get('plant:source',''))
+          for k,v in sorted(best.items(),key=lambda x:x[1][0]): print('YER',k,v)
+          U={'User-Agent':'Mozilla/5.0'}
+          cfg=json.loads(urllib.request.urlopen(urllib.request.Request('https://s3-us-west-2.amazonaws.com/config.maptiles.arcgis.com/waybackconfig.json',headers=U),timeout=30).read())
+          ks=sorted(cfg.keys(),key=int); print('WB adet',len(ks)); 
+          for k in ks[:2]+ks[-2:]: print('WB',k,cfg[k])
+          z=17; n=2**z; col=int((lon+180)/360*n); row=int((1-math.log(math.tan(math.radians(lat))+1/math.cos(math.radians(lat)))/math.pi)/2*n)
+          seen=set()
+          for k in ks:
+            try:
+              tm=json.loads(urllib.request.urlopen(urllib.request.Request(f'https://wayback.maptiles.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tilemap/{k}/{z}/{row}/{col}',headers=U),timeout=20).read())
+              s=tm.get('select',[k])[0] if tm.get('select') else k
+              if s not in seen: seen.add(s); print('TILEMAP rel',k,'->',s,cfg.get(str(s),{}).get('itemTitle'))
+            except Exception as e: print('TM hata',k,e); break
+          for s in list(seen)[:2]:
+            u=f'https://wayback.maptiles.arcgis.com/arcgis/rest/services/World_Imagery/WMTS/1.0.0/default028mm/MapServer/tile/{s}/{z}/{row}/{col}'
+            r=urllib.request.urlopen(urllib.request.Request(u,headers=U),timeout=20); print('TILE',s,r.status,r.headers.get('Content-Type'),len(r.read()))
+          P
