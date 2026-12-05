@@ -14,7 +14,7 @@ jobs:
             for f in l['features']:
               t=f['properties']['text'].lower().replace('i̇','i')
               if t.startswith(ad): return f['properties']['id'],f['properties']['text']
-          pass
+          lat,lon=40.03830529411765,26.91897411764706
           #il=bul(get(A+'idariYapi/ilListe'),'çanakkale'); ilce=bul(get(A+f'idariYapi/ilceListe/{il[0]}'),'çan')
           #mah=bul(get(A+f'idariYapi/mahalleListe/{ilce[0]}'),'bahad'); print(il,ilce,mah)
           #p=get(A+f'parsel/{mah[0]}/0/80'); print('TAPU',{k:p['properties'][k] for k in ['alan','nitelik','mevkii','adaNo','parselNo']})
