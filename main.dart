@@ -582,7 +582,10 @@ List<Widget> _golDenizSatirlari(Map a, Widget Function(String) altBaslik) {
     return l;
   }
   final deniz = sayiOku(gd['denizKm']);
-  if (deniz != null) l.add(satir(Icons.sailing_rounded, kMavi, 'Deniz', 'En yakın kıyı', deniz));
+  if (deniz != null && (gd['denizYaklasik'] != true || deniz >= 3)) {
+    l.add(satir(Icons.sailing_rounded, kMavi, 'Deniz',
+        gd['denizYaklasik'] == true ? 'En yakın kıyı (yaklaşık)' : 'En yakın kıyı', deniz));
+  }
   for (final g in (gd['goller'] as List? ?? const [])) {
     l.add(satir(Icons.water_rounded, const Color(0xFF3DD6F5), '${g['ad']}', '${g['tur']}',
         sayiOku(g['km']) ?? 0));
@@ -2089,7 +2092,7 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
   if (sayiOku(gd?['denizKm']) != null) {
     konum.add((sayiOku(gd!['denizKm'])! * 1000,
         Bilgi(kb, Icons.sailing_rounded, kMavi, 'Deniz',
-            '${_kmYaz(gd['denizKm'])} kuş uçuşu${gd['denizYaklasik'] == true ? ' (yaklaşık)' : ''}')));
+            denizYazisi(gd))));
   }
   for (final gl in (gd?['goller'] as List? ?? const [])) {
     konum.add(((sayiOku(gl['km']) ?? 0) * 1000,
@@ -3597,7 +3600,7 @@ String paylasimMetni(Kayit k) {
     if (_egimKisa(a) != '—') b.writeln('⛰️ Eğim: ${_egimKisa(a)}');
     final gd = a['golDeniz'] as Map?;
     final dz = sayiOku(gd?['denizKm']);
-    if (dz != null) b.writeln('🌊 Denize: ${sayi(dz, ondalik: dz < 10 ? 1 : 0)} km (kuş uçuşu)');
+    if (dz != null) b.writeln('🌊 Deniz: ${denizYazisi(gd!)}');
     for (final g in (gd?['goller'] as List? ?? const []).take(1)) {
       b.writeln('🏞️ ${g['ad']}: ${sayi(sayiOku(g['km']) ?? 0, ondalik: 1)} km (kuş uçuşu)');
     }
@@ -4411,7 +4414,8 @@ class _IlanAfis extends StatelessWidget {
 bool golAdiTuruIceriyor(Map g) {
   if (g['adsiz'] == true) return false;
   final ad = trKucuk('${g['ad'] ?? ''}');
-  return ad.contains('göl') || ad.contains('baraj') || ad.contains('lagün');
+  return ad.contains('göl') || ad.contains('baraj') || ad.contains('lagün') || ad.contains('dere') ||
+      ad.contains('çay') || ad.contains('nehir') || ad.contains('ırmak');
 }
 
 /// Paylaşılacak afiş(ler).
@@ -5073,4 +5077,14 @@ class _GecmisSatiri extends StatelessWidget {
       ),
     );
   }
+}
+
+
+/// Deniz uzaklığı. Harita sunucusu yanıt vermediyse uygulamadaki kaba kıyı çizgisi kullanılır;
+/// onun yanılma payı 1-2 km olabildiği için yakın mesafede sayı verilmez.
+String denizYazisi(Map gd) {
+  final km = sayiOku(gd['denizKm']) ?? 0;
+  if (gd['denizYaklasik'] != true) return '${_kmYaz(km)} kuş uçuşu';
+  if (km < 3) return "3 km'den yakın · kuş uçuşu (yaklaşık; kesin ölçüm için yenile)";
+  return 'yaklaşık ${km.round()} km kuş uçuşu';
 }

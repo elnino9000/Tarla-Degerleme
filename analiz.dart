@@ -572,7 +572,7 @@ class Analiz {
     void Function(Map<String, dynamic>)? ara,
   }) async {
     final s = <String, dynamic>{
-      'surum': 38,
+      'surum': 39,
       'zaman': DateTime.now().toIso8601String(),
       'hatalar': <String>[],
     };
@@ -1730,6 +1730,8 @@ class Analiz {
     // adres servisinden gelen yer yalnızca adı tutuyorsa kullanılır
     Future<Map<String, dynamic>?> adlaAdres(String ad, String sorgu, double enFazla) async {
       final n = await adresle(sorgu, enFazla);
+      // il / bölge sınırının ortası bir yerleşim merkezi değildir
+      if (n != null && const {'province', 'state', 'region', 'county'}.contains(n['adresTipi'])) return null;
       return n != null && _slug(adSade('${n['ad']}')) == _slug(adSade(ad)) ? n : null;
     }
 
@@ -2129,7 +2131,7 @@ SELECT ?item WHERE {
     final r = await http.get(
         Uri.https('nominatim.openstreetmap.org', '/search', {
           'format': 'jsonv2',
-          'limit': '1',
+          'limit': '5',
           'countrycodes': 'tr',
           'accept-language': 'tr',
           'q': sorgu,
@@ -2138,11 +2140,18 @@ SELECT ?item WHERE {
     if (r.statusCode != 200) return null;
     final j = jsonDecode(utf8.decode(r.bodyBytes));
     if (j is! List || j.isEmpty) return null;
-    final e = j.first as Map;
+    // il / ilçe adı sorulduğunda servis bazen yerleşimin kendisi yerine il sınırının ortasını verir:
+    // yerleşim (place) kaydı varsa o seçilir
+    final e = (j.firstWhere((x) => x is Map && x['category'] == 'place', orElse: () => j.first)) as Map;
     final lat = double.tryParse('${e['lat']}');
     final lon = double.tryParse('${e['lon']}');
     if (lat == null || lon == null) return null;
-    return {'ad': (e['name'] ?? sorgu.split(',').first).toString(), 'lat': lat, 'lon': lon};
+    return {
+      'ad': (e['name'] ?? sorgu.split(',').first).toString(),
+      'lat': lat,
+      'lon': lon,
+      'adresTipi': '${e['addresstype'] ?? ''}',
+    };
   }
 
   static List<List<double>> _cizgiKaydi(List<XY> c, Yerel y) {
@@ -2339,7 +2348,24 @@ out tags center qt;
             }
           }
           if (enYakin != null && enYakin <= 50) sonuc['denizKm'] = enYakin;
-        } catch (_) {}
+        } catch (_) {
+          // harita sunucuları yoğun: biraz bekleyip bir kez daha dene
+          try {
+            await Future.delayed(const Duration(seconds: 6));
+            final bb = kutu((neKm + 3) * 1000);
+            final el = await _overpassGetir('[out:json][timeout:30][bbox:$bb];way[natural=coastline];out geom($bb) qt;',
+                sn: 35);
+            double? enYakin;
+            for (final ham in el) {
+              if (ham is! Map) continue;
+              for (final p in noktalar(ham)) {
+                final d = km(p[0], p[1]);
+                if (enYakin == null || d < enYakin) enYakin = d;
+              }
+            }
+            if (enYakin != null && enYakin <= 50) sonuc['denizKm'] = enYakin;
+          } catch (_) {}
+        }
         if (sonuc['denizKm'] == null && neKm <= 50) {
           sonuc['denizKm'] = neKm;
           sonuc['denizYaklasik'] = true; // Natural Earth 1:10M kıyı çizgisi
@@ -2367,8 +2393,9 @@ out tags center qt;
       sonuc['denizHata'] = true;
     }
 
-    // ---- içinde su olan her yer: göl, baraj, gölet, havuz (15 km içinde adlı adsız hepsi),
-    //      adlı büyük göller / barajlar (40 km) ve adlı nehirler (20 km; 3 km içindekiler zaten dereler listesinde)
+    // ---- su kaynakları: adlı baraj / göl / gölet (15 km içi hepsi, ötesi en yakın 3), adlı nehirler (20 km),
+    //      10 km içindeki her baraj seddesi (adlı adsız), adsız göller yalnızca gerçek göl boyundaysa (250 m+).
+    //      Havuzlar ve atık su / arıtma havuzları su kaynağı sayılmaz.
     try {
       final bb = kutu(40000);
       final a = '${lat.toStringAsFixed(6)},${lon.toStringAsFixed(6)}';
@@ -2381,21 +2408,23 @@ out tags center qt;
   relation[natural=water][name][!water];
   way[landuse=reservoir][name];
   relation[landuse=reservoir][name];
-  way[natural=water](around:15000,$a);
-  relation[natural=water](around:15000,$a);
-  way[landuse=reservoir](around:15000,$a);
-  relation[landuse=reservoir](around:15000,$a);
+  way[natural=water](around:10000,$a);
+  relation[natural=water](around:10000,$a);
+  way[landuse=reservoir](around:10000,$a);
+  relation[landuse=reservoir](around:10000,$a);
+  way[waterway=dam](around:10000,$a);
   way[waterway=river][name](around:20000,$a);
 );
 out geom($bb) qt;
 ''', sn: 60);
-      // Yalnızca doğal ya da baraj / gölet türü sular. Havuzlar (süs, yüzme, yangın, balık),
-      // atık su / arıtma havuzları ve beton havzalar su kaynağı sayılmaz, gösterilmez.
       const suTurleri = {
         'reservoir': 'Baraj / gölet', 'pond': 'Gölet', 'lake': 'Göl', 'lagoon': 'Lagün', 'oxbow': 'Göl',
       };
       final havuzAdi = RegExp(r'havuz|atık ?su|atiksu|arıtma|aritma|yüzme|pool|lagünü', caseSensitive: false);
       final goller = <String, Map<String, dynamic>>{};
+      final sular = <Map<String, dynamic>>[]; // adsız su yüzeyleri (sedde eşleştirmesi için)
+      final seddeler = <Map<String, dynamic>>[];
+      final adliSular = <List<List<double>>>[];
       for (final ham in el) {
         if (ham is! Map) continue;
         final t = ham['tags'] is Map ? Map<String, dynamic>.from(ham['tags']) : <String, dynamic>{};
@@ -2411,8 +2440,12 @@ out geom($bb) qt;
           maxO = math.max(maxO, p[1]);
         }
         if (enYakin > 40) continue;
+        final boyKm = math.max((maxA - minA) * 110.574, (maxO - minO) * 111.32 * math.cos(lat * math.pi / 180));
         final ad = (t['name:tr'] ?? t['name'] ?? '').toString().trim();
-        // Boyutuna göre eleme yapılmaz; tür, haritadaki kaydın kendisinden alınır.
+        if (t['waterway'] == 'dam') {
+          if (enYakin <= 10) seddeler.add({'ad': ad, 'km': enYakin, 'n': l});
+          continue;
+        }
         if (t['waterway'] == 'river') {
           if (enYakin <= 3 || enYakin > 20 || ad.isEmpty) continue; // 3 km içi: dereler listesinde
           final anahtar = 'nehir:$ad';
@@ -2423,46 +2456,64 @@ out geom($bb) qt;
           continue;
         }
         final w = t['water']?.toString();
-        // akarsu yatağı alanları dere / nehir çizgisi olarak zaten sayılıyor
-        if (w != null && RegExp(r'^(river|stream|canal|ditch|drain|stream_pool|rapids)$').hasMatch(w)) continue;
-        if (w != null && t['landuse'] != 'reservoir' && !suTurleri.containsKey(w)) continue; // havuz, atık su...
+        // akarsu yatağı alanları dere / nehir çizgisi olarak zaten sayılıyor; havuz, atık su vb. su kaynağı değil
+        if (w != null && t['landuse'] != 'reservoir' && !suTurleri.containsKey(w)) continue;
         if (ad.isNotEmpty && havuzAdi.hasMatch(ad)) continue;
         final tur = t['landuse'] == 'reservoir' ? 'Baraj / gölet' : (suTurleri[w] ?? 'Göl');
         if (ad.isEmpty) {
-          // Adı haritaya girilmemiş baraj gölü / gölet / göl: 5 km içindekiler (sonra en yakın 2'si alınır)
-          if (enYakin > 5) continue;
-          final merkezA = (minA + maxA) / 2, merkezO = (minO + maxO) / 2;
-          // aynı su için hem natural=water hem landuse=reservoir kaydı olabilir: 300 m içindeki ikinciyi alma
-          final ayni = goller.values.any((g) =>
-              g['adsiz'] == true &&
-              (((g['lat'] as double) - merkezA).abs() * 110.574 < 0.3) &&
-              (((g['lon'] as double) - merkezO).abs() * 88 < 0.3));
-          if (ayni) continue;
-          goller['#${ham['type']}${ham['id']}'] = {
-            'ad': tur == 'Baraj / gölet' ? 'Baraj gölü / gölet' : tur,
-            'tur': 'adı haritada kayıtlı değil',
-            'km': enYakin,
-            'adsiz': true,
-            'lat': merkezA,
-            'lon': merkezO,
-          };
+          if (enYakin <= 10) sular.add({'km': enYakin, 'n': l, 'boy': boyKm, 'tur': tur});
           continue;
         }
+        adliSular.add(l);
         final onceki = goller[ad];
         if (onceki == null || (onceki['km'] as double) > enYakin) {
           goller[ad] = {'ad': ad, 'tur': tur, 'km': enYakin};
         }
       }
+      // iki şekil birbirine 300 m'den yakın mı (sedde ile göl yüzeyi)
+      bool yakin(List<List<double>> x, List<List<double>> y) {
+        for (final p in x) {
+          for (final q in y) {
+            if (_kmArasi(p[0], p[1], q[0], q[1]) < 0.3) return true;
+          }
+        }
+        return false;
+      }
+
+      final kullanilanSu = <int>{};
+      for (final sd in seddeler) {
+        final n = sd['n'] as List<List<double>>;
+        if (adliSular.any((x) => yakin(n, x))) continue; // adlı baraj / gölet olarak zaten listede
+        var km0 = sd['km'] as double;
+        for (var i = 0; i < sular.length; i++) {
+          if (yakin(n, sular[i]['n'] as List<List<double>>)) {
+            kullanilanSu.add(i);
+            km0 = math.min(km0, sular[i]['km'] as double);
+          }
+        }
+        final sAd = (sd['ad'] as String);
+        final anahtar = sAd.isEmpty ? '#sedde${goller.length}' : sAd;
+        if (goller.containsKey(anahtar) && (goller[anahtar]!['km'] as double) <= km0) continue;
+        goller[anahtar] = sAd.isEmpty
+            ? {'ad': 'Baraj / gölet', 'tur': 'adı haritada kayıtlı değil', 'km': km0, 'adsiz': true, 'sedde': true}
+            : {'ad': sAd, 'tur': 'Baraj / gölet', 'km': km0, 'sedde': true};
+      }
+      // seddesi olmayan adsız sular: yalnızca gerçek göl boyundakiler (250 m ve üstü), en yakın 2
+      final adsizGol = <Map<String, dynamic>>[];
+      for (var i = 0; i < sular.length; i++) {
+        if (kullanilanSu.contains(i)) continue;
+        if ((sular[i]['boy'] as double) < 0.25) continue;
+        adsizGol.add({'ad': sular[i]['tur'], 'tur': 'adı haritada kayıtlı değil', 'km': sular[i]['km'], 'adsiz': true});
+      }
+      adsizGol.sort((a, b) => (a['km'] as double).compareTo(b['km'] as double));
       final liste = goller.values.toList()
         ..sort((a, b) => (a['km'] as double).compareTo(b['km'] as double));
-      // adlı olanlar: 15 km içindekilerin hepsi, daha uzaktakilerden en yakın 3'ü;
-      // adsız olanlar: 5 km içindeki en yakın 2 baraj gölü / gölet / göl
-      final adli = liste.where((g) => g['adsiz'] != true).toList();
-      final adsiz = liste.where((g) => g['adsiz'] == true).take(2);
+      final adli = liste.where((g) => g['sedde'] != true).toList();
       final secilen = [
+        ...liste.where((g) => g['sedde'] == true), // 10 km içindeki bütün barajlar
         ...adli.where((g) => (g['km'] as double) <= 15),
         ...adli.where((g) => (g['km'] as double) > 15).take(3),
-        ...adsiz,
+        ...adsizGol.take(2),
       ]..sort((a, b) => (a['km'] as double).compareTo(b['km'] as double));
       sonuc['goller'] = secilen;
     } catch (e) {

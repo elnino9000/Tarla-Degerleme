@@ -21,5 +21,7 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
 8. **Hiçbir bilgi kırpılmaz, küçültülmez, atlanmaz** (temel kural). Uygulamada edinilen her bilgi afişte de
    aynen görünür. Bilgi çoksa afiş aşağı doğru uzar; sığdırmak için yazı küçültülmez, satır gizlenmez.
 9. **Su kaynakları** (baraj, göl, gölet, nehir, dere, çay, kanal, arık) gösterilir; adı olmayan yer yok sayılmaz,
-   "adı haritada kayıtlı değil" yazılır (adsız göl / gölet: 5 km içindeki en yakın 2). Boyutuna göre eleme yapılmaz.
-   Havuzlar (süs, yüzme, yangın, balık) ve atık su / arıtma havuzları su kaynağı değildir, gösterilmez.
+   "adı haritada kayıtlı değil" yazılır. 10 km içindeki her baraj seddesi (adlı / adsız) gösterilir. Seddesi olmayan
+   adsız su yalnızca gerçek göl boyundaysa (250 m+) gösterilir. Havuzlar (süs, yüzme, yangın, balık) ve atık su /
+   arıtma havuzları su kaynağı değildir, gösterilmez. "Baraj gölü" gibi uydurma ad konmaz.
+10. Kaba (yaklaşık) bir ölçümün yanılma payı mesafeden büyükse sayı yazılmaz (ör. deniz "3 km'den yakın, yaklaşık").
