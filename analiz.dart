@@ -572,7 +572,7 @@ class Analiz {
     void Function(Map<String, dynamic>)? ara,
   }) async {
     final s = <String, dynamic>{
-      'surum': 39,
+      'surum': 40,
       'zaman': DateTime.now().toIso8601String(),
       'hatalar': <String>[],
     };
@@ -2727,12 +2727,13 @@ node[highway=motorway_junction](around:15000,$a);
 out qt;
 nwr[railway~"^(station|halt)\$"](around:15000,$a);
 out tags center qt;
-nwr[amenity=university](around:25000,$a);
+nwr[amenity~"^(university|college)\$"](around:25000,$a);
 out tags center qt;
 nwr[amenity=hospital](around:15000,$a);
 out tags center qt;
 (
-  nwr[construction~"^(dam|reservoir|industrial|residential|commercial|university|hospital|retail)\$"](around:25000,$a);
+  // yollar yukarıda yalnızca ana yollar olarak alınıyor; şantiye içi sokak / site yolu / otopark proje sayılmaz
+  nwr[construction~"^(dam|reservoir|industrial|residential|commercial|university|hospital|retail)\$"][!highway][construction!=parking][amenity!=parking](around:25000,$a);
   nwr["proposed:landuse"](around:15000,$a);
   nwr[landuse~"^(industrial|residential|commercial|retail)\$"][proposed](around:15000,$a);
   nwr[landuse=construction](around:5000,$a);
@@ -2801,6 +2802,12 @@ out tags center qt;
         ekle(tesisler, 'Tren istasyonu', ad, 'Mevcut', '', km);
       } else if (t['amenity'] == 'university') {
         ekle(tesisler, 'Üniversite', ad, 'Mevcut', '', km);
+      } else if (t['amenity'] == 'college') {
+        // haritada "college" özel kolejler (lise) için de kullanılabiliyor: yalnızca üniversiteye bağlı olanlar
+        final kim = trKucuk('$ad ${t['operator'] ?? ''}');
+        if (RegExp('üniversite|universite|yüksekokul|yuksekokul|fakülte|fakulte|yerleşke|kampüs|banü').hasMatch(kim)) {
+          ekle(tesisler, 'Üniversite yerleşkesi', ad, 'Mevcut', '', km);
+        }
       } else if (t['amenity'] == 'hospital') {
         ekle(tesisler, 'Hastane', ad, 'Mevcut', '', km);
       } else if (t['construction'] != null) {
@@ -2829,7 +2836,7 @@ out tags center qt;
       return son;
     }
 
-    return {'projeler': sirala(projeler, 8), 'tesisler': sirala(tesisler, 6)};
+    return {'projeler': sirala(projeler, 10), 'tesisler': sirala(tesisler, 10)};
   }
 
   static List<XY> _geom(Map e, Yerel y) {
