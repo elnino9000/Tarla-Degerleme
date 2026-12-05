@@ -1,0 +1,80 @@
+name: teshis
+on: workflow_dispatch
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          python3 - <<'P'
+          import json,math,urllib.request,urllib.parse,time,re
+          H={'User-Agent':'Mozilla/5.0','Origin':'https://parselsorgu.tkgm.gov.tr','Referer':'https://parselsorgu.tkgm.gov.tr/'}
+          A='https://cbsapi.tkgm.gov.tr/megsiswebapi.v3.1/api/'
+          get=lambda u,h=H,d=None,t=90: json.loads(urllib.request.urlopen(urllib.request.Request(u,data=d,headers=h),timeout=t).read())
+          def bul(l,ad):
+            for f in l['features']:
+              t=f['properties']['text'].lower().replace('i̇','i')
+              if t.startswith(ad): return f['properties']['id'],f['properties']['text']
+          il=bul(get(A+'idariYapi/ilListe'),'çanakkale'); ilce=bul(get(A+f'idariYapi/ilceListe/{il[0]}'),'çan')
+          mah=bul(get(A+f'idariYapi/mahalleListe/{ilce[0]}'),'bahad'); print(il,ilce,mah)
+          p=get(A+f'parsel/{mah[0]}/0/80'); print('TAPU',{k:p['properties'][k] for k in ['alan','nitelik','mevkii','adaNo','parselNo']})
+          ring=p['geometry']['coordinates'][0]
+          lat=sum(c[1] for c in ring)/len(ring); lon=sum(c[0] for c in ring)/len(ring); print('PARSEL',lat,lon)
+          def hav(a1,o1,a2,o2):
+            R=6371;dl=math.radians(a2-a1);do=math.radians(o2-o1)
+            x=math.sin(dl/2)**2+math.cos(math.radians(a1))*math.cos(math.radians(a2))*math.sin(do/2)**2
+            return 2*R*math.asin(math.sqrt(x))
+          def ovp(q):
+            for s in ['https://overpass-api.de/api/interpreter','https://maps.mail.ru/osm/tools/overpass/api/interpreter','https://overpass.kumi.systems/api/interpreter']:
+              try: return get(s,{'User-Agent':'TarlaAnalizTeshis/1.0'},urllib.parse.urlencode({'data':q}).encode(),180)['elements']
+              except Exception as e: print('OVP hata',s,e)
+            return []
+          def ey(e):
+            g=[x for x in (e.get('geometry') or []) if x]
+            for m in e.get('members',[]) or []: g+=[x for x in (m.get('geometry') or []) if x]
+            if not g:
+              c=e.get('center') or e
+              return (hav(lat,lon,c['lat'],c['lon']),0) if 'lat' in c else (99,0)
+            la=[x['lat'] for x in g]; lo=[x['lon'] for x in g]
+            return min(hav(lat,lon,x['lat'],x['lon']) for x in g), round(max((max(la)-min(la))*110.6,(max(lo)-min(lo))*85)*1000)
+          a=f'{lat},{lon}'
+          el=ovp(f'''[out:json][timeout:170];(way[natural=water](around:27000,{a});relation[natural=water](around:27000,{a});way[landuse=reservoir](around:27000,{a});way[waterway=dam](around:27000,{a});way[waterway=river][name](around:20000,{a}););out geom;''')
+          rows={}
+          for e in el:
+            t=e.get('tags',{}); d,b=ey(e)
+            key=t.get('name') or f"#{e['type']}{e['id']}"
+            r=(round(d,2),key,{k:t[k] for k in t if k in('natural','water','landuse','waterway','intermittent')},'boy',b)
+            if t.get('name') and key in rows and rows[key][0]<=r[0]: continue
+            rows[key]=r
+          for r in sorted(rows.values()):
+            if r[0]<=27: print('SU',r)
+          el=ovp(f'[out:json][timeout:100];way[natural=coastline](around:60000,{a});out geom;')
+          print('KIYI km',round(min([ey(e)[0] for e in el] or [999]),1))
+          q=f'''[out:json][timeout:120];(
+            nwr[amenity~"^(school|fuel|bus_station|marketplace|public_bath|hospital|clinic|doctors)$"](around:30000,{a});
+            nwr[shop~"^(supermarket|convenience)$"](around:10000,{a});nwr[healthcare=centre](around:15000,{a});
+            nwr[natural=hot_spring](around:30000,{a});nwr[tourism=camp_site](around:20000,{a});
+            nwr[landuse~"^(quarry|military|landfill)$"](around:10000,{a});nwr[man_made=wastewater_plant](around:10000,{a});
+            nwr[power=plant](around:20000,{a});nwr[amenity=prison](around:30000,{a});
+            node[place~"^(village|town|city|hamlet|neighbourhood)$"][name~"Bahad|Çan$"](around:30000,{a});
+          );out center qt;'''
+          best={}
+          for e in ovp(q):
+            t=e.get('tags',{}); d,_=ey(e)
+            k=next((t[x]+':'+x for x in ['place','amenity','shop','healthcare','tourism','natural','landuse','man_made','power'] if x in t),'?')
+            if k not in best or best[k][0]>d: best[k]=(round(d,2),t.get('name',''),t.get('plant:source',''),e.get('lat') or (e.get('center') or {}).get('lat'),e.get('lon') or (e.get('center') or {}).get('lon'))
+          U={'User-Agent':'TarlaAnalizTeshis/1.0'}
+          for k,v in sorted(best.items(),key=lambda x:x[1][0]):
+            yol=''
+            if k.endswith(':place') and v[3]:
+              try:
+                rt=get(f'https://router.project-osrm.org/route/v1/driving/{lon},{lat};{v[4]},{v[3]}?overview=false',U)['routes'][0]; yol=f"{round(rt['distance']/1000,2)} km {round(rt['duration']/60)} dk"
+              except Exception as x: yol=str(x)
+            print('YER',k,v[:3],yol)
+          UA={'User-Agent':'Mozilla/5.0 (Linux; Android 14) Chrome/124 Mobile'}
+          h=urllib.request.urlopen(urllib.request.Request('https://www.nufusune.com/can-ilce-nufusu-canakkale',headers=UA),timeout=30).read().decode()
+          duz=lambda s: re.sub(r'\s+',' ',re.sub(r'<[^>]+>',' ',s)).strip()
+          for sat in re.finditer(r'role="row"[^>]*>([\s\S]*?)</div>\s*</div>',h):
+            c=[duz(x) for x in re.findall(r'role="cell"[^>]*>([\s\S]*?)</div>',sat.group(1)+'</div>')]
+            if c and re.match(r'^20\d\d$',c[0]) and 2024<=int(c[0])<=2025: print('NUF',c)
+            if c and 'Bahad' in ' '.join(c): print('NUFK',c)
+          P
