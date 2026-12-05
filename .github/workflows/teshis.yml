@@ -34,37 +34,26 @@ jobs:
             g=[x for x in g if x]
             if not g: c=e.get('center') or e; return hav(lat,lon,c['lat'],c['lon'])
             return min(hav(lat,lon,x['lat'],x['lon']) for x in g)
-          el=ovp(f'[out:json][timeout:150];way[natural=coastline](around:3000,{lat},{lon});out geom;')
-          print('KIYI m', round(min([enyakin(e) for e in el] or [99])*1000))
-          el=ovp(f'''[out:json][timeout:150];(nwr[natural=water](around:20000,{lat},{lon});nwr[landuse=reservoir](around:20000,{lat},{lon});way[waterway=dam](around:20000,{lat},{lon});way[waterway=river][name](around:20000,{lat},{lon}););out geom;''')
-          rows=[]
-          for e in el:
-            t=e.get('tags',{}); d=enyakin(e)
-            g=[x for x in (e.get('geometry') or []) if x]
-            boy=0
-            if g:
-              la=[x['lat'] for x in g]; lo=[x['lon'] for x in g]
-              boy=round(max((max(la)-min(la))*110.6,(max(lo)-min(lo))*88.5)*1000)
-            c=g[0] if g else {'lat':0,'lon':0}
-            rows.append((round(d,2),e['type'],e['id'],{k:t[k] for k in t if k in('name','natural','water','landuse','waterway','leisure','intermittent','salt')},'boy_m',boy,round(c['lat'],4),round(c['lon'],4)))
-          for r in sorted(rows,key=lambda r:r[0]): print('SU',r)
-          el=ovp(f'[out:json];node[place~"^(city|town|village|suburb|neighbourhood)$"][name~"^(Erdek|Zeytinli|Balıkesir)$"](around:150000,{lat},{lon});out;')
           U={'User-Agent':'TarlaAnalizTeshis/1.0 (kisisel)'}
-          for e in el:
-            nm=e['tags'].get('name'); a,o=e['lat'],e['lon']
-            try:
+          for q in ['Balıkesir, Türkiye','Erdek, Balıkesir']:
+            time.sleep(1.2)
+            r=get('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=2&countrycodes=tr&accept-language=tr&q='+urllib.parse.quote(q),U)
+            for x in r:
+              a,o=float(x['lat']),float(x['lon'])
               rt=get(f'https://router.project-osrm.org/route/v1/driving/{lon},{lat};{o},{a}?overview=false',U)['routes'][0]
-              yol=f"{round(rt['distance']/1000,1)} km {round(rt['duration']/60)} dk"
-            except Exception as x: yol=str(x)
-            print('YER',nm,e['tags'].get('place'),'kuş',round(hav(lat,lon,a,o),2),'yol',yol)
-          UA={'User-Agent':'Mozilla/5.0 (Linux; Android 14) Chrome/124 Mobile'}
-          duz=lambda s: re.sub(r'\s+',' ',re.sub(r'<[^>]+>',' ',s)).strip()
-          def tablo(url):
-            try: h=urllib.request.urlopen(urllib.request.Request(url,headers=UA),timeout=30).read().decode()
-            except Exception as x: print('NUF hata',url,x); return
-            for sat in re.finditer(r'role="row"[^>]*>([\s\S]*?)</div>\s*</div>',h):
-              c=[duz(x) for x in re.findall(r'role="cell"[^>]*>([\s\S]*?)</div>',sat.group(1)+'</div>')]
-              if c and re.match(r'^20\d\d$',c[0]) and int(c[0])>=2023 and int(c[0])<=2025: print('NUF',url.split('/')[-1],c)
-            return h
-          tablo('https://www.nufusune.com/erdek-ilce-nufusu-balikesir'); tablo('https://www.nufusune.com/balikesir-nufusu')
+              print('NOM',q,'|',x['name'],x.get('category'),x.get('type'),x.get('addresstype'),a,o,'| yol',round(rt['distance']/1000,1),'km',round(rt['duration']/60),'dk')
+          def tek(q):
+            el=ovp(q); out=[]
+            for e in el:
+              t=e.get('tags',{}); d=enyakin(e)
+              g=[x for x in (e.get('geometry') or []) if x]
+              boy=0
+              if g:
+                la=[x['lat'] for x in g]; lo=[x['lon'] for x in g]
+                boy=round(max((max(la)-min(la))*110.6,(max(lo)-min(lo))*88.5)*1000)
+              c=g[0] if g else {'lat':0,'lon':0}
+              out.append((round(d,2),e['type'],e['id'],{k:t[k] for k in t if k in('name','natural','water','landuse','waterway','leisure','intermittent','salt','usage','reservoir_type')},'boy_m',boy,round(c['lat'],4),round(c['lon'],4)))
+            for r in sorted(out,key=lambda r:r[0]): print('SU',r)
+          tek(f'[out:json][timeout:170];(way[natural=water](around:16000,{lat},{lon});relation[natural=water](around:16000,{lat},{lon});way[landuse=reservoir](around:16000,{lat},{lon}););out geom;')
+          tek(f'[out:json][timeout:170];(way[waterway=dam](around:20000,{lat},{lon});way[waterway=river][name](around:20000,{lat},{lon}););out geom;')
           P
