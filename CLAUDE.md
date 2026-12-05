@@ -20,5 +20,6 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
    işaretten (çevredeki ev, arsa, mesafe) köy içi sonucu çıkarılmaz.
 8. **Hiçbir bilgi kırpılmaz, küçültülmez, atlanmaz** (temel kural). Uygulamada edinilen her bilgi afişte de
    aynen görünür. Bilgi çoksa afiş aşağı doğru uzar; sığdırmak için yazı küçültülmez, satır gizlenmez.
-9. **İçinde su olan her yer gösterilir** (baraj, göl, gölet, havuz, nehir, dere, çay, kanal, arık). Adı olmayan yer yok sayılmaz;
-   adı bulunamazsa "adı haritada kayıtlı değil" yazılır. Boyutuna göre eleme yapılmaz.
+9. **Su kaynakları** (baraj, göl, gölet, nehir, dere, çay, kanal, arık) gösterilir; adı olmayan yer yok sayılmaz,
+   "adı haritada kayıtlı değil" yazılır (adsız göl / gölet: 5 km içindeki en yakın 2). Boyutuna göre eleme yapılmaz.
+   Havuzlar (süs, yüzme, yangın, balık) ve atık su / arıtma havuzları su kaynağı değildir, gösterilmez.
