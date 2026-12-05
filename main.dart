@@ -2105,7 +2105,10 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
         Bilgi(kb, Icons.sailing_rounded, kMavi, 'Deniz',
             denizYazisi(gd))));
   }
+  final dereAdlari = {for (final w in (a['sular'] as List? ?? const [])) if (w is Map) '${w['ad'] ?? ''}'};
   for (final gl in (gd?['goller'] as List? ?? const [])) {
+    // aynı nehir dereler listesinde (3 km) zaten yazıyorsa ikinci kez yazılmaz
+    if (gl['tur'] == 'Nehir / çay' && dereAdlari.contains('${gl['ad']}')) continue;
     konum.add(((sayiOku(gl['km']) ?? 0) * 1000,
         Bilgi(kb, Icons.water_rounded, const Color(0xFF3DD6F5), '${gl['ad']}',
             '${_kmYaz(gl['km'])} kuş uçuşu${golAdiTuruIceriyor(gl) ? '' : ' · ${gl['tur']}'}')));

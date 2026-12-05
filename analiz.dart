@@ -572,7 +572,7 @@ class Analiz {
     void Function(Map<String, dynamic>)? ara,
   }) async {
     final s = <String, dynamic>{
-      'surum': 41,
+      'surum': 42,
       'zaman': DateTime.now().toIso8601String(),
       'hatalar': <String>[],
     };
@@ -994,7 +994,19 @@ class Analiz {
       final g = gruplar[suKok(i)];
       if (g == null || (g['m'] as double) > (w['m'] as double)) gruplar[suKok(i)] = w;
     }
-    final suSon = gruplar.values.toList()..sort((a, b) => (a['m'] as double).compareTo(b['m'] as double));
+    final suGrup = gruplar.values.toList()..sort((a, b) => (a['m'] as double).compareTo(b['m'] as double));
+    // adı olan dere / çaylar (her biri bir kez); adı olmayanlardan yalnızca parsele en yakın olanı (1 km içinde)
+    final suSon = <Map<String, dynamic>>[];
+    var adsizAlindi = false;
+    for (final w in suGrup) {
+      final ad = w['ad'] as String;
+      if (ad.isNotEmpty) {
+        if (!suSon.any((x) => x['ad'] == ad)) suSon.add(w);
+      } else if (!adsizAlindi && (w['m'] as double) <= 1000) {
+        suSon.add(w);
+        adsizAlindi = true;
+      }
+    }
     s['sular'] = suSon;
     final asfaltlar = yollar.where((e) => asfaltMi(e.tags)).toList();
     final erisim = <String, dynamic>{'durum': 'bekliyor'};
@@ -2471,7 +2483,7 @@ out geom($bb) qt;
           continue;
         }
         if (t['waterway'] == 'river') {
-          if (enYakin <= 3 || enYakin > 20 || ad.isEmpty) continue; // 3 km içi: dereler listesinde
+          if (enYakin > 20 || ad.isEmpty) continue;
           final anahtar = 'nehir:$ad';
           final onceki = goller[anahtar];
           if (onceki == null || (onceki['km'] as double) > enYakin) {
@@ -2522,23 +2534,32 @@ out geom($bb) qt;
             ? {'ad': 'Baraj / gölet', 'tur': 'adı haritada kayıtlı değil', 'km': km0, 'adsiz': true, 'sedde': true}
             : {'ad': sAd, 'tur': 'Baraj / gölet', 'km': km0, 'sedde': true};
       }
-      // seddesi olmayan adsız sular: yalnızca gerçek göl boyundakiler (250 m ve üstü), en yakın 2
-      final adsizGol = <Map<String, dynamic>>[];
-      for (var i = 0; i < sular.length; i++) {
-        if (kullanilanSu.contains(i)) continue;
-        if ((sular[i]['boy'] as double) < 0.25) continue;
-        adsizGol.add({'ad': sular[i]['tur'], 'tur': 'adı haritada kayıtlı değil', 'km': sular[i]['km'], 'adsiz': true});
+      // Sade ve gerçekçi seçim: bir yerleşimin yakınında adı bilinen bir göl, bir (nadiren iki) baraj ve
+      // bir nehir olur. Her su birikintisi göl sayılmaz.
+      //  - baraj / gölet: en yakın ADLI olan; ondan daha yakında seddesi kayıtlı adsız bir baraj varsa o da (en çok 2)
+      //  - göl: en yakın ADLI doğal göl (1)
+      //  - nehir: en yakın ADLI nehir / çay (1)
+      //  - seddesi olmayan adsız sular hiç gösterilmez (maden çukuru, atık havuzu, birikinti olabilir)
+      int kmSira(Map<String, dynamic> p, Map<String, dynamic> q) => (p['km'] as double).compareTo(q['km'] as double);
+      bool barajMi(Map<String, dynamic> g) {
+        final ad = trKucuk('${g['ad']}');
+        return g['sedde'] == true || g['tur'] == 'Baraj / gölet' || g['tur'] == 'Gölet' ||
+            ad.contains('baraj') || ad.contains('gölet');
       }
-      adsizGol.sort((a, b) => (a['km'] as double).compareTo(b['km'] as double));
-      final liste = goller.values.toList()
-        ..sort((a, b) => (a['km'] as double).compareTo(b['km'] as double));
-      final adli = liste.where((g) => g['sedde'] != true).toList();
-      final secilen = [
-        ...liste.where((g) => g['sedde'] == true), // 10 km içindeki bütün barajlar
-        ...adli.where((g) => (g['km'] as double) <= 15),
-        ...adli.where((g) => (g['km'] as double) > 15).take(3),
-        ...adsizGol.take(2),
-      ]..sort((a, b) => (a['km'] as double).compareTo(b['km'] as double));
+      final tum = goller.values.toList()..sort(kmSira);
+      final adliBaraj = tum.where((g) => g['adsiz'] != true && g['tur'] != 'Nehir / çay' && barajMi(g)).toList();
+      final adsizBaraj = tum.where((g) => g['adsiz'] == true && g['sedde'] == true).toList();
+      final adliGol = tum.where((g) => g['adsiz'] != true && g['tur'] != 'Nehir / çay' && !barajMi(g)).toList();
+      final nehir = tum.where((g) => g['tur'] == 'Nehir / çay').toList();
+      final secilen = <Map<String, dynamic>>[
+        if (adliBaraj.isNotEmpty) adliBaraj.first,
+        if (adsizBaraj.isNotEmpty &&
+            (adsizBaraj.first['km'] as double) <= 10 &&
+            (adliBaraj.isEmpty || (adsizBaraj.first['km'] as double) < (adliBaraj.first['km'] as double)))
+          adsizBaraj.first,
+        if (adliGol.isNotEmpty) adliGol.first,
+        if (nehir.isNotEmpty) nehir.first,
+      ]..sort(kmSira);
       sonuc['goller'] = secilen;
     } catch (e) {
       sonuc['golHata'] = true;

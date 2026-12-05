@@ -20,8 +20,9 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
    işaretten (çevredeki ev, arsa, mesafe) köy içi sonucu çıkarılmaz.
 8. **Hiçbir bilgi kırpılmaz, küçültülmez, atlanmaz** (temel kural). Uygulamada edinilen her bilgi afişte de
    aynen görünür. Bilgi çoksa afiş aşağı doğru uzar; sığdırmak için yazı küçültülmez, satır gizlenmez.
-9. **Su kaynakları** (baraj, göl, gölet, nehir, dere, çay, kanal, arık) gösterilir; adı olmayan yer yok sayılmaz,
-   "adı haritada kayıtlı değil" yazılır. 10 km içindeki her baraj seddesi (adlı / adsız) gösterilir. Seddesi olmayan
-   adsız su yalnızca gerçek göl boyundaysa (250 m+) gösterilir. Havuzlar (süs, yüzme, yangın, balık) ve atık su /
-   arıtma havuzları su kaynağı değildir, gösterilmez. "Baraj gölü" gibi uydurma ad konmaz.
+9. **Su kaynakları sade ve gerçekçi gösterilir:** bir yerleşimin yakınında adı bilinen bir göl, bir (nadiren iki) baraj
+   ve bir nehir olur. Gösterilen: en yakın adlı baraj / gölet; ondan daha yakında (10 km içinde) seddesi kayıtlı adsız
+   bir baraj varsa o da ("adı haritada kayıtlı değil" notuyla); en yakın adlı göl; en yakın adlı nehir / çay.
+   3 km içindeki adlı dereler / çaylar ve parsele 1 km içindeki en yakın adsız dere. Seddesi olmayan adsız sular
+   (maden çukuru, atık havuzu, birikinti, havuz) hiç gösterilmez. "Baraj gölü" gibi uydurma ad konmaz.
 10. Kaba (yaklaşık) bir ölçümün yanılma payı mesafeden büyükse sayı yazılmaz (ör. deniz "3 km'den yakın, yaklaşık").
