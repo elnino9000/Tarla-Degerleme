@@ -2164,7 +2164,7 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
     'Kooperatif': Icons.groups_rounded,
   };
   for (final grup in const ['hizmet', 'tesis']) {
-    final bolum = grup == 'hizmet' ? 'Yakındaki hizmetler' : 'Yakındaki tesisler';
+    final bolum = grup == 'hizmet' ? 'Yakındaki hizmetler · kuş uçuşu' : 'Yakındaki tesisler · kuş uçuşu';
     for (final x in (a['onemliYerler'] as List? ?? const [])) {
       if (x is! Map || x['grup'] != grup) continue;
       final ad = '${x['ad'] ?? ''}';
@@ -2818,7 +2818,9 @@ class _HaritaState extends State<_Harita> {
                     ? 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'
                     : 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'),
                 userAgentPackageName: 'com.tarladegerleme.tarla_degerleme',
-                maxNativeZoom: 19,
+                // Esri arşivinin eski sürümlerinde 18-19. yakınlıkta fotoğraf yok (gri "veri yok" karesi gelir);
+                // arşivde fotoğrafı doğrulanan yakınlık 17: arşiv karoları oradan büyütülerek gösterilir
+                maxNativeZoom: widget.karoAdresi != null ? 17 : 19,
                 maxZoom: 20,
               ),
               ...widget.ekler,

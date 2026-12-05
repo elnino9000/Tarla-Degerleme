@@ -2659,7 +2659,12 @@ out center qt;
     (String, String)? tur(Map t) {
       final am = t['amenity'], ad = trKucuk('${t['name:tr'] ?? t['name'] ?? ''}');
       if (am == 'hospital') return ('hizmet', 'Hastane');
-      if (am == 'clinic' || am == 'doctors' || t['healthcare'] == 'centre') return ('hizmet', 'Sağlık ocağı / ASM');
+      if (am == 'clinic' || am == 'doctors' || t['healthcare'] == 'centre') {
+        // İlçe Sağlık Müdürlüğü (ISM) gibi idari binalar muayene yeri değildir: ASM satırına yazılmaz
+        final adHam = '${t['name:tr'] ?? t['name'] ?? ''}';
+        if (ad.contains('müdürlü') || RegExp(r'\b(İSM|ISM)\b').hasMatch(adHam)) return null;
+        return ('hizmet', 'Sağlık ocağı / ASM');
+      }
       if (am == 'school') return ('hizmet', 'Okul');
       if (t['shop'] == 'supermarket' || t['shop'] == 'convenience') return ('hizmet', 'Market');
       if (am == 'marketplace') return ('hizmet', 'Pazar yeri');
@@ -2675,7 +2680,24 @@ out center qt;
       if (t['tourism'] == 'camp_site') return ('hizmet', 'Kamp alanı');
       if (t['landuse'] == 'quarry') return ('tesis', 'Maden / taş ocağı');
       if (t['power'] == 'plant') {
-        final k = '${t['plant:source'] ?? ''}';
+        // haritada santral diye işaretlenmiş TEİAŞ trafo merkezleri (adı "... TM") santral değildir
+        if (RegExp(r'(^|[\s-])tm$').hasMatch(ad) || ad.contains('trafo') || ad.contains('işletme ve bakım') ||
+            trKucuk('${t['operator'] ?? ''}') == 'teiaş') {
+          return ('tesis', 'Trafo merkezi');
+        }
+        var k = '${t['plant:source'] ?? t['generator:source'] ?? ''}';
+        final yontem = '${t['plant:method'] ?? ''}';
+        // biyogaz tesisleri bazen "gas" diye işaretlenir: adı ya da üretim yöntemi biyogaz diyorsa o yazılır
+        if (ad.contains('biyogaz') || ad.contains('biogaz') || ad.contains('biyokütle') ||
+            yontem == 'anaerobic_digestion' || yontem == 'gasification' ||
+            const {'biogas', 'biomass', 'biofuel', 'waste'}.contains(k)) {
+          return ('tesis', 'Biyogaz / biyokütle santrali');
+        }
+        if (k.isEmpty) {
+          if (ad.contains('doğalgaz') || ad.contains('dgkç') || ad.contains('kombine çevrim')) k = 'gas';
+          if (ad.contains('güneş') || RegExp(r'(^|\s)ges($|\s)').hasMatch(ad)) k = 'solar';
+          if (ad.contains('rüzgar') || ad.contains('rüzgâr') || RegExp(r'(^|\s)res($|\s)').hasMatch(ad)) k = 'wind';
+        }
         if (k == 'coal' || k == 'lignite') return ('tesis', 'Termik santral');
         if (k == 'gas') return ('tesis', 'Doğalgaz santrali');
         if (k == 'solar') return ('tesis', 'Güneş enerjisi santrali (GES)');
@@ -2701,7 +2723,7 @@ out center qt;
       return null;
     }
 
-    final enYakin = <String, Map<String, dynamic>>{};
+    final adaylar = <(Map<String, dynamic>, (String, String), double, double)>[];
     for (final e in el) {
       if (e is! Map) continue;
       final t = e['tags'] is Map ? Map<String, dynamic>.from(e['tags']) : <String, dynamic>{};
@@ -2710,7 +2732,17 @@ out center qt;
       final la = (e['lat'] ?? (e['center'] is Map ? e['center']['lat'] : null)) as num?;
       final lo = (e['lon'] ?? (e['center'] is Map ? e['center']['lon'] : null)) as num?;
       if (la == null || lo == null) continue;
-      final km = _kmArasi(lat, lon, la.toDouble(), lo.toDouble());
+      adaylar.add((t, g, la.toDouble(), lo.toDouble()));
+    }
+    // türü yazılı santrallerin konumu: aynı sahayı saran türü yazısız "santral" kaydı ikinci kez yazılmaz
+    final turluSantral = [
+      for (final x in adaylar)
+        if (x.$1['power'] == 'plant' && x.$2.$2 != 'Enerji santrali' && x.$2.$2 != 'Trafo merkezi') (x.$3, x.$4)
+    ];
+    final enYakin = <String, Map<String, dynamic>>{};
+    for (final (t, g, la, lo) in adaylar) {
+      if (g.$2 == 'Enerji santrali' && turluSantral.any((p) => _kmArasi(la, lo, p.$1, p.$2) < 2)) continue;
+      final km = _kmArasi(lat, lon, la, lo);
       final o = enYakin[g.$2];
       if (o == null || (o['km'] as double) > km) {
         enYakin[g.$2] = {'grup': g.$1, 'tur': g.$2, 'km': km, 'ad': '${t['name:tr'] ?? t['name'] ?? ''}'};
