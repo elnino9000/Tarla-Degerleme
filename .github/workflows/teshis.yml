@@ -1,0 +1,70 @@
+name: teshis
+on: workflow_dispatch
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          python3 - <<'P'
+          import json,math,urllib.request,urllib.parse,time,re
+          H={'User-Agent':'Mozilla/5.0','Origin':'https://parselsorgu.tkgm.gov.tr','Referer':'https://parselsorgu.tkgm.gov.tr/'}
+          A='https://cbsapi.tkgm.gov.tr/megsiswebapi.v3.1/api/'
+          get=lambda u,h=H,d=None: json.loads(urllib.request.urlopen(urllib.request.Request(u,data=d,headers=h),timeout=120).read())
+          def bul(l,ad):
+            for f in l['features']:
+              t=f['properties']['text'].lower().replace('i̇','i')
+              if t.startswith(ad): return f['properties']['id'],f['properties']['text']
+          il=bul(get(A+'idariYapi/ilListe'),'balıkesir'); ilce=bul(get(A+f'idariYapi/ilceListe/{il[0]}'),'erdek')
+          mah=bul(get(A+f'idariYapi/mahalleListe/{ilce[0]}'),'zeytinli'); print(il,ilce,mah)
+          p=get(A+f'parsel/{mah[0]}/106/7'); print('TAPU',{k:p['properties'][k] for k in ['alan','nitelik','mevkii','adaNo','parselNo']})
+          ring=p['geometry']['coordinates'][0]
+          lat=sum(c[1] for c in ring)/len(ring); lon=sum(c[0] for c in ring)/len(ring); print('PARSEL',lat,lon)
+          def hav(a1,o1,a2,o2):
+            R=6371;dl=math.radians(a2-a1);do=math.radians(o2-o1)
+            x=math.sin(dl/2)**2+math.cos(math.radians(a1))*math.cos(math.radians(a2))*math.sin(do/2)**2
+            return 2*R*math.asin(math.sqrt(x))
+          def ovp(q):
+            for s in ['https://overpass-api.de/api/interpreter','https://maps.mail.ru/osm/tools/overpass/api/interpreter','https://overpass.kumi.systems/api/interpreter']:
+              try: return get(s,{'User-Agent':'TarlaAnalizTeshis/1.0'},urllib.parse.urlencode({'data':q}).encode())['elements']
+              except Exception as e: print('OVP hata',s,e)
+            return []
+          def enyakin(e):
+            g=e.get('geometry') or []
+            for m in e.get('members',[]) or []: g+=m.get('geometry') or []
+            g=[x for x in g if x]
+            if not g: c=e.get('center') or e; return hav(lat,lon,c['lat'],c['lon'])
+            return min(hav(lat,lon,x['lat'],x['lon']) for x in g)
+          el=ovp(f'[out:json][timeout:150];way[natural=coastline](around:3000,{lat},{lon});out geom;')
+          print('KIYI m', round(min([enyakin(e) for e in el] or [99])*1000))
+          el=ovp(f'''[out:json][timeout:150];(nwr[natural=water](around:20000,{lat},{lon});nwr[landuse=reservoir](around:20000,{lat},{lon});way[waterway=dam](around:20000,{lat},{lon});way[waterway=river][name](around:20000,{lat},{lon}););out geom;''')
+          rows=[]
+          for e in el:
+            t=e.get('tags',{}); d=enyakin(e)
+            g=[x for x in (e.get('geometry') or []) if x]
+            boy=0
+            if g:
+              la=[x['lat'] for x in g]; lo=[x['lon'] for x in g]
+              boy=round(max((max(la)-min(la))*110.6,(max(lo)-min(lo))*88.5)*1000)
+            c=g[0] if g else {'lat':0,'lon':0}
+            rows.append((round(d,2),e['type'],e['id'],{k:t[k] for k in t if k in('name','natural','water','landuse','waterway','leisure','intermittent','salt')},'boy_m',boy,round(c['lat'],4),round(c['lon'],4)))
+          for r in sorted(rows,key=lambda r:r[0]): print('SU',r)
+          el=ovp(f'[out:json];node[place~"^(city|town|village|suburb|neighbourhood)$"][name~"^(Erdek|Zeytinli|Balıkesir)$"](around:150000,{lat},{lon});out;')
+          U={'User-Agent':'TarlaAnalizTeshis/1.0 (kisisel)'}
+          for e in el:
+            nm=e['tags'].get('name'); a,o=e['lat'],e['lon']
+            try:
+              rt=get(f'https://router.project-osrm.org/route/v1/driving/{lon},{lat};{o},{a}?overview=false',U)['routes'][0]
+              yol=f"{round(rt['distance']/1000,1)} km {round(rt['duration']/60)} dk"
+            except Exception as x: yol=str(x)
+            print('YER',nm,e['tags'].get('place'),'kuş',round(hav(lat,lon,a,o),2),'yol',yol)
+          UA={'User-Agent':'Mozilla/5.0 (Linux; Android 14) Chrome/124 Mobile'}
+          duz=lambda s: re.sub(r'\s+',' ',re.sub(r'<[^>]+>',' ',s)).strip()
+          def tablo(url):
+            try: h=urllib.request.urlopen(urllib.request.Request(url,headers=UA),timeout=30).read().decode()
+            except Exception as x: print('NUF hata',url,x); return
+            for sat in re.finditer(r'role="row"[^>]*>([\s\S]*?)</div>\s*</div>',h):
+              c=[duz(x) for x in re.findall(r'role="cell"[^>]*>([\s\S]*?)</div>',sat.group(1)+'</div>')]
+              if c and re.match(r'^20\d\d$',c[0]) and int(c[0])>=2023 and int(c[0])<=2025: print('NUF',url.split('/')[-1],c)
+            return h
+          tablo('https://www.nufusune.com/erdek-ilce-nufusu-balikesir'); tablo('https://www.nufusune.com/balikesir-nufusu')
+          P
