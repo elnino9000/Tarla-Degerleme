@@ -572,7 +572,7 @@ class Analiz {
     void Function(Map<String, dynamic>)? ara,
   }) async {
     final s = <String, dynamic>{
-      'surum': 42,
+      'surum': 43,
       'zaman': DateTime.now().toIso8601String(),
       'hatalar': <String>[],
     };
@@ -2178,7 +2178,10 @@ SELECT ?item WHERE {
     if (j is! List || j.isEmpty) return null;
     // il / ilçe adı sorulduğunda servis bazen yerleşimin kendisi yerine il sınırının ortasını verir:
     // yerleşim (place) kaydı varsa o seçilir
-    final e = (j.firstWhere((x) => x is Map && x['category'] == 'place', orElse: () => j.first)) as Map;
+    const yerlesimTipi = {'city', 'town', 'village', 'municipality', 'suburb', 'hamlet', 'neighbourhood', 'quarter'};
+    final e = (j.firstWhere(
+        (x) => x is Map && (x['category'] == 'place' || yerlesimTipi.contains(x['addresstype'])),
+        orElse: () => j.first)) as Map;
     final lat = double.tryParse('${e['lat']}');
     final lon = double.tryParse('${e['lon']}');
     if (lat == null || lon == null) return null;
@@ -2456,7 +2459,8 @@ out geom($bb) qt;
       const suTurleri = {
         'reservoir': 'Baraj / gölet', 'pond': 'Gölet', 'lake': 'Göl', 'lagoon': 'Lagün', 'oxbow': 'Göl',
       };
-      final havuzAdi = RegExp(r'havuz|atık ?su|atiksu|arıtma|aritma|yüzme|pool|lagünü', caseSensitive: false);
+      final havuzAdi =
+          RegExp(r'havuz|atık ?su|atiksu|arıtma|aritma|yüzme|pool|lagünü|çeşme|cesme|sebil|yalak', caseSensitive: false);
       final goller = <String, Map<String, dynamic>>{};
       final sular = <Map<String, dynamic>>[]; // adsız su yüzeyleri (sedde eşleştirmesi için)
       final seddeler = <Map<String, dynamic>>[];
@@ -2501,6 +2505,8 @@ out geom($bb) qt;
           continue;
         }
         adliSular.add(l);
+        // adı olsa da birkaç metrelik su (çeşme yalağı, havuz) göl değildir: seddesiz göl en az 150 m olmalı
+        if (tur != 'Baraj / gölet' && boyKm < 0.15) continue;
         final onceki = goller[ad];
         if (onceki == null || (onceki['km'] as double) > enYakin) {
           goller[ad] = {'ad': ad, 'tur': tur, 'km': enYakin};
