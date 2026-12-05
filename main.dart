@@ -2007,6 +2007,17 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
 
   // ulaşım
   const ub = 'Ulaşım';
+  // parselin dibindeki (500 m) yol yapımları ve planlanan yollar (OpenStreetMap)
+  for (final w in (a['onundekiYol'] as List? ?? const [])) {
+    if (w is! Map) continue;
+    final ad = '${w['ad'] ?? ''}';
+    final yapim = w['durum'] == 'Yapımda';
+    l.add(Bilgi(ub, Icons.construction_rounded, yapim ? kYesil : kKehribar,
+        '${w['tur']}${ad.isEmpty ? '' : ' ($ad)'}',
+        '${mesafe(w['m'])} · ${yapim ? 'yapımda' : 'planlı'}',
+        degerRenk: yapim ? kYesil : kKehribar,
+        not: 'Parsele 500 m içinde · kaynak: OpenStreetMap (yerinde ya da belediyeden teyit edin)'));
+  }
   final e = a['erisim'] as Map?;
   if (e?['durum'] == 'kadastro') {
     l.add(Bilgi(ub, Icons.signpost_rounded, kYesil, 'Kadastro yoluna cephe',
@@ -2743,8 +2754,16 @@ class _Harita extends StatefulWidget {
   final List<Widget> ekler;
   final bool sade;
   final double altPay; // afişte başlık yazısı için alttan bırakılan boşluk
+  final String? karoAdresi; // başka bir uydu kaynağı (ör. Esri arşivi) {z}/{y}/{x}
+  final String? kaynakYazisi;
   const _Harita(
-      {required this.rings, required this.yukseklik, this.ekler = const [], this.sade = false, this.altPay = 0});
+      {required this.rings,
+      required this.yukseklik,
+      this.ekler = const [],
+      this.sade = false,
+      this.altPay = 0,
+      this.karoAdresi,
+      this.kaynakYazisi});
   @override
   State<_Harita> createState() => _HaritaState();
 }
@@ -2792,9 +2811,9 @@ class _HaritaState extends State<_Harita> {
             ),
             children: [
               TileLayer(
-                urlTemplate: _uydu
+                urlTemplate: widget.karoAdresi ?? (_uydu
                     ? 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'
-                    : 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                    : 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'),
                 userAgentPackageName: 'com.tarladegerleme.tarla_degerleme',
                 maxNativeZoom: 19,
                 maxZoom: 20,
@@ -2826,7 +2845,7 @@ class _HaritaState extends State<_Harita> {
             top: widget.sade ? 14 : null,
             left: widget.sade ? null : 10,
             right: widget.sade ? 10 : null,
-            child: Text(_uydu ? 'Uydu: Esri World Imagery' : '© OpenStreetMap katkıcıları',
+            child: Text(widget.kaynakYazisi ?? (_uydu ? 'Uydu: Esri World Imagery' : '© OpenStreetMap katkıcıları'),
                 style: const TextStyle(
                     fontSize: 11,
                     color: Colors.white70,
@@ -4313,6 +4332,7 @@ Widget _afisSatir(Bilgi b) => Padding(
         _afisBaslik(bl.$1),
         for (final b in bl.$2) _afisSatir(b),
       ],
+      if (_afisGecmisUydu(k, a) case final w?) w,
       if (iklim != null) iklim,
       const SizedBox(height: 4),
     ];
@@ -5087,4 +5107,52 @@ String denizYazisi(Map gd) {
   if (gd['denizYaklasik'] != true) return '${_kmYaz(km)} kuş uçuşu';
   if (km < 3) return "3 km'den yakın · kuş uçuşu (yaklaşık; kesin ölçüm için yenile)";
   return 'yaklaşık ${km.round()} km kuş uçuşu';
+}
+
+
+/// Aynı parselin Esri uydu arşivindeki eski fotoğrafı ile bugünkü fotoğrafı yan yana.
+/// Uygulama yorum yapmaz; yalnızca iki fotoğrafı ve arşive eklendikleri tarihi gösterir.
+Widget? _afisGecmisUydu(Kayit k, Map a) {
+  final g = a['gecmisUydu'];
+  if (g is! Map || g['eski'] == null || g['yeni'] == null) return null;
+  final rings = halkalar(k.veri['geometry']);
+  if (rings.expand((r) => r).length < 3) return null;
+  String yil(dynamic t) => '$t'.length >= 4 ? '$t'.substring(0, 4) : '$t';
+  String karo(dynamic s) =>
+      'https://wayback.maptiles.arcgis.com/arcgis/rest/services/World_Imagery/WMTS/1.0.0/default028mm/MapServer/tile/$s/{z}/{y}/{x}';
+  Widget foto(dynamic surum, dynamic tarih, String etiket) => Expanded(
+        child: Stack(children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(14),
+            child: _Harita(
+                rings: rings, yukseklik: 165, sade: true, karoAdresi: karo(surum), kaynakYazisi: ''),
+          ),
+          Positioned(
+            left: 8,
+            top: 8,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+              decoration: BoxDecoration(color: const Color(0xCC0B1020), borderRadius: BorderRadius.circular(10)),
+              child: Text('$etiket ${yil(tarih)}',
+                  style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w900)),
+            ),
+          ),
+        ]),
+      );
+  return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+    _afisBaslik('Uydu fotoğrafı · geçmiş ve bugün',
+        sag: const Text('Esri uydu arşivi', style: TextStyle(color: kSoluk, fontSize: 9.5, fontWeight: FontWeight.w700))),
+    Row(children: [
+      foto(g['eski'], g['eskiTarih'], 'Önce'),
+      const SizedBox(width: 8),
+      foto(g['yeni'], g['yeniTarih'], 'Şimdi'),
+    ]),
+    Padding(
+      padding: const EdgeInsets.only(top: 5, bottom: 4),
+      child: Text(
+          'Yıllar, fotoğrafların arşive eklendiği tarih (${g['eskiTarih']} · ${g['yeniTarih']}); çekim biraz daha eski olabilir. '
+          'Çevrede yeni yol, ev ya da site olup olmadığını karşılaştırarak görebilirsiniz.',
+          style: const TextStyle(color: kSoluk, fontSize: 11, fontWeight: FontWeight.w700, height: 1.25)),
+    ),
+  ]);
 }

@@ -572,7 +572,7 @@ class Analiz {
     void Function(Map<String, dynamic>)? ara,
   }) async {
     final s = <String, dynamic>{
-      'surum': 40,
+      'surum': 41,
       'zaman': DateTime.now().toIso8601String(),
       'hatalar': <String>[],
     };
@@ -633,6 +633,8 @@ class Analiz {
       hata('Yakındaki hizmet ve tesisler (OpenStreetMap) alınamadı: $e');
       return null;
     });
+    final fGecmis = olc('gecmisUydu', _gecmisUydu(lat0, lon0)).then<Map<String, dynamic>?>((v) => v,
+        onError: (Object e) => null);
     final fGolDeniz = olc('golDeniz', _golDeniz(lat0, lon0)).then<Map<String, dynamic>>((v) => v,
         onError: (Object e) {
       hata('Göl / deniz verisi (OpenStreetMap) alınamadı: $e');
@@ -701,6 +703,8 @@ class Analiz {
             'secondary': 'il yolu', 'tertiary': 'bağlantı yolu',
           };
           String yolAdi(String v) => yolTur[v] ?? 'yol';
+          final yolDegeri = hw == 'construction' ? ins : (hw == 'proposed' ? '${t['proposed'] ?? ''}' : '');
+          final anaYol = yolTur.containsKey(yolDegeri) || yolDegeri.endsWith('_link');
           if (hw == 'construction') {
             tur = 'Yapımı süren ${yolAdi(ins)}';
           } else if (hw == 'proposed') {
@@ -731,8 +735,17 @@ class Analiz {
               final p = _nokta(e, y);
               if (p != null) d = noktaParsel(p, parsel);
             }
+            final yolMu = hw == 'construction' || hw == 'proposed';
+            // mahalle sokağı / site yolu işleri yalnızca parselin dibindeyse (500 m) önemlidir
+            if (d != null && yolMu && !anaYol && d > 500) continue;
             if (d != null) {
-              projeler.add({'tur': tur, 'ad': (t['name:tr'] ?? t['name'] ?? '').toString(), 'm': d});
+              projeler.add({
+                'tur': tur,
+                'ad': (t['name:tr'] ?? t['name'] ?? '').toString(),
+                'm': d,
+                if (yolMu) 'yol': true,
+                if (yolMu) 'durum': hw == 'construction' ? 'Yapımda' : 'Planlı',
+              });
             }
             continue;
           }
@@ -943,6 +956,15 @@ class Analiz {
       if (projeSon.length >= 6) break;
     }
     s['projeler'] = projeSon;
+    // parselin dibindeki (500 m) yol yapımları / planlanan yollar: hepsi, yakından uzağa
+    final onundeki = projeler.where((w) => w['yol'] == true && (w['m'] as double) <= 500).toList()
+      ..sort((p, q) => (p['m'] as double).compareTo(q['m'] as double));
+    final onSon = <Map<String, dynamic>>[];
+    for (final w in onundeki) {
+      if (onSon.any((x) => x['tur'] == w['tur'] && x['ad'] == w['ad'])) continue;
+      onSon.add(w);
+    }
+    if (onSon.isNotEmpty) s['onundekiYol'] = onSon;
     if (ormanM != null) s['orman'] = ormanM;
     if (demiryoluM != null) s['demiryolu'] = demiryoluM;
     if (dere != null) s['dere'] = {'m': dere, if (dereAd != null) 'ad': dereAd};
@@ -1387,6 +1409,8 @@ class Analiz {
     if (on != null) s['onemliYerler'] = on;
     final ik = await fIklim;
     if (ik != null) s['iklim'] = ik;
+    final gu = await fGecmis;
+    if (gu != null) s['gecmisUydu'] = gu;
     _uyarilar(s);
     sureler['toplam'] = (saat.elapsedMilliseconds / 1000).round();
     sureler['tkgmSorgu'] = TkgmNokta.sorguSayisi;
@@ -2556,8 +2580,22 @@ out geom($bb) qt;
   static Future<List<Map<String, dynamic>>> _onemliYerler(double lat, double lon) async {
     final a = '${lat.toStringAsFixed(6)},${lon.toStringAsFixed(6)}';
     // iki hafif sorgu, aynı anda (ada göre arama yapılmaz: sunucuyu çok yoruyor)
+    // harita sunucusu yoğunken bu sorgular 1 dakikayı bulabiliyor: süre dolarsa bir kez daha denenir
+    Future<List> dene(Future<List> Function() f) async {
+      try {
+        return await f();
+      } catch (_) {
+        await Future.delayed(const Duration(seconds: 5));
+        try {
+          return await f();
+        } catch (_) {
+          return <dynamic>[];
+        }
+      }
+    }
+
     final sonuclar = await Future.wait([
-      _overpassGetir('''
+      dene(() => _overpassGetir('''
 [out:json][timeout:40];
 (
   nwr[amenity=hospital](around:30000,$a);
@@ -2571,12 +2609,11 @@ out geom($bb) qt;
   nwr[amenity=public_bath](around:30000,$a);
   nwr[railway~"^(station|halt)\$"](around:30000,$a);
   nwr[amenity=bus_station](around:30000,$a);
-  node[highway=motorway_junction](around:30000,$a);
   nwr[tourism=camp_site](around:20000,$a);
 );
 out center qt;
-''', sn: 45).catchError((Object _) => <dynamic>[]),
-      _overpassGetir('''
+''', sn: 70)),
+      dene(() => _overpassGetir('''
 [out:json][timeout:40];
 (
   nwr[landuse=quarry](around:10000,$a);
@@ -2589,7 +2626,7 @@ out center qt;
   nwr[amenity=prison](around:30000,$a);
 );
 out center qt;
-''', sn: 45).catchError((Object _) => <dynamic>[]),
+''', sn: 70)),
     ]);
     final el = [...sonuclar[0], ...sonuclar[1]];
     (String, String)? tur(Map t) {
@@ -2600,7 +2637,11 @@ out center qt;
       if (t['shop'] == 'supermarket' || t['shop'] == 'convenience') return ('hizmet', 'Market');
       if (am == 'marketplace') return ('hizmet', 'Pazar yeri');
       if (am == 'fuel') return ('hizmet', 'Akaryakıt istasyonu');
-      if (t['natural'] == 'hot_spring' || am == 'public_bath') return ('hizmet', 'Kaplıca / termal');
+      if (t['natural'] == 'hot_spring') return ('hizmet', 'Kaplıca / termal');
+      // hamam kaplıca değildir: yalnızca adında kaplıca / termal / ılıca geçenler
+      if (am == 'public_bath') {
+        return RegExp('kaplıca|kaplica|termal|ılıca|ilica').hasMatch(ad) ? ('hizmet', 'Kaplıca / termal') : null;
+      }
       if (t['railway'] == 'station' || t['railway'] == 'halt') return ('hizmet', 'Tren istasyonu');
       if (am == 'bus_station') return ('hizmet', 'Otobüs terminali');
       if (t['highway'] == 'motorway_junction') return ('hizmet', 'Otoyol bağlantısı');
@@ -2648,7 +2689,70 @@ out center qt;
         enYakin[g.$2] = {'grup': g.$1, 'tur': g.$2, 'km': km, 'ad': '${t['name:tr'] ?? t['name'] ?? ''}'};
       }
     }
+    // aynı rüzgar santralinin tek türbini ayrıca yazılmaz
+    final res = enYakin['Rüzgar santrali (RES)'], tur0 = enYakin['Rüzgar türbini (RES)'];
+    if (res != null && tur0 != null && '${res['ad']}'.isNotEmpty && res['ad'] == tur0['ad']) {
+      enYakin.remove('Rüzgar türbini (RES)');
+    }
     return enYakin.values.toList()..sort((p, q) => (p['km'] as double).compareTo(q['km'] as double));
+  }
+
+  /// Esri uydu arşivi (Wayback): parselin bugünkü fotoğrafı ve ondan yaklaşık 6 yıl önce arşive eklenmiş
+  /// fotoğrafı. Yalnızca o noktada gerçekten daha eski, farklı bir fotoğraf varsa döner (yoksa hiç gösterilmez).
+  /// Tarih, fotoğrafın arşive eklendiği tarihtir (çekim tarihi biraz daha eski olabilir).
+  static Future<Map<String, dynamic>?> _gecmisUydu(double lat, double lon) async {
+    final r = await http
+        .get(Uri.parse('https://s3-us-west-2.amazonaws.com/config.maptiles.arcgis.com/waybackconfig.json'))
+        .timeout(const Duration(seconds: 20));
+    if (r.statusCode != 200) return null;
+    final cfg = jsonDecode(r.body);
+    if (cfg is! Map) return null;
+    final surumler = <(int, DateTime)>[];
+    for (final e in cfg.entries) {
+      final no = int.tryParse('${e.key}');
+      final m = RegExp(r'(\d{4})-(\d{2})-(\d{2})').firstMatch('${(e.value is Map ? e.value['itemTitle'] : '')}');
+      if (no == null || m == null) continue;
+      surumler.add((no, DateTime(int.parse(m[1]!), int.parse(m[2]!), int.parse(m[3]!))));
+    }
+    if (surumler.length < 2) return null;
+    surumler.sort((p, q) => p.$2.compareTo(q.$2));
+    final tarihi = {for (final x in surumler) x.$1: x.$2};
+    const z = 17;
+    final n = 1 << z;
+    final col = ((lon + 180) / 360 * n).floor();
+    final rad = lat * math.pi / 180;
+    final row = ((1 - math.log(math.tan(rad) + 1 / math.cos(rad)) / math.pi) / 2 * n).floor();
+    // bu sürümde parselin karesi gerçekte hangi sürümün fotoğrafı
+    Future<int?> kaynak(int surum) async {
+      final t = await http
+          .get(Uri.parse('https://wayback.maptiles.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/'
+              'tilemap/$surum/$z/$row/$col'))
+          .timeout(const Duration(seconds: 15));
+      if (t.statusCode != 200) return null;
+      final j = jsonDecode(t.body);
+      if (j is! Map) return null;
+      final sec = j['select'];
+      if (sec is List && sec.isNotEmpty && sec.first is num) return (sec.first as num).toInt();
+      final d = j['data'];
+      if (d is List && d.isNotEmpty && d.first == 1) return surum;
+      return null;
+    }
+
+    final yeni = await kaynak(surumler.last.$1);
+    if (yeni == null) return null;
+    final yeniT = tarihi[yeni] ?? surumler.last.$2;
+    final hedef = DateTime(yeniT.year - 6, yeniT.month, yeniT.day);
+    var aday = surumler.first;
+    for (final x in surumler) {
+      if (!x.$2.isAfter(hedef)) aday = x;
+    }
+    var eski = await kaynak(aday.$1);
+    if ((eski == null || eski == yeni) && aday.$1 != surumler.first.$1) eski = await kaynak(surumler.first.$1);
+    if (eski == null || eski == yeni) return null;
+    final eskiT = tarihi[eski];
+    if (eskiT == null || !eskiT.isBefore(yeniT)) return null;
+    String yaz(DateTime d) => '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+    return {'eski': eski, 'eskiTarih': yaz(eskiT), 'yeni': yeni, 'yeniTarih': yaz(yeniT)};
   }
 
   /// İklim: son 10 tam yılın günlük verisi (Open-Meteo arşivi, ERA5 tabanlı). Hesap yalnızca ortalama:
