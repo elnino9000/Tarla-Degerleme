@@ -903,7 +903,7 @@ class Analiz {
         final d = noktaParsel(p, parsel);
         if (t['building'] != null && tip == 'way') yapilar.add(_Yapi(t, p, d));
         final kat = _kategori(t);
-        if (kat != null && d <= 3000) {
+        if (kat != null && d <= 3000 && _degereEtkiler(kat[0] as String, d)) {
           final ll = y.geri(p);
           cevre.add({
             'tur': kat[0],
@@ -2636,21 +2636,19 @@ out geom($bb) qt;
   nwr[amenity=public_bath](around:30000,$a);
   nwr[railway~"^(station|halt)\$"](around:30000,$a);
   nwr[amenity=bus_station](around:30000,$a);
-  nwr[tourism=camp_site](around:20000,$a);
 );
 out center qt;
 ''', sn: 70)),
       dene(() => _overpassGetir('''
 [out:json][timeout:40];
 (
-  nwr[landuse=quarry](around:10000,$a);
+  nwr[landuse=quarry](around:3000,$a);
   nwr[power=plant](around:20000,$a);
-  node[power=generator]["generator:source"=wind](around:15000,$a);
-  nwr[landuse=landfill](around:15000,$a);
-  nwr[man_made=wastewater_plant](around:10000,$a);
-  nwr[landuse=animal_keeping](around:5000,$a);
-  nwr[landuse=military](around:10000,$a);
-  nwr[amenity=prison](around:30000,$a);
+  node[power=generator]["generator:source"=wind](around:5000,$a);
+  nwr[landuse=landfill](around:5000,$a);
+  nwr[man_made=wastewater_plant](around:2000,$a);
+  nwr[landuse=animal_keeping](around:1000,$a);
+  nwr[landuse=military](around:3000,$a);
 );
 out center qt;
 ''', sn: 70)),
@@ -2677,7 +2675,6 @@ out center qt;
       if (t['railway'] == 'station' || t['railway'] == 'halt') return ('hizmet', 'Tren istasyonu');
       if (am == 'bus_station') return ('hizmet', 'Otobüs terminali');
       if (t['highway'] == 'motorway_junction') return ('hizmet', 'Otoyol bağlantısı');
-      if (t['tourism'] == 'camp_site') return ('hizmet', 'Kamp alanı');
       if (t['landuse'] == 'quarry') return ('tesis', 'Maden / taş ocağı');
       if (t['power'] == 'plant') {
         // haritada santral diye işaretlenmiş TEİAŞ trafo merkezleri (adı "... TM") santral değildir
@@ -2711,12 +2708,8 @@ out center qt;
       if (t['man_made'] == 'wastewater_plant') return ('tesis', 'Atık su arıtma tesisi');
       if (t['landuse'] == 'animal_keeping') return ('tesis', 'Hayvan çiftliği');
       if (t['landuse'] == 'military') return ('tesis', 'Askeri alan');
-      if (am == 'prison') return ('tesis', 'Cezaevi');
       // ada göre (etiketi olmayanlar)
       if (ad.contains('termal') || ad.contains('kaplıca') || ad.contains('kaplica')) return ('hizmet', 'Kaplıca / termal');
-      if (ad.contains('soğuk hava')) return ('hizmet', 'Soğuk hava deposu');
-      if (ad.contains('süt toplama')) return ('hizmet', 'Süt toplama merkezi');
-      if (ad.contains('kooperatif')) return ('hizmet', 'Kooperatif');
       if (ad.contains('çiftliği') || ad.contains('besi') || ad.contains('tavukçuluk') || ad.contains('hindi')) {
         return ('tesis', 'Hayvan çiftliği');
       }
@@ -2743,6 +2736,7 @@ out center qt;
     for (final (t, g, la, lo) in adaylar) {
       if (g.$2 == 'Enerji santrali' && turluSantral.any((p) => _kmArasi(la, lo, p.$1, p.$2) < 2)) continue;
       final km = _kmArasi(lat, lon, la, lo);
+      if (!_degereEtkiler(g.$2, km * 1000)) continue;
       final o = enYakin[g.$2];
       if (o == null || (o['km'] as double) > km) {
         enYakin[g.$2] = {'grup': g.$1, 'tur': g.$2, 'km': km, 'ad': '${t['name:tr'] ?? t['name'] ?? ''}'};
@@ -3021,6 +3015,40 @@ out tags center qt;
       return y.xy((c['lat'] as num).toDouble(), (c['lon'] as num).toDouble());
     }
     return null;
+  }
+
+  /// Kullanıcının kararı: yalnızca parselin değerini etkileyebilecek yerler, etkileyebileceği mesafe içinde gösterilir.
+  /// Değeri etkilemeyen türler (cezaevi, kamp alanı, ilçe sağlık müdürlüğü, sera, depo, silo, kooperatif,
+  /// süt toplama, soğuk hava deposu) hiç listelenmez. Bu bir yorum değil, arama alanının sınırıdır:
+  /// bulunan yer kaynağından geldiği gibi yazılır.
+  static const _etkisizTurler = {
+    'Cezaevi', 'Kamp alanı', 'Sera', 'Depo / antrepo', 'Silo', 'Kooperatif', 'Süt toplama merkezi',
+    'Soğuk hava deposu',
+  };
+  static const _etkiMesafesiM = {
+    'Mezarlık': 1000,
+    'Hayvan çiftliği': 1000,
+    'Hayvancılık yapısı (ahır, ağıl)': 1000,
+    'Çiftlik': 1000,
+    'Atık su arıtma tesisi': 2000,
+    'Trafo merkezi': 3000,
+    'Güneş enerjisi santrali (GES)': 3000,
+    'Biyogaz / biyokütle santrali': 3000,
+    'Maden / taş ocağı': 3000,
+    'Askeri alan': 3000,
+    'Rüzgar santrali (RES)': 5000,
+    'Rüzgar türbini (RES)': 5000,
+    'Doğalgaz santrali': 5000,
+    'Hidroelektrik santrali': 5000,
+    'Jeotermal santral': 5000,
+    'Enerji santrali': 5000,
+    'Çöplük / döküm alanı': 5000,
+    'Termik santral': 15000,
+  };
+  static bool _degereEtkiler(String tur, double m) {
+    if (_etkisizTurler.contains(tur)) return false;
+    final sinir = _etkiMesafesiM[tur];
+    return sinir == null || m <= sinir;
   }
 
   static List<dynamic>? _kategori(Map<String, dynamic> t) {
