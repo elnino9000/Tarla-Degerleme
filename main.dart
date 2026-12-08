@@ -1502,6 +1502,7 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
                         lat: mk.latitude,
                         lon: mk.longitude,
                         koyNufus: a?['koyNufus'] as Map?,
+                        anahtar: Ayarlar.googleAnahtar,
                       ))),
             ),
           ],
