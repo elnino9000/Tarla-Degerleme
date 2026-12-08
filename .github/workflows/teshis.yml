@@ -11,6 +11,20 @@ jobs:
           def g(u):
             try: return urllib.request.urlopen(urllib.request.Request(u,headers=H),timeout=40).read().decode('utf-8','ignore')
             except Exception as e: return 'HATA '+str(e)
-          c=g('https://parselsorgu.tkgm.gov.tr/app/modules/map/data/config.json')
-          print('CONFIG',c.replace('\n',' ')[:6000])
+          base='https://parselsorgu.tkgm.gov.tr/app/'
+          lay=g(base+'modules/map/view/layout.min.js')
+          deps=re.findall(r'["\'](modules/[A-Za-z0-9_./-]+)["\']',lay)
+          seen=set(); kuyruk=list(dict.fromkeys(deps))
+          import time; t0=time.time()
+          while kuyruk and time.time()-t0<400:
+            p=kuyruk.pop(0)
+            if p in seen: continue
+            seen.add(p)
+            b=g(base+p+'.min.js')
+            if b.startswith('HATA'): continue
+            for x in re.findall(r'["\'](modules/[A-Za-z0-9_./-]+)["\']',b):
+              if x not in seen: kuyruk.append(x)
+            for m in re.finditer(r'url:function\(\)\{return[^}]{0,250}|url:"[^"]{0,200}"|host\+"[^"]{0,120}"|\.host\+[^,;)]{0,120}',b):
+              print('URL',p,'::',m.group(0)[:300])
+          print('MODUL',len(seen))
           P
