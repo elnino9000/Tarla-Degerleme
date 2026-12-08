@@ -7,7 +7,8 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
    "Köy içi", "köy civarı", "imarlı" gibi hükümler resmi kaynakla teyit edilmeden yazılmaz.
 3. **Sorgulanmamış, teyit edilmemiş hiçbir bilgi gösterilmez.** Bir bilgi çekilemediyse ya da bulunamadıysa
    o satır uygulamada da afişte de hiç gösterilmez (boş, "bilgi yok", "bulunamadı", "alınamadı" satırı olmaz).
-   Tek istisna: Tapu Kadastro sorgu limiti dolduğunda verilerin eksik olduğunu söyleyen uyarı.
+   İstisnalar: Tapu Kadastro sorgu limiti dolduğunda verilerin eksik olduğunu söyleyen uyarı ve
+   "Ön bakış" uyarısı (yeni parsel önce tapu çevre sorgusu yapılmadan açılır; "Tam analiz yap" ile tamamlanır).
 4. **Veriler kaynağından geldiği gibi gösterilir** ve kaynağı belirtilir; kendi kuralımızla elenmez,
    yanlışsa kaynak sorgulanır.
 5. Tapuda niteliği arsa, ev/bina/kargir/ahşap/konut, depo, ahır, ağıl olan parseller kullanıcının kararıyla

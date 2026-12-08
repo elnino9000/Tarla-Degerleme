@@ -8,8 +8,16 @@ on:
 jobs:
   o:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        surum: [yedek-1.0.129, main]
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Analiz motorunu sec
+        run: git show origin/${{ matrix.surum }}:analiz.dart > analiz.dart || git show ${{ matrix.surum }}:analiz.dart > analiz.dart
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -24,4 +32,4 @@ jobs:
       - name: Olc
         env:
           PARSELLER: ${{ github.event.inputs.parseller }}
-        run: flutter test test/olcum_test.dart --reporter expanded 2>&1 | tee olcum.log
+        run: flutter test test/olcum_test.dart --reporter expanded 2>&1 | sed "s/^/[${{ matrix.surum }}] /" | tee olcum.log

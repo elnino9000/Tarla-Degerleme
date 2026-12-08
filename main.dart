@@ -1177,7 +1177,12 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
     super.initState();
     _emsalYukle();
     final a = k.analiz;
-    if (a == null || a['bitti'] != true || (a['tkgmEksik'] == true && !TkgmNokta.limitDoldu)) _calistir();
+    // yeni parsel önce ön bakışla açılır (tapu hakkı harcamaz); beğenilirse "Tam analiz"e basılır
+    if (a == null) {
+      _calistir(onBakis: true);
+    } else if (a['bitti'] != true || (a['tkgmEksik'] == true && !TkgmNokta.limitDoldu)) {
+      _calistir(onBakis: a['onBakis'] == true);
+    }
   }
 
   void _git(String bolum) {
@@ -1201,7 +1206,7 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
     super.dispose();
   }
 
-  Future<void> _calistir() async {
+  Future<void> _calistir({bool onBakis = false}) async {
     _saat?.cancel();
     _sn = 0;
     _saat = Timer.periodic(const Duration(seconds: 1), (_) {
@@ -1240,6 +1245,7 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
         ilceAdlari: ilceAdlari,
         ozelYerler: ozelYerler,
         googleAnahtar: anahtar,
+        onBakis: onBakis,
         ara: (p) {
           if (mounted) setState(() => k.analiz = p);
         },
@@ -1531,6 +1537,21 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
             ]),
           bosluk,
           if (_calisiyor) ...[_IlerlemeKarti(durum: '${_durum ?? 'Analiz ediliyor...'}  ($_sn sn)'), bosluk],
+          if (!_calisiyor && a?['onBakis'] == true) ...[
+            _KucukDugme(
+              yazi: 'Tam analiz yap',
+              ikon: Icons.manage_search_rounded,
+              renk: kYesil,
+              onTap: () => _calistir(onBakis: false),
+            ),
+            const Padding(
+              padding: EdgeInsets.only(top: 6),
+              child: Text('Çevredeki parseller, imar izinli yerler ve kadastro yolu Tapu Kadastro\'ya sorulur.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: kSoluk, fontSize: 12.5, fontWeight: FontWeight.w700)),
+            ),
+            bosluk,
+          ],
           _BilgiListesi(kayit: k, p: p, analiz: a, onSorgula: _yerEkle, onSil: _yerSil),
           bosluk,
           _KucukDugme(
@@ -1982,6 +2003,12 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
   final al = kayit.alan;
   final l = <Bilgi>[];
 
+  if (a['onBakis'] == true) {
+    l.add(const Bilgi('', Icons.bolt_rounded, kKehribar, 'ÖN BAKIŞ',
+        'Tapu çevre sorguları yapılmadı',
+        degerRenk: kKehribar,
+        not: 'Çevredeki parseller, imar izinli yerler ve kadastro yolu için "Tam analiz yap" tuşuna basın.'));
+  }
   if (a['tkgmEksik'] == true) {
     l.add(const Bilgi('', Icons.error_rounded, kKirmizi, 'TAPU KADASTRO LİMİTİ',
         'Günlük sorgu limiti doldu, tapu bilgileri eksik',

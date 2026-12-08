@@ -253,6 +253,9 @@ class TkgmNokta {
   /// Tapu Kadastro günlük sorgu limiti doldu: bu oturumda başka sorgu gönderilmez.
   static bool limitDoldu = false;
 
+  /// Ön bakış: parselin kendisi dışında Tapu Kadastro'ya hiç soru gönderilmez (günlük hak harcanmaz).
+  static bool onBakis = false;
+
   /// Bir analizde Tapu Kadastro'ya gidebilecek en çok nokta sorgusu (önbellekten gelenler sayılmaz).
   static const int butce = 70;
 
@@ -325,6 +328,20 @@ class TkgmNokta {
     return null;
   }
 
+  /// Bu analizde Tapu Kadastro'nun "burada parsel yok" dediği noktalar (tekrar sorulmadan kullanılır).
+  static List<LatLng> bilinenBoslar() {
+    final l = <LatLng>[];
+    for (final e in (_onbellek ?? const <String, dynamic>{}).entries) {
+      final v = e.value;
+      if (v is! Map || v['d'] != 'bos') continue;
+      final p = e.key.split(',');
+      if (p.length != 2) continue;
+      final a = double.tryParse(p[0]), o = double.tryParse(p[1]);
+      if (a != null && o != null) l.add(LatLng(a, o));
+    }
+    return l;
+  }
+
   static String _anahtar(LatLng p) => '${p.latitude.toStringAsFixed(5)},${p.longitude.toStringAsFixed(5)}';
 
   /// Sonuç sayfası kapanınca true: kalan tapu sorguları gönderilmez (ana ekrandaki
@@ -354,6 +371,7 @@ class TkgmNokta {
       await onceki;
       try {
         if (durdu) return YoklamaSonucu(Yoklama.bilinmiyor, const {}, 0, 'durduruldu');
+        if (onBakis) return YoklamaSonucu(Yoklama.bilinmiyor, const {}, 0, 'ön bakış');
         await _onbellekYukle();
         final k = _anahtar(p);
         final o = _onbellek![k];
@@ -582,11 +600,12 @@ class Analiz {
     List<String> ilAdlari = const [],
     List<Map<String, dynamic>> ozelYerler = const [],
     String? googleAnahtar,
+    bool onBakis = false,
     DurumBildir? durum,
     void Function(Map<String, dynamic>)? ara,
   }) async {
     final s = <String, dynamic>{
-      'surum': 43,
+      'surum': 44,
       'zaman': DateTime.now().toIso8601String(),
       'hatalar': <String>[],
     };
@@ -614,6 +633,8 @@ class Analiz {
         '${r.ozellik['parselNo']}' == parselNo;
 
     TkgmNokta.sifirla();
+    TkgmNokta.onBakis = onBakis;
+    if (onBakis) s['onBakis'] = true;
     final saat = Stopwatch()..start();
     final sureler = <String, int>{};
     s['sureler'] = sureler;
@@ -1450,6 +1471,7 @@ class Analiz {
     sureler['tkgmSorgu'] = TkgmNokta.sorguSayisi;
     teshis['tkgmAsama'] = Map<String, int>.from(TkgmNokta.asamaSayac);
     s['bitti'] = true;
+    TkgmNokta.onBakis = false;
     return s;
   }
 
@@ -1511,7 +1533,20 @@ class Analiz {
       return false;
     }
 
+    // Kenar, çevre ve köy taramasında zaten "parsel yok" çıkmış noktalar: en yakını bilinir.
+    // Ondan daha uzak halkalar sorulmaz (sonuç aynı kalır ya da daha yakın bir alan bulunur).
+    final bilinen = <(double, XY)>[];
+    for (final ll in TkgmNokta.bilinenBoslar()) {
+      final p = y.p(ll);
+      if (parselIcinde(p, parsel)) continue;
+      final d = noktaParsel(p, parsel);
+      if (d < 15 || dereUstunde(p)) continue;
+      bilinen.add((d, p));
+    }
+    bilinen.sort((a, b) => a.$1.compareTo(b.$1));
+    final ust = bilinen.isEmpty ? double.infinity : bilinen.first.$1;
     for (final ek in const [20.0, 50.0, 100.0, 180.0, 300.0, 450.0, 600.0]) {
+      if (ek >= ust) break;
       final bulunan = <XY>[];
       for (final k in secilen) {
         final p = k.$2 + k.$3 * ek;
@@ -1527,6 +1562,7 @@ class Analiz {
       }
       return enKisa;
     }
+    if (bilinen.isNotEmpty) return await _kamuKenari(y, parsel, bilinen.first.$2);
     return null;
   }
 
