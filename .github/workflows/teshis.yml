@@ -11,20 +11,9 @@ jobs:
           def g(u):
             try: return urllib.request.urlopen(urllib.request.Request(u,headers=H),timeout=40).read().decode('utf-8','ignore')
             except Exception as e: return 'HATA '+str(e)
-          base='https://parselsorgu.tkgm.gov.tr/app/'
-          seen=set(); kuyruk=['util/constants','util/channel','app','router','main']; urls=set()
-          while kuyruk and len(seen)<150:
-            p=kuyruk.pop(0)
-            if p in seen or p.startswith('library') or '!' in p: continue
-            seen.add(p)
-            b=g(base+p+'.min.js')
-            if b.startswith('HATA'): b=g(base+p+'.js')
-            if b.startswith('HATA'): continue
-            if p=='util/constants': print('CONST',b[:3000])
-            for dep in re.findall(r'define\(\s*\[([^\]]*)\]',b)+re.findall(r'require\(\s*\[([^\]]*)\]',b):
-              for x in re.findall(r'["\']([^"\']+)["\']',dep): kuyruk.append(x)
-            for x in re.findall(r'["\'`](https?://[^"\'`\s]{8,200})["\'`]',b): urls.add(x)
-            for x in re.findall(r'["\'`]([^"\'`\s]{0,80}(?:api/|wms|wfs|tile|geoserver|mvt|megsis|parsel|Parsel)[^"\'`\s]{0,120})["\'`]',b): urls.add(p+' :: '+x)
-          print('MODUL',len(seen),sorted(seen)[:60])
-          for u in sorted(urls): print('URL',u[:220])
+          h=g('https://parselsorgu.tkgm.gov.tr/')
+          for sc in re.findall(r'<script[^>]*>([\s\S]*?)</script>',h):
+            if sc.strip(): print('INLINE',sc[:1500].replace('\n',' '))
+          c=g('https://parselsorgu.tkgm.gov.tr/app/util/constants.min.js'); print('CONSTFULL',c.replace('\n',' '))
+          r=g('https://parselsorgu.tkgm.gov.tr/app/router.min.js'); print('ROUTER',r[:2500].replace('\n',' '))
           P
