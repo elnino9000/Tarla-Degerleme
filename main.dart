@@ -4389,7 +4389,10 @@ Widget _afisSatir(Bilgi b) => Padding(
       if (_afisCevreListesi(a) case final w?) w,
       for (final bl in digerBolumler.where((x) => x.$1 != 'Ulaşım')) ...[
         _afisBaslik(bl.$1),
-        for (final b in bl.$2) _afisSatir(b),
+        if (bl.$1.startsWith('Yakındaki hizmetler') || bl.$1.startsWith('Yakındaki tesisler'))
+          _afisHizmetIzgarasi(bl.$2, tesis: bl.$1.startsWith('Yakındaki tesisler'))
+        else
+          for (final b in bl.$2) _afisSatir(b),
       ],
       if (_afisGecmisUydu(k, a) case final w?) w,
       const SizedBox(height: 4),
@@ -5462,4 +5465,65 @@ Widget? _afisCevreListesi(Map a) {
         ]),
       ),
   ]);
+}
+
+
+/// Yakındaki hizmetler / tesisler: ikişerli küçük kutular (simge + uzaklık, adı, yerin adı).
+const _hizmetRengi = {
+  'Hastane': Color(0xFFFF6B7A),
+  'Sağlık ocağı / ASM': Color(0xFFFF9FB0),
+  'Okul': Color(0xFFFFC94D),
+  'Market': Color(0xFF2EE6A6),
+  'Pazar yeri': Color(0xFFFFA24D),
+  'Akaryakıt istasyonu': Color(0xFFFF5C6C),
+  'Kaplıca / termal': Color(0xFFFF8FD8),
+  'Tren istasyonu': Color(0xFF8FB3FF),
+  'Otobüs terminali': Color(0xFF4FB3FF),
+  'Otoyol bağlantısı': Color(0xFFB57BFF),
+  'Kamp alanı': Color(0xFF7BD88F),
+};
+
+Widget _afisHizmetIzgarasi(List<Bilgi> l, {bool tesis = false}) {
+  Widget kutu(Bilgi b) {
+    final i = b.deger.indexOf(' · ');
+    final uzak = i < 0 ? b.deger : b.deger.substring(0, i);
+    final yer = i < 0 ? null : b.deger.substring(i + 3);
+    final renk = tesis ? const Color(0xFFFF7A85) : (_hizmetRengi[b.baslik] ?? kYesil);
+    return Container(
+      padding: const EdgeInsets.fromLTRB(9, 7, 9, 7),
+      decoration: BoxDecoration(
+        color: tesis ? const Color(0xFF2A1218) : const Color(0xFF151A35),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: tesis ? const Color(0x55FF5C6C) : const Color(0xFF232A4D)),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Icon(b.ikon, color: renk, size: 16),
+          const SizedBox(width: 5),
+          Text(uzak, style: const TextStyle(color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.w900)),
+        ]),
+        const SizedBox(height: 2),
+        Text(b.baslik, style: const TextStyle(color: Color(0xFFDDE2FF), fontSize: 11, fontWeight: FontWeight.w800)),
+        if (yer != null)
+          Text(yer, style: const TextStyle(color: kSoluk, fontSize: 9.5, fontWeight: FontWeight.w700, height: 1.15)),
+      ]),
+    );
+  }
+
+  return Padding(
+    padding: const EdgeInsets.only(top: 2, bottom: 4),
+    child: Column(children: [
+      for (var i = 0; i < l.length; i += 2)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 6),
+          child: IntrinsicHeight(
+            child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Expanded(child: kutu(l[i])),
+              const SizedBox(width: 6),
+              Expanded(child: i + 1 < l.length ? kutu(l[i + 1]) : const SizedBox()),
+            ]),
+          ),
+        ),
+    ]),
+  );
 }
