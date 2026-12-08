@@ -1,0 +1,16 @@
+name: yedek
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  y:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download son-surum -R ${{ github.repository }} -p tarla-analiz.apk
+          mv tarla-analiz.apk tarla-analiz-1.0.129-yedek.apk
+          gh release create yedek-1.0.129 tarla-analiz-1.0.129-yedek.apk -R ${{ github.repository }} \
+            --target yedek-1.0.129 --title "YEDEK · Tarla Analiz 1.0.129 (çalışan sürüm)" \
+            --notes "Toplu parsel sorgusu denemesinden önce alınmış yedek. Kodun yedeği: yedek-1.0.129 dalı."
