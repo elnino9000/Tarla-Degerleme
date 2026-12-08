@@ -190,7 +190,17 @@ class Ressam3B extends CustomPainter {
   final void Function(Canvas c, Size boyut, Offset? Function(double x, double y, double z) yansit,
       double Function(double x, double y) zOf)? ekCizim;
   Ressam3B(this.s, this.yon, this.etiket,
-      {this.egimDer = 30, this.abarti = 1, this.uzaklik = 4.2, this.tekKatman = false, this.ekCizim});
+      {this.egimDer = 30,
+      this.abarti = 1,
+      this.uzaklik = 4.2,
+      this.tekKatman = false,
+      this.ekCizim,
+      this.odak = 1,
+      this.hedefY = 0.6,
+      this.izgara = 96});
+  final double odak; // odak uzaklığı çarpanı (büyük = dar açı, eşölçülüye yakın görünüm)
+  final double hedefY; // hedef noktanın ekrandaki yüksekliği (0–1)
+  final int izgara; // tek katman çiziminde ızgara sıklığı
 
   @override
   void paint(Canvas c, Size boyut) {
@@ -212,8 +222,8 @@ class Ressam3B extends CustomPainter {
     rx /= rl;
     ry /= rl;
     final ux = ry * fz, uy = -rx * fz, uz = rx * fy - ry * fx;
-    final F = W * 1.0;
-    final merkezY = H * 0.6;
+    final F = W * odak;
+    final merkezY = H * hedefY;
     Offset? yansit(double x, double y, double z) {
       final dx = x - cx, dy = y - cy, dz = z - cz;
       final derin = dx * fx + dy * fy + dz * fz;
@@ -294,7 +304,7 @@ class Ressam3B extends CustomPainter {
     }
 
     if (tekKatman) {
-      katmanCiz(s.uzak, 96);
+      katmanCiz(s.uzak, izgara);
     } else {
       katmanCiz(s.uzak, 72);
     // uzak arazinin bittiği kenarı ve ufku saran hava pusu
