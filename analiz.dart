@@ -1488,7 +1488,7 @@ class Analiz {
       return false;
     }
 
-    for (final ek in const [20.0, 50.0, 100.0, 180.0]) {
+    for (final ek in const [20.0, 50.0, 100.0, 180.0, 300.0, 450.0, 600.0]) {
       final bulunan = <XY>[];
       for (final k in secilen) {
         final p = k.$2 + k.$3 * ek;

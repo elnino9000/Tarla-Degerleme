@@ -136,17 +136,17 @@ class Gorunum3B {
     for (final p in parsel.expand((e) => e)) {
       boy = math.max(boy, math.sqrt(p.x * p.x + p.y * p.y));
     }
-    final yakinYari = (boy * 3.5).clamp(180.0, 700.0);
+    final yakinYari = (boy * 4.0).clamp(400.0, 900.0); // ön plan da net çizilsin
     const uzakYari = 2600.0;
 
     durum?.call('Uydu görüntüsü indiriliyor...');
     final dokular = await Future.wait([
       _doku(y, uzakYari, 1400, 16),
-      _doku(y, yakinYari, 1800, 18),
+      _doku(y, yakinYari, 2600, 18),
     ]);
 
     durum?.call('Yükseklik verisi alınıyor...');
-    const nU = 23, nY = 17;
+    const nU = 23, nY = 25;
     var zU = List<double>.filled(nU * nU, 0), zY = List<double>.filled(nY * nY, 0);
     var kaynak = '';
     var duz = false;
@@ -399,7 +399,17 @@ class HavadanGorunum extends StatefulWidget {
   final List<List<LatLng>> halka;
   final String etiket;
   final String baslik;
-  const HavadanGorunum({super.key, required this.halka, required this.etiket, required this.baslik});
+  final double? egimYuzde; // uygulamanın ölçtüğü parsel eğimi (%)
+  final String? baki; // arazinin indiği yön
+  final bool egimTahmini;
+  const HavadanGorunum(
+      {super.key,
+      required this.halka,
+      required this.etiket,
+      required this.baslik,
+      this.egimYuzde,
+      this.baki,
+      this.egimTahmini = false});
   @override
   State<HavadanGorunum> createState() => _HavadanGorunumState();
 }
@@ -571,6 +581,201 @@ class _HavadanGorunumState extends State<HavadanGorunum> {
           label: const Text('Paylaş', style: TextStyle(fontWeight: FontWeight.w900)),
         ),
       ]),
+      if (widget.egimYuzde != null) ...[
+        const SizedBox(height: 12),
+        EgimKesiti(yuzde: widget.egimYuzde!, baki: widget.baki, tahmini: widget.egimTahmini),
+      ],
     ]);
   }
+}
+
+/// Eğimi en bilgisiz kişinin bile anlayacağı yan kesit: gerçek oranda (yatay ve dikey aynı ölçek)
+/// 10 metrelik yamaç, üstünde gerçek boyda (1,75 m) bir insan ve 10 m'de ne kadar yükseldiği.
+String egimSinifi(double y) => y < 3
+    ? 'Düz'
+    : y < 6
+        ? 'Hafif eğimli'
+        : y < 12
+            ? 'Orta eğimli'
+            : y < 20
+                ? 'Eğimli'
+                : y < 35
+                    ? 'Dik'
+                    : 'Çok dik';
+
+Color egimSinifRengi(double y) =>
+    y < 6 ? const Color(0xFF2EE6A6) : (y < 12 ? const Color(0xFFFFB84D) : (y < 20 ? const Color(0xFFFF8A4D) : const Color(0xFFFF5C6C)));
+
+class EgimKesiti extends StatelessWidget {
+  final double yuzde;
+  final String? baki;
+  final bool tahmini;
+  const EgimKesiti({super.key, required this.yuzde, this.baki, this.tahmini = false});
+
+  @override
+  Widget build(BuildContext context) {
+    final renk = egimSinifRengi(yuzde);
+    final yukselis = yuzde / 10; // 10 m'de kaç metre
+    final derece = math.atan(yuzde / 100) * 180 / math.pi;
+    String m(double v) => v.toStringAsFixed(1).replaceAll('.', ',');
+    final insanKati = yukselis / 1.75;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+      decoration: BoxDecoration(color: const Color(0xFF12162A), borderRadius: BorderRadius.circular(22)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+          Text('%${yuzde.round()}',
+              style: TextStyle(color: renk, fontSize: 34, fontWeight: FontWeight.w900, height: 1)),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text('${egimSinifi(yuzde)}${tahmini ? ' (tahmini)' : ''}',
+                style: TextStyle(color: renk, fontSize: 20, fontWeight: FontWeight.w900)),
+          ),
+          Text('≈ ${derece.round()}°',
+              style: const TextStyle(color: Color(0xFF9AA3C7), fontSize: 15, fontWeight: FontWeight.w800)),
+        ]),
+        const SizedBox(height: 10),
+        LayoutBuilder(builder: (context, k) {
+          final g = k.maxWidth;
+          final olcek = (g - 70) / 10; // 1 m kaç piksel
+          final yuk = math.max(150.0, yukselis * olcek + 1.75 * olcek + 46);
+          return SizedBox(
+            width: g,
+            height: yuk,
+            child: CustomPaint(painter: _KesitRessami(yuzde, olcek, renk)),
+          );
+        }),
+        const SizedBox(height: 8),
+        Text(
+            yuzde < 1
+                ? 'Arazi düz: yürürken yükselme yok denecek kadar az.'
+                : '10 metre yürüdüğünde ${m(yukselis)} metre yükselirsin'
+                    '${insanKati >= 0.5 ? ' (yaklaşık ${insanKati >= 1.5 ? '${insanKati.round()} insan boyu' : 'bir insan boyu'})' : ''}.',
+            style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w800, height: 1.25)),
+        if (baki != null && baki != 'düz')
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text('Arazi $baki yönüne doğru iniyor.',
+                style: const TextStyle(color: Color(0xFF9AA3C7), fontSize: 14, fontWeight: FontWeight.w700)),
+          ),
+        const Padding(
+          padding: EdgeInsets.only(top: 6),
+          child: Text('Çizim gerçek oranda: yükseklik abartılmadı, insan 1,75 m boyunda.',
+              style: TextStyle(color: Color(0xFF6F78A8), fontSize: 11.5, fontWeight: FontWeight.w700)),
+        ),
+      ]),
+    );
+  }
+}
+
+class _KesitRessami extends CustomPainter {
+  final double yuzde, olcek;
+  final Color renk;
+  _KesitRessami(this.yuzde, this.olcek, this.renk);
+
+  @override
+  void paint(Canvas c, Size s) {
+    const solPay = 14.0;
+    final tabanY = s.height - 22; // 0 m yüksekliği
+    Offset p(double x, double z) => Offset(solPay + x * olcek, tabanY - z * olcek);
+    final egim = yuzde / 100;
+
+    // gökyüzü
+    c.drawRRect(
+        RRect.fromRectAndRadius(Offset.zero & s, const Radius.circular(14)),
+        Paint()
+          ..shader = const LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [Color(0xFF2B4C86), Color(0xFF1A2440)])
+              .createShader(Offset.zero & s));
+    // toprak (yamaç)
+    final toprak = Path()
+      ..moveTo(0, tabanY)
+      ..lineTo(p(0, 0).dx, p(0, 0).dy)
+      ..lineTo(p(10, 10 * egim).dx, p(10, 10 * egim).dy)
+      ..lineTo(s.width, p(10, 10 * egim).dy)
+      ..lineTo(s.width, s.height)
+      ..lineTo(0, s.height)
+      ..close();
+    c.save();
+    c.clipRRect(RRect.fromRectAndRadius(Offset.zero & s, const Radius.circular(14)));
+    c.drawPath(
+        toprak,
+        Paint()
+          ..shader = const LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [Color(0xFF6B4E2E), Color(0xFF3B2A18)])
+              .createShader(Offset.zero & s));
+    // çimen çizgisi
+    c.drawLine(p(0, 0), p(10, 10 * egim),
+        Paint()
+          ..color = const Color(0xFF5DBB4A)
+          ..strokeWidth = 5
+          ..strokeCap = StrokeCap.round);
+    c.restore();
+
+    // yatay seviye (kesikli) ve yükseliş oku
+    final duz = Paint()
+      ..color = const Color(0xCCFFFFFF)
+      ..strokeWidth = 1.6;
+    for (var x = 0.0; x < 10; x += 0.6) {
+      c.drawLine(p(x, 0), p(math.min(x + 0.35, 10), 0), duz);
+    }
+    if (yuzde >= 1) {
+      final ok = Paint()
+        ..color = renk
+        ..strokeWidth = 3
+        ..strokeCap = StrokeCap.round;
+      final a = p(10, 0), b = p(10, 10 * egim);
+      c.drawLine(a, b, ok);
+      c.drawLine(b, b + const Offset(-6, 8), ok);
+      c.drawLine(b, b + const Offset(6, 8), ok);
+      final yaz = '${(10 * egim).toStringAsFixed(1).replaceAll('.', ',')} m';
+      _yazi(c, yaz, Offset(a.dx - 8, (a.dy + b.dy) / 2 - 10), renk, 15, sagaDayali: true);
+    }
+    _yazi(c, '10 m', p(5, 0) + const Offset(-14, 4), Colors.white, 13);
+
+    // insan (1,75 m, gerçek ölçek), yamacın alt tarafında dimdik duruyor
+    _insan(c, p(2.2, 2.2 * egim), olcek);
+  }
+
+  void _insan(Canvas c, Offset ayak, double o) {
+    Offset q(double x, double z) => Offset(ayak.dx + x * o, ayak.dy - z * o);
+    final govde = Paint()..color = const Color(0xFFF1F3FF);
+    final golge = Paint()..color = const Color(0x55000000);
+    c.drawOval(Rect.fromCenter(center: ayak + Offset(0.05 * o, 1), width: 0.7 * o, height: 0.12 * o), golge);
+    RRect parca(double x0, double z0, double x1, double z1, double r) =>
+        RRect.fromRectAndRadius(Rect.fromPoints(q(x0, z0), q(x1, z1)), Radius.circular(r * o));
+    // bacaklar
+    c.drawRRect(parca(-0.16, 0.02, -0.03, 0.9, 0.06), govde);
+    c.drawRRect(parca(0.03, 0.02, 0.16, 0.9, 0.06), govde);
+    // ayaklar
+    c.drawRRect(parca(-0.17, 0.0, 0.0, 0.07, 0.03), govde);
+    c.drawRRect(parca(0.02, 0.0, 0.2, 0.07, 0.03), govde);
+    // gövde
+    c.drawRRect(parca(-0.2, 0.85, 0.2, 1.46, 0.1), govde);
+    // kollar
+    c.drawRRect(parca(-0.29, 0.82, -0.2, 1.42, 0.045), govde);
+    c.drawRRect(parca(0.2, 0.82, 0.29, 1.42, 0.045), govde);
+    // boyun ve baş
+    c.drawRRect(parca(-0.05, 1.42, 0.05, 1.52, 0.02), govde);
+    c.drawCircle(q(0, 1.63), 0.115 * o, govde);
+    // boy etiketi
+    _yazi(c, '1,75 m', q(0.35, 1.0), const Color(0xFFDDE2FF), 11.5);
+  }
+
+  void _yazi(Canvas c, String t, Offset o, Color r, double boy, {bool sagaDayali = false}) {
+    final tp = TextPainter(
+        text: TextSpan(
+            text: t,
+            style: TextStyle(color: r, fontSize: boy, fontWeight: FontWeight.w900, shadows: const [Shadow(blurRadius: 4)])),
+        textDirection: TextDirection.ltr)
+      ..layout();
+    tp.paint(c, sagaDayali ? o - Offset(tp.width, 0) : o);
+  }
+
+  @override
+  bool shouldRepaint(_KesitRessami o) => o.yuzde != yuzde || o.olcek != olcek;
 }

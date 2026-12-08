@@ -1483,6 +1483,9 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
             halka: rings,
             etiket: adaParselYazi(k.ada, k.parsel),
             baslik: '${k.alan == null ? '' : '${sayi(k.alan!)} m² · '}${k.mahalle}',
+            egimYuzde: sayiOku((a?['egim'] as Map?)?['yuzde']),
+            baki: (a?['egim'] as Map?)?['baki']?.toString(),
+            egimTahmini: (a?['egim'] as Map?)?['tahmini'] == true,
           ),
           bosluk,
           if (mk != null)
@@ -2025,12 +2028,6 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
   } else if (e?['kadastroYolM'] != null && e?['kadastroYolBelirsiz'] != true) {
     l.add(Bilgi(ub, Icons.signpost_rounded, kKehribar, 'En yakın kadastro yolu',
         '${mesafe(e!['kadastroYolM'])}${e['kadastroYolTur'] == null ? '' : ' · ${e['kadastroYolTur']}'}'));
-  }
-  // Tapu Kadastro'ya göre kenarların dışı başka parsellere ait: kadastro yoluna cephe yok (teyitli bilgi)
-  if ((e?['durum'] == 'fiili' || e?['durum'] == 'yok') && (sayiOku(e?['belirsizCepheM']) ?? 0) <= 0) {
-    l.add(Bilgi(ub, Icons.block_rounded, kKirmizi, 'Kadastro yoluna cephe yok', 'kenarlar başka parsellere ait',
-        degerRenk: kKirmizi,
-        not: 'Tapu Kadastro: parselin kenarlarının hemen dışı tek tek soruldu, hepsi başka parsellerin içinde.'));
   }
   // en yakın araç yolu (haritada) ve tapudaki durumu
   if (e?['durum'] != 'kadastro') {
@@ -4307,8 +4304,6 @@ Widget _afisSatir(Bilgi b) => Padding(
       } else if (b.bolum == 'Ulaşım' && b.baslik == 'Tapuda parsel olmayan alana cephe') {
         ozet.add(('yol', 'Cephe', v.replaceAll(' metre', ' m'), 'tapuda parsel yok', kKehribar));
         if (b.not != null) uyarilar.add(Bilgi('', b.ikon, kKehribar, 'Cephe', '', not: b.not));
-      } else if (b.bolum == 'Ulaşım' && b.baslik == 'Kadastro yoluna cephe yok') {
-        ozet.add(('yol', 'Yola cephe', 'Yok', 'kadastro yolu', kKirmizi));
       } else if (b.bolum == 'Ulaşım' && b.baslik == 'En yakın kadastro yolu') {
         final i = v.indexOf(' · ');
         ozet.add(('yol', 'Kadastro yolu', i < 0 ? v : v.substring(0, i), i < 0 ? null : v.substring(i + 3), kKehribar));
