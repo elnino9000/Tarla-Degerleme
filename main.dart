@@ -5274,7 +5274,7 @@ class _KonumRessami extends CustomPainter {
       kutular.add(Rect.fromCircle(center: p, radius: 7));
     }
     // kuzey oku (harf yok)
-    final ok = Path()
+    final ok = ui.Path()
       ..moveTo(s.width - 20, 10)
       ..lineTo(s.width - 26, 24)
       ..lineTo(s.width - 20, 21)
