@@ -1008,7 +1008,7 @@ class _AnaSayfaState extends State<AnaSayfa> {
                           color: Colors.white)),
                 ]),
               ),
-              for (final k in _gecmis)
+              for (final k in _gecmis.take(4))
                 _GecmisSatiri(
                   kayit: k,
                   onTap: () async {
