@@ -1599,6 +1599,7 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
           ),
         );
     final komsular = [...(a['komsular'] as List? ?? const []), ...(a['yapiParselleri'] as List? ?? const [])];
+    final numara = {for (final (no, x) in cevreParselleri(a)) '${x['adaParsel']}|${x['nitelik']}': no};
     final yollar = (a['yollar'] as List? ?? const []);
     final kenarlar = (a['kenarlar'] as List? ?? const []);
     final komsuCizgi = <Polyline>[];
@@ -1613,11 +1614,11 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
         yolCizgi.add(Polyline(points: pts, color: yesil, strokeWidth: 4));
         etiketler.add(etiket(orta(pts), 'Kadastro yolu', yesil));
       } else {
-        komsuCizgi.add(Polyline(points: pts, color: Colors.white70, strokeWidth: 1.5));
-        if (nit.isNotEmpty) {
-          final ap = adaParselMetni(kp['adaParsel']);
-          final nt = tapuYazisi(nit);
-          etiketler.add(etiket(orta(pts), ap.isEmpty ? nt : '$nt · $ap', Colors.white));
+        final renk = nitelikRengi(nit);
+        komsuCizgi.add(Polyline(points: pts, color: renk.withValues(alpha: 0.85), strokeWidth: 2));
+        final no = numara['${kp['adaParsel']}|${kp['nitelik']}'];
+        if (no != null) {
+          etiketler.add(Marker(point: orta(pts), width: 26, height: 26, child: numaraRozeti(no, renk, boy: 24)));
         }
       }
     }
@@ -4160,7 +4161,7 @@ Widget _afisKonum(List<Bilgi> l, {void Function(Map)? onSil}) {
       );
   final mesafeRe = RegExp(r'^([\d.,]+ (?:m|km))\s*(.*)$');
   return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-    _afisBaslik('Konum ve uzaklıklar · yakından uzağa',
+    _afisBaslik('Yakından uzağa',
         sag: Row(mainAxisSize: MainAxisSize.min, children: [
           lej(_afisYer, 'yerleşim'),
           lej(_afisSu, 'su'),
@@ -4332,7 +4333,11 @@ Widget _afisSatir(Bilgi b) => Padding(
         for (final b in bl.$2) _afisSatir(b),
       ],
       if (nufusVar && nSeri.length >= 2) _afisNufus(nSeri, sira: nufusSirasiYazi(a)),
-      if (konum.isNotEmpty) _afisKonum(konum, onSil: onSil),
+      if (konum.isNotEmpty) ...[
+        _afisBaslik('Konum ve uzaklıklar'),
+        if (konumHaritasi(k, a) case final w?) w,
+        _afisKonum(konum, onSil: onSil),
+      ],
       if (onSorgula != null && a['bitti'] == true) ...[
         if (konum.isEmpty) _afisBaslik('Konum ve uzaklıklar'),
         Padding(
@@ -4345,6 +4350,7 @@ Widget _afisSatir(Bilgi b) => Padding(
         ),
       ],
       if (cevre != null) cevre,
+      if (_afisCevreListesi(a) case final w?) w,
       for (final bl in digerBolumler.where((x) => x.$1 != 'Ulaşım')) ...[
         _afisBaslik(bl.$1),
         for (final b in bl.$2) _afisSatir(b),
@@ -5165,5 +5171,230 @@ Widget? _afisGecmisUydu(Kayit k, Map a) {
     const SizedBox(height: 8),
     foto(g['yeni'], g['yeniTarih'], 'Şimdi'),
     const SizedBox(height: 4),
+  ]);
+}
+
+// ============================================================== konum haritası (yön gerçek, uzaklık sıkıştırılmış)
+class KonumNoktasi {
+  final String ad, alt;
+  final Color renk;
+  final double km, aci; // aci: tarladan bakış açısı (radyan, doğu = 0, saat yönünün tersi)
+  KonumNoktasi(this.ad, this.alt, this.renk, this.km, this.aci);
+}
+
+List<KonumNoktasi> konumNoktalari(Kayit k, Map a) {
+  final tum = halkalar(k.veri['geometry']).expand((r) => r).toList();
+  if (tum.isEmpty) return const [];
+  final la0 = tum.map((e) => e.latitude).reduce((x, y) => x + y) / tum.length;
+  final lo0 = tum.map((e) => e.longitude).reduce((x, y) => x + y) / tum.length;
+  final kos = math.cos(la0 * math.pi / 180);
+  double? aci(dynamic la, dynamic lo) {
+    final a1 = sayiOku(la), o1 = sayiOku(lo);
+    if (a1 == null || o1 == null) return null;
+    return math.atan2(a1 - la0, (o1 - lo0) * kos);
+  }
+
+  final l = <KonumNoktasi>[];
+  for (final m in (a['merkezler'] as List? ?? const [])) {
+    if (m is! Map) continue;
+    final t = aci(m['lat'], m['lon']);
+    final metre = sayiOku(m['yolM']) ?? sayiOku(m['kusM']);
+    if (t == null || metre == null) continue;
+    final kus = sayiOku(m['kusM']) ?? metre;
+    final grup = '${m['grup']}';
+    final renk = grup == 'koy'
+        ? const Color(0xFFFFB65C)
+        : grup == 'ozel'
+            ? kYesil
+            : grup == 'il'
+                ? const Color(0xFFFF7A85)
+                : const Color(0xFFB57BFF);
+    l.add(KonumNoktasi('${m['ad']}',
+        m['yolM'] != null ? '${mesafe(m['yolM'])} · ${sure(m['dk'])}' : '${mesafe(m['kusM'])} kuş uçuşu', renk, kus / 1000, t));
+  }
+  final gd = a['golDeniz'] as Map?;
+  final dn = gd?['denizNokta'];
+  if (dn is List && dn.length == 2 && gd?['denizYaklasik'] != true && sayiOku(gd?['denizKm']) != null) {
+    final t = aci(dn[0], dn[1]);
+    if (t != null) l.add(KonumNoktasi('Deniz', denizYazisi(gd!), const Color(0xFF3DA5FF), sayiOku(gd['denizKm'])!, t));
+  }
+  for (final g in (gd?['goller'] as List? ?? const [])) {
+    if (g is! Map) continue;
+    final t = aci(g['lat'], g['lon']);
+    final km = sayiOku(g['km']);
+    if (t == null || km == null) continue;
+    l.add(KonumNoktasi('${g['ad']}', '${_kmYaz(km)} kuş uçuşu', const Color(0xFF3DD6F5), km, t));
+  }
+  l.sort((x, y) => x.km.compareTo(y.km));
+  return l;
+}
+
+Widget? konumHaritasi(Kayit k, Map a) {
+  final l = konumNoktalari(k, a);
+  if (l.isEmpty) return null;
+  return Padding(
+    padding: const EdgeInsets.only(top: 8, bottom: 4),
+    child: LayoutBuilder(builder: (context, kutu) {
+      final g = kutu.maxWidth.isFinite ? kutu.maxWidth : 360.0;
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(16),
+        child: SizedBox(width: g, height: g * 0.78, child: CustomPaint(painter: _KonumRessami(l))),
+      );
+    }),
+  );
+}
+
+class _KonumRessami extends CustomPainter {
+  final List<KonumNoktasi> l;
+  _KonumRessami(this.l);
+
+  TextPainter _tp(String t, double boy, Color r, FontWeight w) => TextPainter(
+      text: TextSpan(text: t, style: TextStyle(color: r, fontSize: boy, fontWeight: w, height: 1.1)),
+      textDirection: TextDirection.ltr)
+    ..layout();
+
+  @override
+  void paint(Canvas c, Size s) {
+    c.drawRect(
+        Offset.zero & s,
+        Paint()
+          ..shader = const RadialGradient(colors: [Color(0xFF1A2A4A), Color(0xFF0E1830)], radius: 0.9)
+              .createShader(Offset.zero & s));
+    final cx = s.width / 2, cy = s.height / 2;
+    final rMax = math.min(s.width, s.height) / 2 - 26;
+    final enUzak = l.map((e) => e.km).reduce(math.max);
+    double r(double km) => rMax * (0.16 + 0.84 * math.log(1 + km) / math.log(1 + math.max(enUzak, 1)));
+    final kutular = <Rect>[Rect.fromCenter(center: Offset(cx, cy + 14), width: 54, height: 34)];
+    final noktalar = <(Offset, KonumNoktasi)>[];
+    for (final n in l) {
+      final rr = r(n.km);
+      var p = Offset(cx + math.cos(n.aci) * rr, cy - math.sin(n.aci) * rr);
+      p = Offset(p.dx.clamp(12.0, s.width - 12), p.dy.clamp(12.0, s.height - 12));
+      noktalar.add((p, n));
+      kutular.add(Rect.fromCircle(center: p, radius: 7));
+    }
+    // kuzey oku (harf yok)
+    final ok = Path()
+      ..moveTo(s.width - 20, 10)
+      ..lineTo(s.width - 26, 24)
+      ..lineTo(s.width - 20, 21)
+      ..lineTo(s.width - 14, 24)
+      ..close();
+    c.drawPath(ok, Paint()..color = const Color(0x99FFFFFF));
+    for (final (p, n) in noktalar) {
+      c.drawCircle(p, 6.5, Paint()..color = n.renk);
+      c.drawCircle(p, 6.5, Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2
+        ..color = const Color(0xFF0E1830));
+    }
+    // tarla
+    c.drawCircle(Offset(cx, cy), 8, Paint()..color = const Color(0xFFFFE14D));
+    c.drawCircle(Offset(cx, cy), 8, Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3
+      ..color = const Color(0xFF0E1830));
+    final tt = _tp('TARLA', 10.5, const Color(0xFFFFE14D), FontWeight.w900);
+    tt.paint(c, Offset(cx - tt.width / 2, cy + 11));
+    // etiketler: üstte, altta, sağda, solda; çakışmayan ilk yer
+    for (final (p, n) in noktalar) {
+      final a = _tp(n.ad, 12, Colors.white, FontWeight.w900);
+      final b = _tp(n.alt, 10, const Color(0xFFA9B1D6), FontWeight.w800);
+      final w = math.max(a.width, b.width), h = a.height + b.height;
+      final adaylar = [
+        Offset(p.dx - w / 2, p.dy - 9 - h),
+        Offset(p.dx - w / 2, p.dy + 9),
+        Offset(p.dx + 10, p.dy - h / 2),
+        Offset(p.dx - 10 - w, p.dy - h / 2),
+      ];
+      Rect? sec;
+      for (final o in adaylar) {
+        final x = o.dx.clamp(2.0, s.width - w - 2), y = o.dy.clamp(2.0, s.height - h - 2);
+        final rc = Rect.fromLTWH(x, y, w, h);
+        if (!kutular.any((k) => k.overlaps(rc.deflate(1)))) {
+          sec = rc;
+          break;
+        }
+      }
+      sec ??= Rect.fromLTWH(adaylar.first.dx.clamp(2.0, s.width - w - 2), adaylar.first.dy.clamp(2.0, s.height - h - 2), w, h);
+      kutular.add(sec);
+      final golge = Paint()..color = const Color(0x990E1830);
+      c.drawRRect(RRect.fromRectAndRadius(sec.inflate(2), const Radius.circular(4)), golge);
+      a.paint(c, Offset(sec.left + (w - a.width) / 2, sec.top));
+      b.paint(c, Offset(sec.left + (w - b.width) / 2, sec.top + a.height));
+    }
+  }
+
+  @override
+  bool shouldRepaint(_KonumRessami o) => o.l != l;
+}
+
+// ============================================================== çevredeki parseller: numaralı liste (haritayla aynı numara)
+Color nitelikRengi(String nitelik) {
+  final n = trKucuk(nitelik);
+  if (n.contains('arsa')) return const Color(0xFFFF9F43);
+  if (_evNiteligi.hasMatch(n) || n.contains('ahır') || n.contains('depo')) return const Color(0xFFFFC857);
+  if (n.contains('zeytin')) return const Color(0xFFC5F27A);
+  if (n.contains('bağ')) return const Color(0xFFB57BFF);
+  if (n.contains('bahçe')) return const Color(0xFF5BC97A);
+  if (n.contains('orman') || n.contains('fundalık')) return const Color(0xFF2E8B57);
+  if (n.contains('mera') || n.contains('çayır')) return const Color(0xFF5BE3A0);
+  if (n.contains('tarla')) return const Color(0xFF7BD88F);
+  return const Color(0xFF9AA3C7);
+}
+
+/// Haritadaki numaralarla aynı sırada (yakından uzağa) çevre parselleri; kadastro yolları hariç.
+List<(int, Map)> cevreParselleri(Map a) {
+  final gorulen = <String>{};
+  final l = <Map>[];
+  for (final x in [...(a['komsular'] as List? ?? const []), ...(a['yapiParselleri'] as List? ?? const [])]) {
+    if (x is! Map) continue;
+    final nit = '${x['nitelik'] ?? ''}'.trim();
+    final ap = '${x['adaParsel'] ?? ''}';
+    if (nit.isEmpty || yolNiteligi(nit) || sayiOku(x['m']) == null) continue;
+    if (!gorulen.add(ap.isEmpty ? nit + '${x['m']}' : ap)) continue;
+    l.add(x);
+  }
+  l.sort((p, q) => sayiOku(p['m'])!.compareTo(sayiOku(q['m'])!));
+  return [for (var i = 0; i < l.length; i++) (i + 1, l[i])];
+}
+
+Widget numaraRozeti(int no, Color renk, {double boy = 22}) => Container(
+      width: boy,
+      height: boy,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+          shape: BoxShape.circle, color: renk, border: Border.all(color: const Color(0xFF0B0E1C), width: 2)),
+      child: Text('$no',
+          style: TextStyle(color: const Color(0xFF0B0E1C), fontSize: boy * 0.5, fontWeight: FontWeight.w900, height: 1)),
+    );
+
+Widget? _afisCevreListesi(Map a) {
+  final l = cevreParselleri(a);
+  if (l.isEmpty) return null;
+  return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+    _afisBaslik('Çevredeki parseller · tapuya göre',
+        sag: const Text('haritadaki numaralar', style: TextStyle(color: kSoluk, fontSize: 9.5, fontWeight: FontWeight.w700))),
+    for (final (no, x) in l)
+      Padding(
+        padding: const EdgeInsets.symmetric(vertical: 2.5),
+        child: Row(children: [
+          numaraRozeti(no, nitelikRengi('${x['nitelik']}')),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text.rich(TextSpan(children: [
+              TextSpan(
+                  text: tapuYazisi(x['nitelik']),
+                  style: const TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w900)),
+              TextSpan(
+                  text: '  ${adaParselMetni(x['adaParsel'])}',
+                  style: const TextStyle(color: kSoluk, fontSize: 11, fontWeight: FontWeight.w700)),
+            ])),
+          ),
+          Text(mesafe(x['m']),
+              style: TextStyle(
+                  color: sayiOku(x['m'])! < 1 ? kYesil : Colors.white, fontSize: 12.5, fontWeight: FontWeight.w900)),
+        ]),
+      ),
   ]);
 }

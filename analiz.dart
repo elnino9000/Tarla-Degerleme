@@ -2440,7 +2440,10 @@ out tags center qt;
             if (ham is! Map) continue;
             for (final p in noktalar(ham)) {
               final d = km(p[0], p[1]);
-              if (enYakin == null || d < enYakin) enYakin = d;
+              if (enYakin == null || d < enYakin) {
+                enYakin = d;
+                sonuc['denizNokta'] = [p[0], p[1]];
+              }
             }
           }
           if (enYakin != null && enYakin <= 50) sonuc['denizKm'] = enYakin;
@@ -2456,7 +2459,10 @@ out tags center qt;
               if (ham is! Map) continue;
               for (final p in noktalar(ham)) {
                 final d = km(p[0], p[1]);
-                if (enYakin == null || d < enYakin) enYakin = d;
+                if (enYakin == null || d < enYakin) {
+                  enYakin = d;
+                  sonuc['denizNokta'] = [p[0], p[1]];
+                }
               }
             }
             if (enYakin != null && enYakin <= 50) sonuc['denizKm'] = enYakin;
@@ -2465,6 +2471,7 @@ out tags center qt;
         if (sonuc['denizKm'] == null && neKm <= 50) {
           sonuc['denizKm'] = neKm;
           sonuc['denizYaklasik'] = true; // Natural Earth 1:10M kıyı çizgisi
+          sonuc.remove('denizNokta');
         }
       }
     } else try {
@@ -2477,7 +2484,10 @@ out tags center qt;
           if (ham is! Map) continue;
           for (final p in noktalar(ham)) {
             final d = km(p[0], p[1]);
-            if (enYakin == null || d < enYakin) enYakin = d;
+            if (enYakin == null || d < enYakin) {
+              enYakin = d;
+              sonuc['denizNokta'] = [p[0], p[1]];
+            }
           }
         }
         if (enYakin != null && enYakin <= r / 1000) {
@@ -2528,9 +2538,14 @@ out geom($bb) qt;
         final l = noktalar(ham);
         if (l.isEmpty) continue;
         var enYakin = double.infinity;
+        var ep = l.first;
         double minA = 90, maxA = -90, minO = 180, maxO = -180;
         for (final p in l) {
-          enYakin = math.min(enYakin, km(p[0], p[1]));
+          final dd = km(p[0], p[1]);
+          if (dd < enYakin) {
+            enYakin = dd;
+            ep = p;
+          }
           minA = math.min(minA, p[0]);
           maxA = math.max(maxA, p[0]);
           minO = math.min(minO, p[1]);
@@ -2540,7 +2555,7 @@ out geom($bb) qt;
         final boyKm = math.max((maxA - minA) * 110.574, (maxO - minO) * 111.32 * math.cos(lat * math.pi / 180));
         final ad = (t['name:tr'] ?? t['name'] ?? '').toString().trim();
         if (t['waterway'] == 'dam') {
-          if (enYakin <= 10) seddeler.add({'ad': ad, 'km': enYakin, 'n': l});
+          if (enYakin <= 10) seddeler.add({'ad': ad, 'km': enYakin, 'n': l, 'lat': ep[0], 'lon': ep[1]});
           continue;
         }
         if (t['waterway'] == 'river') {
@@ -2548,7 +2563,7 @@ out geom($bb) qt;
           final anahtar = 'nehir:$ad';
           final onceki = goller[anahtar];
           if (onceki == null || (onceki['km'] as double) > enYakin) {
-            goller[anahtar] = {'ad': ad, 'tur': 'Nehir / çay', 'km': enYakin};
+            goller[anahtar] = {'ad': ad, 'tur': 'Nehir / çay', 'km': enYakin, 'lat': ep[0], 'lon': ep[1]};
           }
           continue;
         }
@@ -2558,7 +2573,7 @@ out geom($bb) qt;
         if (ad.isNotEmpty && havuzAdi.hasMatch(ad)) continue;
         final tur = t['landuse'] == 'reservoir' ? 'Baraj / gölet' : (suTurleri[w] ?? 'Göl');
         if (ad.isEmpty) {
-          if (enYakin <= 10) sular.add({'km': enYakin, 'n': l, 'boy': boyKm, 'tur': tur});
+          if (enYakin <= 10) sular.add({'km': enYakin, 'n': l, 'boy': boyKm, 'tur': tur, 'lat': ep[0], 'lon': ep[1]});
           continue;
         }
         adliSular.add(l);
@@ -2566,7 +2581,7 @@ out geom($bb) qt;
         if (tur != 'Baraj / gölet' && boyKm < 0.15) continue;
         final onceki = goller[ad];
         if (onceki == null || (onceki['km'] as double) > enYakin) {
-          goller[ad] = {'ad': ad, 'tur': tur, 'km': enYakin};
+          goller[ad] = {'ad': ad, 'tur': tur, 'km': enYakin, 'lat': ep[0], 'lon': ep[1]};
         }
       }
       // iki şekil birbirine 300 m'den yakın mı (sedde ile göl yüzeyi)
@@ -2587,15 +2602,20 @@ out geom($bb) qt;
         for (var i = 0; i < sular.length; i++) {
           if (yakin(n, sular[i]['n'] as List<List<double>>)) {
             kullanilanSu.add(i);
-            km0 = math.min(km0, sular[i]['km'] as double);
+            if ((sular[i]['km'] as double) < km0) {
+              km0 = sular[i]['km'] as double;
+              sd['lat'] = sular[i]['lat'];
+              sd['lon'] = sular[i]['lon'];
+            }
           }
         }
         final sAd = (sd['ad'] as String);
         final anahtar = sAd.isEmpty ? '#sedde${goller.length}' : sAd;
         if (goller.containsKey(anahtar) && (goller[anahtar]!['km'] as double) <= km0) continue;
         goller[anahtar] = sAd.isEmpty
-            ? {'ad': 'Baraj / gölet', 'tur': 'adı haritada kayıtlı değil', 'km': km0, 'adsiz': true, 'sedde': true}
-            : {'ad': sAd, 'tur': 'Baraj / gölet', 'km': km0, 'sedde': true};
+            ? {'ad': 'Baraj / gölet', 'tur': 'adı haritada kayıtlı değil', 'km': km0, 'adsiz': true, 'sedde': true,
+                'lat': sd['lat'], 'lon': sd['lon']}
+            : {'ad': sAd, 'tur': 'Baraj / gölet', 'km': km0, 'sedde': true, 'lat': sd['lat'], 'lon': sd['lon']};
       }
       // Sade ve gerçekçi seçim: bir yerleşimin yakınında adı bilinen bir göl, bir (nadiren iki) baraj ve
       // bir nehir olur. Her su birikintisi göl sayılmaz.
