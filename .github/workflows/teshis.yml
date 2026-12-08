@@ -12,18 +12,7 @@ jobs:
             try: return urllib.request.urlopen(urllib.request.Request(u,headers=H),timeout=40).read().decode('utf-8','ignore')
             except Exception as e: return 'HATA '+str(e)
           base='https://parselsorgu.tkgm.gov.tr/app/'
-          seen=set(); kuyruk=['app','router']; bulgu=[]
-          import time
-          t0=time.time()
-          while kuyruk and time.time()-t0<500:
-            p=kuyruk.pop(0)
-            if p in seen or p.startswith('library') or '!' in p or p in ('jquery','backbone','underscore','leaflet','i18n','bootsrap','nprogress','text','css','async','promise','domReady'): continue
-            seen.add(p)
-            b=g(base+p+'.min.js')
-            if b.startswith('HATA'): continue
-            for x in re.findall(r'["\']((?:modules|util|app|views|models|collections|controllers)/[A-Za-z0-9_./-]+)["\']',b): kuyruk.append(x)
-            for m in re.finditer(r'(tileLayer|wms|WMS|TileLayer|vectorGrid|geojson|getParsel|parsel/|ParselList|bbox|BBOX|Extent|extent|zemin)',b):
-              bulgu.append((p,b[max(0,m.start()-160):m.end()+200].replace('\n',' ')))
-          print('MODUL',len(seen))
-          for p,x in bulgu[:80]: print('BUL',p,'::',x)
+          for p in ['app','controller','modules/map/controller','modules/main/controller','modules/layout/controller']:
+            b=g(base+p+'.min.js'); print('DOSYA',p,len(b)); print('ICERIK',b[:1800].replace('\n',' ') if not b.startswith('HATA') else b[:80])
+          r=g(base+'router.min.js'); i=r.find('goParcel'); print('ROUTERSON',r[-1500:].replace('\n',' '))
           P
