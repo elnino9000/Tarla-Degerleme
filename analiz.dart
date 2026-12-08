@@ -2311,6 +2311,10 @@ out tags center qt;
   }
 
   /// İki sunucuya aynı anda sorar, ilk gelen doğru yanıtı kullanır; olmazsa üçüncüyü dener.
+  /// Köy Özeti gibi başka bölümler için dışarıya açık harita sorgusu.
+  static Future<List> overpassSorgu(String sorgu, {int sn = 15}) => _overpassGetir(sorgu, sn: sn);
+  static double kmArasi(double a1, double o1, double a2, double o2) => _kmArasi(a1, o1, a2, o2);
+
   static Future<List> _overpassGetir(String sorgu, {int sn = 15}) async {
     final tamam = Completer<List>();
     var kalan = 2;

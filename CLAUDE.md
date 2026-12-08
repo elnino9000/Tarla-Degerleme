@@ -26,3 +26,8 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
    3 km içindeki adlı dereler / çaylar ve parsele 1 km içindeki en yakın adsız dere. Seddesi olmayan adsız sular
    (maden çukuru, atık havuzu, birikinti, havuz) hiç gösterilmez. "Baraj gölü" gibi uydurma ad konmaz.
 10. Kaba (yaklaşık) bir ölçümün yanılma payı mesafeden büyükse sayı yazılmaz (ör. deniz "3 km'den yakın, yaklaşık").
+11. **Köy Özeti** ayrı bir sayfadır (3B görünümün altındaki tuş) ve kendi paylaş tuşu vardır; parsel afişine girmez.
+    Yalnızca kaynağı gösterilebilen bilgi yazılır (Vikipedi cümlesi aynen, Türk Patent, TÜİK, OpenStreetMap,
+    haberler). Haberler "Resmi kaynak / Yetkili açıklaması / Haber" diye ayrılır, kaynak ve tarihle yazılır.
+    "Meşhur" yer = kendi Vikipedi/Wikidata kaydı olan yer; meşhur ürün = Türk Patent'te tescilli coğrafi işaret.
+    Kaynağı bulunamayan başlık hiç gösterilmez. Tapu Kadastro'ya soru sorulmaz.

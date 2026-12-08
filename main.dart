@@ -26,6 +26,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'analiz.dart';
 import 'gorunum3b.dart';
+import 'koy_ozeti.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -1487,6 +1488,23 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
             baki: (a?['egim'] as Map?)?['baki']?.toString(),
             egimTahmini: (a?['egim'] as Map?)?['tahmini'] == true,
           ),
+          if (mk != null) ...[
+            const SizedBox(height: 10),
+            _KucukDugme(
+              yazi: 'Köy Özeti',
+              ikon: Icons.holiday_village_rounded,
+              renk: kKehribar,
+              onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                  builder: (_) => KoyOzetiSayfasi(
+                        il: k.il,
+                        ilce: k.ilce,
+                        koy: k.mahalle,
+                        lat: mk.latitude,
+                        lon: mk.longitude,
+                        koyNufus: a?['koyNufus'] as Map?,
+                      ))),
+            ),
+          ],
           bosluk,
           if (mk != null)
             Row(children: [
