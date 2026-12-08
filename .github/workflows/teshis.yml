@@ -12,14 +12,9 @@ jobs:
             try:
               r=urllib.request.urlopen(urllib.request.Request(u,headers=U),timeout=t); return r.status,r.read().decode('utf-8','ignore')
             except Exception as e: return 'HATA',str(e)
-          for u in ['https://ci.turkpatent.gov.tr/cografi-isaretler/liste','https://ci.turkpatent.gov.tr/veri-tabani']:
-            s,b=g(u)
-            print('TP',u,'ezine' in b.lower(), b.count('Peyniri'))
-            for m in re.findall(r'(https?://[^"\' ]*api[^"\' ]*)',b)[:10]: print('  API',m)
-            for m in re.findall(r'"(/_next/static/[^"]+\.js)"',b)[:40]:
-              s2,j=g('https://ci.turkpatent.gov.tr'+m)
-              for x in set(re.findall(r'["`](https?://[^"`]*|/api/[^"`]*)["`]',j)):
-                if 'api' in x.lower(): print('  JS',m.split('/')[-1],x[:120])
-            i=b.find('__NEXT_DATA__'); print('  NEXT',i, b[i:i+300] if i>0 else '')
-            i=b.find('Ezine'); print('  EZ',b[max(0,i-200):i+200].replace('\n',' ') if i>0 else '')
+          for q in ['?page=0&size=3','?q=Ezine&page=0&size=5','?search=Ezine&page=0&size=5','?city=Çanakkale&page=0&size=5','?keyword=Ezine&page=0&size=5']:
+            s,b=g('https://ci.turkpatent.gov.tr/api/public/signs'+q.replace('Ç','%C3%87'))
+            print('TP',q,s,b[:700].replace('\n',' '))
+          s,b=g('https://ci.turkpatent.gov.tr/_next/static/chunks/1cde_47uxghkz.js')
+          i=b.find('/api/public/signs$'); print('JSCTX',b[max(0,i-1500):i+200])
           P
