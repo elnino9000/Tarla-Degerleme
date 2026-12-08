@@ -34,6 +34,9 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
     Kaynağı bulunamayan başlık hiç gösterilmez. Tapu Kadastro'ya soru sorulmaz.
     Su durumu Köy Özeti'nde tek satırdır: parsele en yakın adlı barajın haberdeki son doluluk oranı (kaynak ve tarihle).
     Uygulama "sulu / kurak" hükmü vermez, su haberleri listelenmez.
+    Kaynak adları ekranda yazılmaz; her kutu / satır dokununca kaynağını açar (haberlerde tarih yazılır).
+    İlçe geneli bilgi (ilçede üretim vb.) gösterilmez. Turizm: konaklama yerleri 10 km içinde en az 10 tane
+    kayıtlıysa yazılır.
     Köy haberi sayılması için başlıkta köy adı "köyü / mahallesi" ile ya da ilçe / il adıyla birlikte geçmelidir
     (aynı adı soyadı olarak taşıyan kişilerin haberleri alınmaz).
 12. **3B görünüm varsayılan olarak gerçek ölçüdedir** (abartı eğimi olduğundan dik gösterir). Eğim kesitleri gerçek

@@ -80,7 +80,6 @@ class KoyOzeti {
       _cografiIsaret(il, ilce, koyAd).catchError((Object _) => <OzetKart>[]),
       _cevre(lat, lon).catchError((Object _) => <OzetKart>[]),
       _haberler(il, ilce, koy, koyAd).catchError((Object _) => <OzetKart>[]),
-      _ilceBilgisi(il, ilce).catchError((Object _) => <OzetKart>[]),
       _barajDoluluk(barajlar ?? const []).catchError((Object _) => <OzetKart>[]),
       _yemeIcme(lat, lon, googleAnahtar).catchError((Object _) => <OzetKart>[]),
     ]);
@@ -92,7 +91,7 @@ class KoyOzeti {
     }
     // sıra: nüfus, köken, geçim, yatırım, turizm, meşhur yer, doğa, ürün, festival, afet, su, kişiler
     const sira = [
-      'SU DURUMU', 'NÜFUS', 'NEYLE BİLİNİR', 'KÖKENİ', 'GEÇİM', 'İLÇEDE ÜRETİM', 'BÖLGEYE GELEN YATIRIM', 'TURİZM',
+      'SU DURUMU', 'NÜFUS', 'NEYLE BİLİNİR', 'KÖKENİ', 'GEÇİM', 'BÖLGEYE GELEN YATIRIM', 'TURİZM',
       'MEŞHUR YER', 'ÇEVREDEKİ DOĞA', 'MEŞHUR ÜRÜN', 'YEME İÇME', 'ULUSAL BASINDA',
       'FESTİVAL VE ŞENLİK', 'AFET', 'BURADA DOĞANLAR'
     ];
@@ -370,60 +369,23 @@ out tags center qt;
       kartlar.add(OzetKart('🌲', const Color(0xFF2EE6A6), 'ÇEVREDEKİ DOĞA · 10 KM', 'Kayıtlı doğal yerler',
           satirlar: doga, kaynak: 'OpenStreetMap'));
     }
+    // Birkaç pansiyon / apart bir yeri turizm bölgesi yapmaz: konaklama yerleri ancak 10 km içinde
+    // en az 10 tane kayıtlıysa yazılır. Feribot iskelesi ve marina ayrıca gösterilir.
     final toplamKonak = konak.values.fold<int>(0, (a, b) => a + b);
-    if (toplamKonak > 0 || iskele != null || marina > 0) {
+    final konakYaz = toplamKonak >= 10;
+    if (konakYaz || iskele != null || marina > 0) {
       final parca = [
-        for (final e in konak.entries) '${e.value} ${e.key}',
+        if (konakYaz) for (final e in konak.entries) '${e.value} ${e.key}',
         if (marina > 0) '$marina marina',
       ];
       kartlar.add(OzetKart('🏖️', const Color(0xFF5BC0FF), 'TURİZM · 10 KM',
-          iskele != null ? '$iskele · ${kmYaz(iskeleKm!)}' : 'Konaklama yerleri',
+          iskele != null ? '$iskele · ${kmYaz(iskeleKm!)}' : (konakYaz ? '$toplamKonak konaklama yeri' : 'Marina'),
           aciklama: parca.isEmpty ? null : '10 km içinde haritada kayıtlı: ${parca.join(', ')}',
           kaynak: 'OpenStreetMap'));
     }
     return kartlar;
   }
 
-
-  // ------------------------------------------------ ilçenin Vikipedi sayfası: ilçede üretim
-  static Future<List<OzetKart>> _ilceBilgisi(String il, String ilce) async {
-    final ilceAd = adSade(ilce);
-    final ara = await _getir('https://tr.wikipedia.org/w/api.php?action=query&list=search&format=json&srlimit=6'
-        '&srsearch=${Uri.encodeQueryComponent('$ilceAd ${adSade(il)} ilçe')}');
-    if (ara == null) return [];
-    String? baslik;
-    for (final e in ((jsonDecode(ara)['query']?['search'] as List?) ?? const [])) {
-      final t = '${e['title']}';
-      final k = _k(t);
-      if (k == ilceAd || k == '$ilceAd, ${adSade(il)}' || k == '$ilceAd (ilçe)') {
-        baslik = t;
-        break;
-      }
-    }
-    if (baslik == null) return [];
-    final ham = await _getir('https://tr.wikipedia.org/w/api.php?action=query&prop=extracts&explaintext=1'
-        '&format=json&redirects=1&titles=${Uri.encodeQueryComponent(baslik)}');
-    if (ham == null) return [];
-    final sayfalar = (jsonDecode(ham)['query']?['pages'] as Map?) ?? const {};
-    if (sayfalar.isEmpty) return [];
-    final metin = '${(sayfalar.values.first as Map)['extract'] ?? ''}';
-    if (!_k(metin).contains(adSade(il))) return [];
-    const soz = ['yetiştiril', 'üretil', 'üretim', 'ekili', 'tarım', 'hayvancılık', 'ekonomisi', 'geçim', 'meşhur', 'ünlü'];
-    final secilen = <String>[];
-    for (final c in metin.replaceAll(RegExp(r'\n+'), ' ').split(RegExp(r'(?<=[.!?])\s+'))) {
-      final t = c.trim();
-      if (t.length < 25 || t.length > 350) continue;
-      if (soz.any((w) => _kelime(_k(t), w))) secilen.add(t);
-      if (secilen.length >= 3) break;
-    }
-    if (secilen.isEmpty) return [];
-    return [
-      OzetKart('🚜', const Color(0xFFC5F27A), 'İLÇEDE ÜRETİM', '$ilce ekonomisi',
-          aciklama: secilen.map((c) => '«$c»').join('\n'),
-          kaynak: 'Vikipedi · $baslik',
-          url: 'https://tr.wikipedia.org/wiki/${Uri.encodeComponent(baslik.replaceAll(' ', '_'))}')
-    ];
-  }
 
   // ------------------------------------------------ su: en yakın adlı barajın son doluluk oranı (tek satır)
   // Uygulama kendisi "sulu / kurak" hükmü vermez (kural 1); yalnızca habere geçmiş son doluluk oranını
@@ -468,7 +430,7 @@ out tags center qt;
             '$ad doluluğu %${enYeni.$2}',
             aciklama: [
               if (km != null) 'Parsele en yakın adlı baraj · ${km < 1 ? '${(km * 1000).round()} m' : '${km.toStringAsFixed(1).replaceAll('.', ',')} km'}',
-              '«${enYeni.$5}»',
+              '«${enYeni.$5}» · ${t.day.toString().padLeft(2, '0')}.${t.month.toString().padLeft(2, '0')}.${t.year}',
             ].join('\n'),
             kaynak: '${enYeni.$3.isEmpty ? 'Haber' : enYeni.$3} · '
                 '${t.day.toString().padLeft(2, '0')}.${t.month.toString().padLeft(2, '0')}.${t.year} · Haber',
@@ -527,7 +489,7 @@ out tags center qt;
     if (iyi.isEmpty) return [];
     iyi.sort((a, b) => b.$1 != a.$1 ? b.$1.compareTo(a.$1) : b.$2.compareTo(a.$2));
     return [
-      OzetKart('🍽️', const Color(0xFFFFB84D), 'YEME İÇME · 10 KM', 'Puanı 4,3 ve üstü yerler',
+      OzetKart('🍽️', const Color(0xFFFFB84D), 'YEME İÇME · 10 KM', 'Puanı 4,3 ve üstü, en az 50 yorumlu yerler',
           satirlar: iyi.take(6).map((e) => e.$3).toList(), kaynak: 'Google Haritalar (en az 50 yorum)')
     ];
   }
@@ -637,7 +599,6 @@ out tags center qt;
       return OzetSatir(h['baslik'] as String,
           alt: [
             if (grup != null) grup,
-            if ((h['kaynak'] as String).isNotEmpty) h['kaynak'] as String,
             if (t != null) '${t.day.toString().padLeft(2, '0')}.${t.month.toString().padLeft(2, '0')}.${t.year}',
           ].join(' · '),
           url: h['url'] as String,
@@ -920,12 +881,6 @@ class _KoyOzetiSayfasiState extends State<KoyOzetiSayfasi> {
                   ),
               ]),
             ),
-          ),
-        if (k.kaynak != null)
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: Text('Kaynak: ${k.kaynak}',
-                style: const TextStyle(color: Color(0xFF6F78A8), fontSize: 10.5, fontWeight: FontWeight.w700)),
           ),
       ]),
     );
