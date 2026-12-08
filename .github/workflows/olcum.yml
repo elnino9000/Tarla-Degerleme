@@ -1,0 +1,27 @@
+name: olcum
+on:
+  workflow_dispatch:
+    inputs:
+      parseller:
+        description: "il/ilce/mahalle/ada/parsel;..."
+        required: true
+jobs:
+  o:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.35.x
+      - name: Hazirla
+        run: |
+          mkdir -p lib test && mv *.dart lib/ && cp olcum/olcum_test.dart test/
+          flutter create --platforms=android --project-name tarla_degerleme --org com.tarladegerleme .
+          mkdir -p assets && echo '[]' > assets/deniz_kiyi.json
+          grep -q flutter_test pubspec.yaml || printf '\ndev_dependencies:\n  flutter_test:\n    sdk: flutter\n' >> pubspec.yaml
+          flutter pub get
+      - name: Olc
+        env:
+          PARSELLER: ${{ github.event.inputs.parseller }}
+        run: flutter test test/olcum_test.dart --reporter expanded 2>&1 | tee olcum.log

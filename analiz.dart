@@ -244,6 +244,12 @@ class TkgmNokta {
   static int _ardArdaYanitsiz = 0;
   static int sorguSayisi = 0;
 
+  /// Hangi adımın kaç tapu sorgusu harcadığı (yalnızca teşhis/ölçüm içindir, uygulamada gösterilmez).
+  /// Paralel çalışan adımlar Zone değeriyle (#tkgmAsama), sıralı adımlar bu alanla etiketlenir.
+  static String asama = 'diger';
+  static final Map<String, int> asamaSayac = {};
+  static void _say(String a) => asamaSayac[a] = (asamaSayac[a] ?? 0) + 1;
+
   /// Tapu Kadastro günlük sorgu limiti doldu: bu oturumda başka sorgu gönderilmez.
   static bool limitDoldu = false;
 
@@ -334,10 +340,13 @@ class TkgmNokta {
     durdu = false;
     _onbellek = null;
     _bilinenler.clear();
+    asama = 'diger';
+    asamaSayac.clear();
   }
 
   /// Sorgular sıraya girer; aynı anda tek sorgu, aralarında kısa bekleme.
   static Future<YoklamaSonucu> sor(LatLng p) {
+    final et = (Zone.current[#tkgmAsama] as String?) ?? asama;
     final onceki = _kuyruk;
     final bitti = Completer<void>();
     _kuyruk = bitti.future;
@@ -349,13 +358,18 @@ class TkgmNokta {
         final k = _anahtar(p);
         final o = _onbellek![k];
         if (o is Map) {
+          _say('$et~tekrar');
           return YoklamaSonucu(Yoklama.values.byName('${o['d']}'),
               Map<String, dynamic>.from(o['o'] ?? const {}), 200, '', o['g']);
         }
         final b = _bilinenden(p);
-        if (b != null) return b;
+        if (b != null) {
+          _say('$et~bilinen');
+          return b;
+        }
         if (limitDoldu) return YoklamaSonucu(Yoklama.bilinmiyor, const {}, 0, 'limit doldu');
         if (sorguSayisi >= butce) return YoklamaSonucu(Yoklama.bilinmiyor, const {}, 0, 'sorgu sınırı');
+        _say(et);
         final r = await _sor(p);
         if (r.durum == Yoklama.parsel && r.geometri != null) {
           final h = _tumHalkalar(r.geometri);
@@ -618,7 +632,8 @@ class Analiz {
     final fOsm = olc('harita', _overpassGetir(_sorgu(lat0, lon0)));
     final fBolge = olc('bolge', _overpassGetir(_bolgeSorgu(lat0, lon0)));
     final fEgim = olc('egim', _egim(y, parsel, googleAnahtar));
-    final fTkgm = olc('tkgmKenarCevre', _tkgmCevre(y, parsel, kendisi, teshis));
+    final fTkgm = olc('tkgmKenarCevre',
+        runZoned(() => _tkgmCevre(y, parsel, kendisi, teshis), zoneValues: {#tkgmAsama: 'kenarCevre'}));
     final fDeger = olc('deger', _degerProjeleri(lat0, lon0)).then<Map<String, dynamic>>((v) => v,
         onError: (Object e) {
       hata('Bölgedeki projeler (OpenStreetMap) alınamadı: $e');
@@ -1118,8 +1133,10 @@ class Analiz {
         try {
           s['koyYerlesim'] = await olc(
               'koyHatti',
-              _koyHatti(y, parsel, kendisi, yollar,
-                  LatLng(koyM.first['lat'] as double, koyM.first['lon'] as double)));
+              runZoned(
+                  () => _koyHatti(y, parsel, kendisi, yollar,
+                      LatLng(koyM.first['lat'] as double, koyM.first['lon'] as double)),
+                  zoneValues: {#tkgmAsama: 'koyHatti'}));
         } catch (e) {
           teshis['koyHattiHata'] = '$e';
         }
@@ -1256,6 +1273,7 @@ class Analiz {
 
     // yakındaki yollar ve haritadaki yapılar (az sayıda ek sorgu)
     durum?.call('Yakındaki yolların kadastro durumu soruluyor...');
+    TkgmNokta.asama = 'yol';
     final yolKayit = <Map<String, dynamic>>[];
     final yolAnahtar = <String>{};
     for (final yol in yollar) {
@@ -1284,6 +1302,7 @@ class Analiz {
       (teshis['yol'] ??= <dynamic>[]).add({'tur': yol.tags['highway'], 'm': yol.m.round(), ...r.kisa()});
     }
     final yapiKayit = <Map<String, dynamic>>[];
+    TkgmNokta.asama = 'yapi';
     for (final yp in yapilar.take(4)) {
       final ll = y.geri(yp.merkez);
       final r = yp.m <= 1500 ? await TkgmNokta.sor(ll) : YoklamaSonucu(Yoklama.bilinmiyor);
@@ -1301,6 +1320,7 @@ class Analiz {
     // en yakın yapıların bulunduğu parselleri tapuya sor; tapu niteliği yapıya uygunsa
     // (arsa, ev, ahır, depo, dam...) ya da mevki Köyiçi ise parsel sınırından sınıra ölç
     durum?.call('Yakındaki yapı parsellerinin tapu niteliği soruluyor...');
+    TkgmNokta.asama = 'yapiParsel';
     final yapiParselleri = <String, Map<String, dynamic>>{};
     var soruldu = 0;
     for (final yp in yapilar) {
@@ -1375,6 +1395,7 @@ class Analiz {
             kenarlar.firstWhere((k) => k['durum'] == 'bos' && k['dere'] != true && yolTeyitli(k))['yolTuru'];
       } else {
         if (kadastroYollar.isNotEmpty) {
+          TkgmNokta.asama = 'kadastroKenar';
           final ky = kadastroYollar.first;
           var m = ky['m'] as double;
           try {
@@ -1399,6 +1420,7 @@ class Analiz {
         // hâlâ bulunamadıysa: parselin çevresinde halka halka tapuya sor, parsel olmayan (kamu) alanı ara
         if (erisim['kadastroYolM'] == null) {
           durum?.call('En yakın kadastro yolu aranıyor...');
+          TkgmNokta.asama = 'kamuAlani';
           final m = await _enYakinKamuAlani(y, parsel, sular);
           if (m != null) {
             erisim['kadastroYolM'] = m;
@@ -1426,6 +1448,7 @@ class Analiz {
     _uyarilar(s);
     sureler['toplam'] = (saat.elapsedMilliseconds / 1000).round();
     sureler['tkgmSorgu'] = TkgmNokta.sorguSayisi;
+    teshis['tkgmAsama'] = Map<String, int>.from(TkgmNokta.asamaSayac);
     s['bitti'] = true;
     return s;
   }
