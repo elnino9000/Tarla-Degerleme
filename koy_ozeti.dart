@@ -32,8 +32,9 @@ class OzetKart {
   final Color renk;
   final String? aciklama, kaynak, url;
   final List<OzetSatir> satirlar;
+  final Map? iklim; // doluysa iklim kutusu olarak çizilir
   OzetKart(this.emoji, this.renk, this.etiket, this.baslik,
-      {this.aciklama, this.kaynak, this.url, this.satirlar = const []});
+      {this.aciklama, this.kaynak, this.url, this.satirlar = const [], this.iklim});
 }
 
 class KoyOzeti {
@@ -82,6 +83,7 @@ class KoyOzeti {
       _haberler(il, ilce, koy, koyAd).catchError((Object _) => <OzetKart>[]),
       _barajDoluluk(barajlar ?? const []).catchError((Object _) => <OzetKart>[]),
       _yemeIcme(lat, lon, googleAnahtar).catchError((Object _) => <OzetKart>[]),
+      _iklimKarti(koy, lat, lon).catchError((Object _) => <OzetKart>[]),
     ]);
 
     final nufus = _nufus(koyNufus);
@@ -91,7 +93,7 @@ class KoyOzeti {
     }
     // sıra: nüfus, köken, geçim, yatırım, turizm, meşhur yer, doğa, ürün, festival, afet, su, kişiler
     const sira = [
-      'SU DURUMU', 'NÜFUS', 'NEYLE BİLİNİR', 'KÖKENİ', 'GEÇİM', 'BÖLGEYE GELEN YATIRIM', 'TURİZM',
+      'SU DURUMU', 'İKLİM', 'NÜFUS', 'NEYLE BİLİNİR', 'KÖKENİ', 'GEÇİM', 'BÖLGEYE GELEN YATIRIM', 'TURİZM',
       'MEŞHUR YER', 'ÇEVREDEKİ DOĞA', 'MEŞHUR ÜRÜN', 'YEME İÇME', 'ULUSAL BASINDA',
       'FESTİVAL VE ŞENLİK', 'AFET', 'BURADA DOĞANLAR'
     ];
@@ -386,6 +388,95 @@ out tags center qt;
     return kartlar;
   }
 
+
+  // ------------------------------------------------ iklim: son 10 yılın günlük ölçümleri (Open-Meteo, ERA5)
+  static Future<List<OzetKart>> _iklimKarti(String koy, double lat, double lon) async {
+    final ik = await Analiz.iklim(lat, lon);
+    if (ik == null) return [];
+    final ad = koy.replaceAll(RegExp(r'\s*\(.*?\)'), '').trim();
+    final iyelik = ad.endsWith('Köyü')
+        ? "$ad'nün iklimi"
+        : ad.endsWith('Mahallesi')
+            ? "$ad'nin iklimi"
+            : "$ad Köyü'nün iklimi";
+    return [
+      OzetKart('🌦️', const Color(0xFF5AB8FF), 'İKLİM · SON 10 YIL', iyelik,
+          kaynak: 'Open-Meteo (ERA5) · ${ik['yillar'] ?? ''}',
+          url: 'https://open-meteo.com/en/docs/historical-weather-api',
+          iklim: ik)
+    ];
+  }
+
+  /// İklim değerlendirmesi: sabit eşiklerle, her hükmün rakamı kutularda yanında yazılır.
+  /// Döner: [(metin, renk kodu)] — 0 düz, 1 kış/kar, 2 yaz, 3 yağış.
+  static List<(String, int)> iklimCumlesi(Map ik) {
+    final kg = (ik['kisGece'] as num?)?.toDouble();
+    final dn = (ik['donGun'] as num?)?.toDouble() ?? 0;
+    final kar = (ik['karGun'] as num?)?.toDouble();
+    final yg = (ik['yazGunduz'] as num?)?.toDouble();
+    final s35 = (ik['sicak35'] as num?)?.toDouble() ?? 0;
+    final yag = (ik['yagis'] as num?)?.toDouble();
+    final l = <(String, int)>[];
+    if (kg != null) {
+      final kis = kg <= -8
+          ? (dn >= 120 ? 'çok sert ve uzun' : 'çok sert')
+          : kg <= -3
+              ? 'sert'
+              : kg <= 1
+                  ? 'soğuk'
+                  : kg <= 5
+                      ? 'serin'
+                      : 'ılık';
+      l.add(('Kışı ', 0));
+      l.add((kis, 1));
+      if (kar != null) {
+        l.add((', ', 0));
+        l.add((
+          kar >= 30
+              ? 'bol kar yağar'
+              : kar >= 10
+                  ? 'kar yağar'
+                  : kar >= 2
+                      ? 'ara sıra kar görür'
+                      : kar >= 0.5
+                          ? 'nadiren kar görür'
+                          : 'kar görmez',
+          1
+        ));
+      }
+      l.add(('. ', 0));
+    }
+    if (yg != null) {
+      l.add(('Yazı ', 0));
+      l.add((
+        (s35 >= 30 || yg >= 35)
+            ? 'kavurucu sıcak'
+            : yg >= 31
+                ? 'sıcak'
+                : yg >= 27
+                    ? 'ılık'
+                    : 'serin',
+        2
+      ));
+      l.add(('. ', 0));
+    }
+    if (yag != null) {
+      l.add((
+        yag >= 1000
+            ? 'Çok yağış alır'
+            : yag >= 700
+                ? 'Bol yağış alır'
+                : yag >= 450
+                    ? 'Orta düzeyde yağış alır'
+                    : yag >= 300
+                        ? 'Az yağış alır'
+                        : 'Pek yağış almaz',
+        3
+      ));
+      l.add(('.', 0));
+    }
+    return l;
+  }
 
   // ------------------------------------------------ su: en yakın adlı barajın son doluluk oranı (tek satır)
   // Uygulama kendisi "sulu / kurak" hükmü vermez (kural 1); yalnızca habere geçmiş son doluluk oranını
@@ -799,7 +890,99 @@ class _KoyOzetiSayfasiState extends State<KoyOzetiSayfasi> {
     );
   }
 
+  Widget _iklimKutusu(OzetKart k) {
+    final ik = k.iklim!;
+    const renkler = [Colors.white, Color(0xFF8FD0FF), Color(0xFFFFB65C), Color(0xFF5AB8FF)];
+    String sayiYaz(num v, {int ondalik = 0}) {
+      final t = v.toStringAsFixed(ondalik).replaceAll('.', ',').replaceAll('-', '−');
+      if (ondalik == 0 && v.abs() >= 1000) {
+        final r = v.round().abs().toString();
+        return '${v < 0 ? '−' : ''}${r.substring(0, r.length - 3)}.${r.substring(r.length - 3)}';
+      }
+      return t;
+    }
+
+    Widget karo(IconData ikon, Color r, String ad, String deger, String alt) => Container(
+          padding: const EdgeInsets.fromLTRB(14, 13, 14, 13),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: r.withValues(alpha: 0.22)),
+            gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [r.withValues(alpha: 0.13), r.withValues(alpha: 0.03)]),
+          ),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Icon(ikon, color: r, size: 20),
+              const SizedBox(width: 7),
+              Flexible(
+                  child: Text(ad,
+                      style: const TextStyle(color: Color(0xFFC9D0EA), fontSize: 13.5, fontWeight: FontWeight.w800))),
+            ]),
+            const SizedBox(height: 6),
+            Text(deger, style: const TextStyle(color: Colors.white, fontSize: 25, fontWeight: FontWeight.w900, height: 1.1)),
+            Text(alt, style: const TextStyle(color: Color(0xFF7A83AD), fontSize: 12, fontWeight: FontWeight.w700)),
+          ]),
+        );
+    final karolar = <Widget>[
+      if (ik['karGun'] is num)
+        karo(Icons.ac_unit_rounded, renkler[1], 'Kar', '${(ik['karGun'] as num).round()} gün', 'yılda ortalama'),
+      if (ik['kisGece'] is num)
+        karo(Icons.nightlight_round, const Color(0xFFB9A7FF), 'Kış gecesi', '${sayiYaz(ik['kisGece'] as num, ondalik: 1)} °C',
+            'Aralık–Mart ortalama'),
+      if (ik['donGun'] is num)
+        karo(Icons.thermostat_rounded, const Color(0xFFC9D0EA), 'Don', '${(ik['donGun'] as num).round()} gün', 'yılda ortalama'),
+      if (ik['yazGunduz'] is num)
+        karo(Icons.wb_sunny_outlined, renkler[2], 'Yaz gündüzü', '${sayiYaz(ik['yazGunduz'] as num, ondalik: 1)} °C',
+            (ik['sicak35'] as num? ?? 0) >= 1
+                ? 'yılda ${(ik['sicak35'] as num).round()} gün 35 °C üstü'
+                : 'Haziran–Eylül ortalama'),
+    ];
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
+      decoration: BoxDecoration(
+        color: const Color(0xFF0E1224),
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: const Color(0xFF232A4D)),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          const Icon(Icons.wb_cloudy_rounded, color: Color(0xFF5AB8FF), size: 22),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(k.baslik,
+                style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w900)),
+          ),
+        ]),
+        const SizedBox(height: 2),
+        Text('Son 10 yılın ölçümü${ik['yillar'] != null ? ' · ${ik['yillar']}' : ''}',
+            style: const TextStyle(color: Color(0xFF8B93BD), fontSize: 12.5, fontWeight: FontWeight.w800)),
+        const SizedBox(height: 12),
+        Text.rich(
+          TextSpan(children: [
+            for (final p in KoyOzeti.iklimCumlesi(ik)) TextSpan(text: p.$1, style: TextStyle(color: renkler[p.$2])),
+          ]),
+          style: const TextStyle(fontSize: 23, fontWeight: FontWeight.w900, height: 1.2),
+        ),
+        const SizedBox(height: 14),
+        for (var i = 0; i < karolar.length; i += 2) ...[
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Expanded(child: karolar[i]),
+            const SizedBox(width: 10),
+            Expanded(child: i + 1 < karolar.length ? karolar[i + 1] : const SizedBox()),
+          ]),
+          const SizedBox(height: 10),
+        ],
+        if (ik['yagis'] is num)
+          karo(Icons.water_drop_outlined, renkler[3], 'Yağış', '${sayiYaz((ik['yagis'] as num).round())} litre',
+              "m²'ye yılda · Türkiye ortalaması 573"),
+      ]),
+    );
+  }
+
   Widget _kart(OzetKart k) {
+    if (k.iklim != null) return GestureDetector(onTap: () => _ac(k.url), child: _iklimKutusu(k));
     final govde = Container(
       padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
       decoration: BoxDecoration(

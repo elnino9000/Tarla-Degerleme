@@ -2,7 +2,9 @@
 
 Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
 
-1. **Uygulama asla öngöremez, tahmin yürütemez.** Eğim dışında hiçbir veriyi kendince yorumlayamaz.
+1. **Uygulama asla öngöremez, tahmin yürütemez.** Eğim ve iklim dışında hiçbir veriyi kendince yorumlayamaz.
+   İklim (kullanıcı isteği): Köy Özeti'nde son 10 yılın ölçümü sabit eşiklerle tek cümlede özetlenir
+   (kış, kar, yaz, yağış); dayandığı rakamlar aynı kutuda yazılır. Parsel ekranında ve afişte iklim yoktur.
 2. **Çevrede ev ya da yapı görünmesi imar olduğu anlamına gelmez.** Evler kaçak yapı olabilir.
    "Köy içi", "köy civarı", "imarlı" gibi hükümler resmi kaynakla teyit edilmeden yazılmaz.
 3. **Sorgulanmamış, teyit edilmemiş hiçbir bilgi gösterilmez.** Bir bilgi çekilemediyse ya da bulunamadıysa

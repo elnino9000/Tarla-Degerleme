@@ -3933,54 +3933,6 @@ Widget? _afisCevre(Map a) {
   );
 }
 
-/// İklim (en altta): son 10 yılın ortalamaları, dört renkli kart. Kaynak Open-Meteo; yağış MGM ile kıyaslı.
-Widget? _afisIklim(Map a) {
-  final ik = a['iklim'];
-  if (ik is! Map) return null;
-  String derece(dynamic v) => '${sayi((v as num).toDouble(), ondalik: 1)} °C';
-  final kartlar = <(IconData, String, String, String, Color)>[
-    if (ik['kisGece'] is num) (Icons.nightlight_round, derece(ik['kisGece']), 'kış gece', 'Ara–Mar ort. en düşük', const Color(0xFF9FD8FF)),
-    if (ik['yazGunduz'] is num) (Icons.wb_sunny_rounded, derece(ik['yazGunduz']), 'yaz gündüz', 'Haz–Eyl ort. en yüksek', const Color(0xFFFFB347)),
-    if (ik['donGun'] is num) (Icons.ac_unit_rounded, '${(ik['donGun'] as num).round()} gün', 'don', 'yılda ortalama', const Color(0xFFC9D0EA)),
-    if (ik['yagis'] is num)
-      (Icons.water_drop_rounded, '${sayi((ik['yagis'] as num).round())} litre', 'yağış', "m²'ye yılda\nTürkiye ort. 573", const Color(0xFF4FB3FF)),
-  ];
-  if (kartlar.isEmpty) return null;
-  return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-    _afisBaslik('İklim · ${ik['yillar'] ?? 'son 10 yıl'} ortalaması',
-        sag: Text('${ik['kaynak'] ?? 'Open-Meteo'} · yağış kıyası MGM',
-            style: const TextStyle(color: kSoluk, fontSize: 9, fontWeight: FontWeight.w700))),
-    Row(children: [
-      for (var i = 0; i < kartlar.length; i++) ...[
-        if (i > 0) const SizedBox(width: 6),
-        Expanded(
-          child: Container(
-            padding: const EdgeInsets.fromLTRB(3, 6, 3, 6),
-            decoration: BoxDecoration(
-              color: const Color(0x0AFFFFFF),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: kartlar[i].$5.withValues(alpha: 0.35)),
-            ),
-            child: Column(children: [
-              Icon(kartlar[i].$1, color: kartlar[i].$5, size: 18),
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(kartlar[i].$2,
-                    style: TextStyle(color: kartlar[i].$5, fontSize: 13.5, fontWeight: FontWeight.w900)),
-              ),
-              Text(kartlar[i].$3,
-                  style: const TextStyle(color: Color(0xFFC9D0EA), fontSize: 9, fontWeight: FontWeight.w800)),
-              Text(kartlar[i].$4,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(color: kSoluk, fontSize: 8, fontWeight: FontWeight.w600, height: 1.15)),
-            ]),
-          ),
-        ),
-      ],
-    ]),
-  ]);
-}
-
 /// Kıvrımlı yol parçası (imar izinli yerler, yakından uzağa).
 class _YolParcasi extends CustomPainter {
   final int no; // 0 = parsel başlangıcı
@@ -4387,7 +4339,6 @@ Widget _afisSatir(Bilgi b) => Padding(
     final izinli = imarIzinliYerler(a);
     final nSeri = nufusSerisi(a['koyNufus'] as Map?);
     final cevre = _afisCevre(a);
-    final iklim = _afisIklim(a);
 
     final icerik = <Widget>[
       if (uyarilar.isNotEmpty) ...[const SizedBox(height: 6), for (final b in uyarilar) _afisSatir(b)],
@@ -4422,7 +4373,6 @@ Widget _afisSatir(Bilgi b) => Padding(
         for (final b in bl.$2) _afisSatir(b),
       ],
       if (_afisGecmisUydu(k, a) case final w?) w,
-      if (iklim != null) iklim,
       const SizedBox(height: 4),
     ];
 
