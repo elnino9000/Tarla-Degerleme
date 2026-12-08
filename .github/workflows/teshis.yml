@@ -1,0 +1,33 @@
+name: teshis
+on: workflow_dispatch
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          python3 - <<'P'
+          import json,urllib.request,urllib.parse,re
+          U={'User-Agent':'TarlaAnaliz/1.0 (kisisel uygulama)'}
+          def g(u,t=30):
+            try:
+              r=urllib.request.urlopen(urllib.request.Request(u,headers=U),timeout=t); return r.status,r.read().decode('utf-8','ignore')
+            except Exception as e: return 'HATA',str(e)
+          # Vikipedi arama
+          for q in ['Geyikli, Ezine','Misakça, Bandırma','Gümüşkavak, Alanya']:
+            s,b=g('https://tr.wikipedia.org/w/api.php?action=query&list=search&format=json&srlimit=3&srsearch='+urllib.parse.quote(q))
+            print('WIKI ara',q,s,[x['title'] for x in json.loads(b)['query']['search']] if s==200 else b[:100])
+          s,b=g('https://tr.wikipedia.org/w/api.php?action=query&prop=extracts&explaintext=1&format=json&redirects=1&titles='+urllib.parse.quote('Geyikli, Ezine'))
+          print('WIKI metin',s,b[:600])
+          # Wikidata: köy öğesi ve orada doğanlar
+          sq='SELECT ?p ?pLabel WHERE { ?k rdfs:label "Geyikli"@tr . ?p wdt:P19 ?k . SERVICE wikibase:label { bd:serviceParam wikibase:language "tr". } } LIMIT 10'
+          s,b=g('https://query.wikidata.org/sparql?format=json&query='+urllib.parse.quote(sq))
+          print('WD dogan',s,b[:400])
+          # Google Haberler RSS
+          for q in ['"Geyikli" Ezine yatırım','"Geyikli" festival','"Misakça" Bandırma']:
+            s,b=g('https://news.google.com/rss/search?hl=tr&gl=TR&ceid=TR:tr&q='+urllib.parse.quote(q))
+            items=re.findall(r'<item><title>(.*?)</title>.*?<pubDate>(.*?)</pubDate>.*?<source[^>]*>(.*?)</source>',b)
+            print('HABER',q,s,len(items)); [print('   ',x) for x in items[:5]]
+          # Türk Patent coğrafi işaret
+          for u in ['https://ci.turkpatent.gov.tr/veri-tabani','https://ci.turkpatent.gov.tr/api/GeographicalSign/GetAll','https://ci.turkpatent.gov.tr/cografi-isaretler/liste']:
+            s,b=g(u); print('TP',u,s,len(b) if isinstance(b,str) else b, b[:300].replace('\n',' ') if s==200 else b[:150])
+          P
