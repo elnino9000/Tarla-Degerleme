@@ -1351,26 +1351,6 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
     if (mounted) setState(() {});
   }
 
-  void _teshisKopyala() {
-    final a = k.analiz;
-    final rapor = {
-      'parsel': '${k.il}/${k.ilce}/${k.mahalle} ${k.ada}/${k.parsel}',
-      'nitelik': (k.veri['properties'] is Map) ? k.veri['properties']['nitelik'] : null,
-      'erisim': a?['erisim'],
-      'merkezler': (a?['merkezler'] as List?)
-          ?.map((m) => {'ad': m['ad'], 'etiket': m['etiket'], 'kusM': m['kusM'], 'yolM': m['yolM']})
-          .toList(),
-      'yapilar': a?['yapilar'],
-      'komsular': a?['komsular'],
-      'hatalar': a?['hatalar'],
-      'sureler': a?['sureler'],
-      'teshis': a?['teshis'],
-    };
-    Clipboard.setData(ClipboardData(text: jsonEncode(rapor)));
-    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('Teşhis raporu kopyalandı. Sohbete yapıştırabilirsin.')));
-  }
-
   Future<void> _fiyatGir() async {
     final c = TextEditingController(
         text: k.fiyat == null ? '' : k.fiyat!.toStringAsFixed(0));
@@ -1548,7 +1528,7 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
                   ikon: Icons.public_rounded,
                   renk: kYesil,
                   onTap: () => _ac(Uri.parse(
-                      'https://earth.google.com/web/@${mk.latitude},${mk.longitude},300a,900d,35y,0h,45t,0r')),
+                      'https://earth.google.com/web/search/${mk.latitude},${mk.longitude}/@${mk.latitude},${mk.longitude},300a,700d,35y,0h,0t,0r')),
                 ),
               ),
             ]),
@@ -1582,19 +1562,7 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
                     ekler: a == null ? const [] : _katmanlar(a)))),
           ),
           bosluk,
-          if (a?['sureler'] is Map && (a!['sureler'] as Map)['toplam'] != null)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: Text('Analiz süresi: ${(a['sureler'] as Map)['toplam']} sn',
-                  style: const TextStyle(color: kSoluk, fontWeight: FontWeight.w800)),
-            ),
-          _KucukDugme(
-            yazi: 'Teşhis raporunu kopyala',
-            ikon: Icons.bug_report_rounded,
-            renk: kKehribar,
-            onTap: _teshisKopyala,
-          ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 4),
           const Text(
             'Kaynaklar: Tapu ve Kadastro (parsel ve koordinat sorgusu), OpenStreetMap katkıcıları (yollar, yerleşimler, yapılar, tesisler), Nominatim (adres), OSRM (araçla mesafe), Google / OpenTopoData (yükseklik).',
             style: TextStyle(fontSize: 13, color: kSoluk, fontWeight: FontWeight.w600),
@@ -2843,6 +2811,7 @@ class _Harita extends StatefulWidget {
   final double altPay; // afişte başlık yazısı için alttan bırakılan boşluk
   final String? karoAdresi; // başka bir uydu kaynağı (ör. Esri arşivi) {z}/{y}/{x}
   final String? kaynakYazisi;
+  final double? cevreMetre; // doluysa parselin çevresi bu kadar metre genişletilip uzaktan gösterilir
   const _Harita(
       {required this.rings,
       required this.yukseklik,
@@ -2850,7 +2819,8 @@ class _Harita extends StatefulWidget {
       this.sade = false,
       this.altPay = 0,
       this.karoAdresi,
-      this.kaynakYazisi});
+      this.kaynakYazisi,
+      this.cevreMetre});
   @override
   State<_Harita> createState() => _HaritaState();
 }
@@ -2887,8 +2857,15 @@ class _HaritaState extends State<_Harita> {
           FlutterMap(
             options: MapOptions(
               initialCameraFit: CameraFit.bounds(
-                bounds: LatLngBounds.fromPoints(tum),
-                padding: _pay(kutu),
+                bounds: widget.cevreMetre == null
+                    ? LatLngBounds.fromPoints(tum)
+                    : () {
+                        final b = LatLngBounds.fromPoints(tum);
+                        final m = widget.cevreMetre!;
+                        final dLat = m / 110574.0, dLon = m / (111320.0 * math.cos(b.center.latitude * math.pi / 180));
+                        return LatLngBounds(LatLng(b.south - dLat, b.west - dLon), LatLng(b.north + dLat, b.east + dLon));
+                      }(),
+                padding: widget.cevreMetre == null ? _pay(kutu) : const EdgeInsets.all(2),
                 maxZoom: 17.5,
                 minZoom: 12,
               ),
@@ -5159,12 +5136,16 @@ Widget? _afisGecmisUydu(Kayit k, Map a) {
   String yil(dynamic t) => '$t'.length >= 4 ? '$t'.substring(0, 4) : '$t';
   String karo(dynamic s) =>
       'https://wayback.maptiles.arcgis.com/arcgis/rest/services/World_Imagery/WMTS/1.0.0/default028mm/MapServer/tile/$s/{z}/{y}/{x}';
-  Widget foto(dynamic surum, dynamic tarih, String etiket) => Expanded(
-        child: Stack(children: [
+  Widget foto(dynamic surum, dynamic tarih, String etiket) => Stack(children: [
           ClipRRect(
             borderRadius: BorderRadius.circular(14),
             child: _Harita(
-                rings: rings, yukseklik: 165, sade: true, karoAdresi: karo(surum), kaynakYazisi: ''),
+                rings: rings,
+                yukseklik: 230,
+                sade: true,
+                karoAdresi: karo(surum),
+                kaynakYazisi: '',
+                cevreMetre: 350),
           ),
           Positioned(
             left: 8,
@@ -5176,22 +5157,13 @@ Widget? _afisGecmisUydu(Kayit k, Map a) {
                   style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w900)),
             ),
           ),
-        ]),
-      );
+        ]);
   return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
     _afisBaslik('Uydu fotoğrafı · geçmiş ve bugün',
         sag: const Text('Esri uydu arşivi', style: TextStyle(color: kSoluk, fontSize: 9.5, fontWeight: FontWeight.w700))),
-    Row(children: [
-      foto(g['eski'], g['eskiTarih'], 'Önce'),
-      const SizedBox(width: 8),
-      foto(g['yeni'], g['yeniTarih'], 'Şimdi'),
-    ]),
-    Padding(
-      padding: const EdgeInsets.only(top: 5, bottom: 4),
-      child: Text(
-          'Yıllar, fotoğrafların arşive eklendiği tarih (${g['eskiTarih']} · ${g['yeniTarih']}); çekim biraz daha eski olabilir. '
-          'Çevrede yeni yol, ev ya da site olup olmadığını karşılaştırarak görebilirsiniz.',
-          style: const TextStyle(color: kSoluk, fontSize: 11, fontWeight: FontWeight.w700, height: 1.25)),
-    ),
+    foto(g['eski'], g['eskiTarih'], 'Önce'),
+    const SizedBox(height: 8),
+    foto(g['yeni'], g['yeniTarih'], 'Şimdi'),
+    const SizedBox(height: 4),
   ]);
 }

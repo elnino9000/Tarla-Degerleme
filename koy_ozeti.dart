@@ -93,9 +93,9 @@ class KoyOzeti {
     }
     // sıra: nüfus, köken, geçim, yatırım, turizm, meşhur yer, doğa, ürün, festival, afet, su, kişiler
     const sira = [
-      'SU DURUMU', 'İKLİM', 'NÜFUS', 'NEYLE BİLİNİR', 'KÖKENİ', 'GEÇİM', 'BÖLGEYE GELEN YATIRIM', 'TURİZM',
+      'SU DURUMU', 'NÜFUS', 'NEYLE BİLİNİR', 'KÖKENİ', 'GEÇİM', 'BÖLGEYE GELEN YATIRIM', 'TURİZM',
       'MEŞHUR YER', 'ÇEVREDEKİ DOĞA', 'MEŞHUR ÜRÜN', 'YEME İÇME', 'ULUSAL BASINDA',
-      'FESTİVAL VE ŞENLİK', 'AFET', 'BURADA DOĞANLAR'
+      'FESTİVAL VE ŞENLİK', 'AFET', 'BURADA DOĞANLAR', 'İKLİM'
     ];
     kartlar.sort((a, b) {
       int i(OzetKart k) {
@@ -139,6 +139,59 @@ class KoyOzeti {
       b.write(s[i]);
     }
     return b.toString();
+  }
+
+  // ------------------------------------------------ köyün fotoğrafı: köyün kendi Wikidata kaydındaki resim (P18)
+  // Doğru köy olduğundan emin olmak için: Vikipedi maddesi köy adıyla başlar ve ilçeyi anar; Wikidata kaydının
+  // "bulunduğu yer" (P131) ilçenin (merkez ilçede ilin) adını taşır. Biri tutmazsa fotoğraf gösterilmez.
+  static final Map<String, (String, String)?> _fotoOnbellek = {};
+  static Future<(String, String)?> koyFotografi(String il, String ilce, String koy) async {
+    final anahtar = '$il|$ilce|$koy';
+    if (_fotoOnbellek.containsKey(anahtar)) return _fotoOnbellek[anahtar];
+    (String, String)? sonuc;
+    try {
+      final koyAd = adSade(koy), ilceAd = adSade(ilce), ilAd = adSade(il);
+      final ara = await _getir('https://tr.wikipedia.org/w/api.php?action=query&list=search&format=json&srlimit=6'
+          '&srsearch=${Uri.encodeQueryComponent('$koyAd $ilceAd')}');
+      String? baslik;
+      for (final e in ((ara == null ? null : jsonDecode(ara)['query']?['search'] as List?) ?? const [])) {
+        final t = _k('${e['title']}');
+        if (t.startsWith(koyAd) && t.contains(ilceAd)) {
+          baslik = '${e['title']}';
+          break;
+        }
+      }
+      if (baslik != null) {
+        final pp = await _getir('https://tr.wikipedia.org/w/api.php?action=query&prop=pageprops&format=json&redirects=1'
+            '&titles=${Uri.encodeQueryComponent(baslik)}');
+        final sayfalar = (pp == null ? null : jsonDecode(pp)['query']?['pages'] as Map?) ?? const {};
+        final qid = sayfalar.isEmpty ? null : (sayfalar.values.first['pageprops'] as Map?)?['wikibase_item'];
+        if (qid != null) {
+          final wd = await _getir(
+              'https://www.wikidata.org/w/api.php?action=wbgetentities&ids=$qid&props=claims&format=json');
+          final iddia = (wd == null ? null : jsonDecode(wd)['entities']?[qid]?['claims'] as Map?) ?? const {};
+          final dosya = (iddia['P18'] as List?)?.firstOrNull?['mainsnak']?['datavalue']?['value'];
+          final ustler = [
+            for (final c in (iddia['P131'] as List?) ?? const []) c['mainsnak']?['datavalue']?['value']?['id']
+          ].whereType<String>().toList();
+          if (dosya is String && ustler.isNotEmpty) {
+            final lb = await _getir('https://www.wikidata.org/w/api.php?action=wbgetentities&ids=${ustler.join('|')}'
+                '&props=labels&languages=tr&format=json');
+            final ent = (lb == null ? null : jsonDecode(lb)['entities'] as Map?) ?? const {};
+            final adlar = [for (final e in ent.values) _k('${e['labels']?['tr']?['value'] ?? ''}')];
+            final dogru = adlar.any((a) => a.contains(ilceAd) || (ilceAd == 'merkez' && a.contains(ilAd)));
+            if (dogru) {
+              sonuc = (
+                'https://commons.wikimedia.org/wiki/Special:FilePath/${Uri.encodeComponent(dosya)}?width=1200',
+                'https://commons.wikimedia.org/wiki/File:${Uri.encodeComponent(dosya.replaceAll(' ', '_'))}'
+              );
+            }
+          }
+        }
+      }
+    } catch (_) {}
+    _fotoOnbellek[anahtar] = sonuc;
+    return sonuc;
   }
 
   // ------------------------------------------------ Vikipedi (köken, geçim) + Wikidata (burada doğanlar)
@@ -743,6 +796,7 @@ class KoyOzetiSayfasi extends StatefulWidget {
 
 class _KoyOzetiSayfasiState extends State<KoyOzetiSayfasi> {
   List<OzetKart>? _kartlar;
+  (String, String)? _foto;
   String _durum = 'Kaynaklar taranıyor...';
   final _sinir = GlobalKey();
 
@@ -753,6 +807,9 @@ class _KoyOzetiSayfasiState extends State<KoyOzetiSayfasi> {
   }
 
   Future<void> _yukle() async {
+    KoyOzeti.koyFotografi(widget.il, widget.ilce, widget.koy).then((f) {
+      if (mounted && f != null) setState(() => _foto = f);
+    });
     String? anahtar;
     try {
       anahtar = await widget.anahtar?.call();
@@ -863,14 +920,24 @@ class _KoyOzetiSayfasiState extends State<KoyOzetiSayfasi> {
   }
 
   Widget _kapak(String koyAd) {
-    return Container(
-      height: 150,
+    final foto = _foto;
+    final kutu = Container(
+      height: foto == null ? 150 : 210,
+      clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(24),
         gradient: const LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
             colors: [Color(0xFF1D6FA5), Color(0xFF3AA0C8), Color(0xFFB9A86C), Color(0xFF6D8F5C)]),
+        image: foto == null
+            ? null
+            : DecorationImage(
+                image: NetworkImage(foto.$1, headers: const {'User-Agent': 'TarlaAnaliz/1.0 (kisisel uygulama)'}),
+                fit: BoxFit.cover,
+                onError: (_, __) {
+                  if (mounted) setState(() => _foto = null);
+                }),
       ),
       child: Container(
         decoration: BoxDecoration(
@@ -888,95 +955,104 @@ class _KoyOzetiSayfasiState extends State<KoyOzetiSayfasi> {
         ]),
       ),
     );
+    return foto == null ? kutu : GestureDetector(onTap: () => _ac(foto.$2), child: kutu);
   }
 
   Widget _iklimKutusu(OzetKart k) {
     final ik = k.iklim!;
     const renkler = [Colors.white, Color(0xFF8FD0FF), Color(0xFFFFB65C), Color(0xFF5AB8FF)];
     String sayiYaz(num v, {int ondalik = 0}) {
-      final t = v.toStringAsFixed(ondalik).replaceAll('.', ',').replaceAll('-', '−');
       if (ondalik == 0 && v.abs() >= 1000) {
         final r = v.round().abs().toString();
         return '${v < 0 ? '−' : ''}${r.substring(0, r.length - 3)}.${r.substring(r.length - 3)}';
       }
-      return t;
+      return v.toStringAsFixed(ondalik).replaceAll('.', ',').replaceAll('-', '−');
     }
 
     Widget karo(IconData ikon, Color r, String ad, String deger, String alt) => Container(
-          padding: const EdgeInsets.fromLTRB(14, 13, 14, 13),
+          padding: const EdgeInsets.fromLTRB(10, 9, 10, 9),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(18),
+            borderRadius: BorderRadius.circular(14),
             border: Border.all(color: r.withValues(alpha: 0.22)),
             gradient: LinearGradient(
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
-                colors: [r.withValues(alpha: 0.13), r.withValues(alpha: 0.03)]),
+                colors: [r.withValues(alpha: 0.12), r.withValues(alpha: 0.03)]),
           ),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
-              Icon(ikon, color: r, size: 20),
-              const SizedBox(width: 7),
+              Icon(ikon, color: r, size: 15),
+              const SizedBox(width: 5),
               Flexible(
                   child: Text(ad,
-                      style: const TextStyle(color: Color(0xFFC9D0EA), fontSize: 13.5, fontWeight: FontWeight.w800))),
+                      maxLines: 1,
+                      overflow: TextOverflow.visible,
+                      style: const TextStyle(color: Color(0xFFC9D0EA), fontSize: 11.5, fontWeight: FontWeight.w800))),
             ]),
-            const SizedBox(height: 6),
-            Text(deger, style: const TextStyle(color: Colors.white, fontSize: 25, fontWeight: FontWeight.w900, height: 1.1)),
-            Text(alt, style: const TextStyle(color: Color(0xFF7A83AD), fontSize: 12, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 3),
+            Text(deger, style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w900, height: 1.1)),
+            Text(alt, style: const TextStyle(color: Color(0xFF7A83AD), fontSize: 10.5, fontWeight: FontWeight.w700)),
           ]),
         );
-    final karolar = <Widget>[
-      if (ik['karGun'] is num)
-        karo(Icons.ac_unit_rounded, renkler[1], 'Kar', '${(ik['karGun'] as num).round()} gün', 'yılda ortalama'),
+    final ust = <Widget>[
+      if (ik['karGun'] is num) karo(Icons.ac_unit_rounded, renkler[1], 'Kar', '${(ik['karGun'] as num).round()} gün', 'yılda'),
       if (ik['kisGece'] is num)
-        karo(Icons.nightlight_round, const Color(0xFFB9A7FF), 'Kış gecesi', '${sayiYaz(ik['kisGece'] as num, ondalik: 1)} °C',
-            'Aralık–Mart ortalama'),
+        karo(Icons.nightlight_round, const Color(0xFFB9A7FF), 'Kış gecesi',
+            '${sayiYaz(ik['kisGece'] as num, ondalik: 1)} °C', 'ortalama'),
       if (ik['donGun'] is num)
-        karo(Icons.thermostat_rounded, const Color(0xFFC9D0EA), 'Don', '${(ik['donGun'] as num).round()} gün', 'yılda ortalama'),
+        karo(Icons.thermostat_rounded, const Color(0xFFC9D0EA), 'Don', '${(ik['donGun'] as num).round()} gün', 'yılda'),
+    ];
+    final alt = <(int, Widget)>[
       if (ik['yazGunduz'] is num)
-        karo(Icons.wb_sunny_outlined, renkler[2], 'Yaz gündüzü', '${sayiYaz(ik['yazGunduz'] as num, ondalik: 1)} °C',
-            (ik['sicak35'] as num? ?? 0) >= 1
-                ? 'yılda ${(ik['sicak35'] as num).round()} gün 35 °C üstü'
-                : 'Haziran–Eylül ortalama'),
+        (
+          1,
+          karo(Icons.wb_sunny_outlined, renkler[2], 'Yaz gündüzü', '${sayiYaz(ik['yazGunduz'] as num, ondalik: 1)} °C',
+              (ik['sicak35'] as num? ?? 0) >= 1 ? '${(ik['sicak35'] as num).round()} gün 35°+' : 'ortalama')
+        ),
+      if (ik['yagis'] is num)
+        (
+          2,
+          karo(Icons.water_drop_outlined, renkler[3], 'Yağış', '${sayiYaz((ik['yagis'] as num).round())} litre',
+              "m²'ye yılda · Türkiye ort. 573")
+        ),
     ];
     return Container(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
       decoration: BoxDecoration(
         color: const Color(0xFF0E1224),
-        borderRadius: BorderRadius.circular(24),
+        borderRadius: BorderRadius.circular(20),
         border: Border.all(color: const Color(0xFF232A4D)),
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
-          const Icon(Icons.wb_cloudy_rounded, color: Color(0xFF5AB8FF), size: 22),
-          const SizedBox(width: 8),
+          const Icon(Icons.wb_cloudy_rounded, color: Color(0xFF5AB8FF), size: 17),
+          const SizedBox(width: 6),
           Expanded(
-            child: Text(k.baslik,
-                style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w900)),
+            child: Text(k.baslik, style: const TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.w900)),
           ),
+          Text('son 10 yıl', style: const TextStyle(color: Color(0xFF8B93BD), fontSize: 11.5, fontWeight: FontWeight.w800)),
         ]),
-        const SizedBox(height: 2),
-        Text('Son 10 yılın ölçümü${ik['yillar'] != null ? ' · ${ik['yillar']}' : ''}',
-            style: const TextStyle(color: Color(0xFF8B93BD), fontSize: 12.5, fontWeight: FontWeight.w800)),
-        const SizedBox(height: 12),
+        const SizedBox(height: 8),
         Text.rich(
           TextSpan(children: [
             for (final p in KoyOzeti.iklimCumlesi(ik)) TextSpan(text: p.$1, style: TextStyle(color: renkler[p.$2])),
           ]),
-          style: const TextStyle(fontSize: 23, fontWeight: FontWeight.w900, height: 1.2),
+          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, height: 1.25),
         ),
-        const SizedBox(height: 14),
-        for (var i = 0; i < karolar.length; i += 2) ...[
+        const SizedBox(height: 10),
+        if (ust.isNotEmpty)
           Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Expanded(child: karolar[i]),
-            const SizedBox(width: 10),
-            Expanded(child: i + 1 < karolar.length ? karolar[i + 1] : const SizedBox()),
+            for (var i = 0; i < ust.length; i++) ...[if (i > 0) const SizedBox(width: 7), Expanded(child: ust[i])],
           ]),
-          const SizedBox(height: 10),
+        if (alt.isNotEmpty) ...[
+          const SizedBox(height: 7),
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            for (var i = 0; i < alt.length; i++) ...[
+              if (i > 0) const SizedBox(width: 7),
+              Expanded(flex: alt[i].$1, child: alt[i].$2)
+            ],
+          ]),
         ],
-        if (ik['yagis'] is num)
-          karo(Icons.water_drop_outlined, renkler[3], 'Yağış', '${sayiYaz((ik['yagis'] as num).round())} litre',
-              "m²'ye yılda · Türkiye ortalaması 573"),
       ]),
     );
   }
