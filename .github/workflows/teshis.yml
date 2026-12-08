@@ -1,0 +1,26 @@
+name: teshis
+on: workflow_dispatch
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          python3 - <<'P'
+          import urllib.request,re
+          H={'User-Agent':'Mozilla/5.0','Referer':'https://parselsorgu.tkgm.gov.tr/'}
+          def g(u):
+            try: return urllib.request.urlopen(urllib.request.Request(u,headers=H),timeout=40).read().decode('utf-8','ignore')
+            except Exception as e: return 'HATA '+str(e)
+          h=g('https://parselsorgu.tkgm.gov.tr/')
+          print('ANA',len(h))
+          js=set(re.findall(r'src="([^"]+\.js[^"]*)"',h))
+          print('JS',js)
+          bul=set()
+          for j in js:
+            u=j if j.startswith('http') else 'https://parselsorgu.tkgm.gov.tr/'+j.lstrip('/')
+            b=g(u); print('DOSYA',u,len(b))
+            for m in re.findall(r'["\'`](https?://[^"\'`\s]{8,200})["\'`]',b): bul.add(m)
+            for m in re.findall(r'["\'`](/?[a-zA-Z0-9_./-]*(?:api|wms|wfs|tile|parsel|ada|mvt|geoserver)[a-zA-Z0-9_./{}$-]*)["\'`]',b): bul.add(m)
+          for x in sorted(bul):
+            if any(w in x.lower() for w in ['tkgm','api','wms','wfs','tile','parsel','geoserver','mvt']): print('URL',x[:200])
+          P
