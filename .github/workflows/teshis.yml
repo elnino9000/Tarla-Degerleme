@@ -12,19 +12,23 @@ jobs:
             try: return urllib.request.urlopen(urllib.request.Request(u,headers=H),timeout=40).read().decode('utf-8','ignore')
             except Exception as e: return 'HATA '+str(e)
           base='https://parselsorgu.tkgm.gov.tr/app/'
+          t=g(base+'modules/map/plugins/tileLayerGeoJson.min.js'); print('TLG',t[:2500].replace('\n',' '))
           lay=g(base+'modules/map/view/layout.min.js')
-          deps=re.findall(r'["\'](modules/[A-Za-z0-9_./-]+)["\']',lay)
-          seen=set(); kuyruk=list(dict.fromkeys(deps))
-          import time; t0=time.time()
-          while kuyruk and time.time()-t0<400:
-            p=kuyruk.pop(0)
-            if p in seen: continue
-            seen.add(p)
-            b=g(base+p+'.min.js')
-            if b.startswith('HATA'): continue
-            for x in re.findall(r'["\'](modules/[A-Za-z0-9_./-]+)["\']',b):
-              if x not in seen: kuyruk.append(x)
-            for m in re.finditer(r'url:function\(\)\{return[^}]{0,250}|url:"[^"]{0,200}"|host\+"[^"]{0,120}"|\.host\+[^,;)]{0,120}',b):
-              print('URL',p,'::',m.group(0)[:300])
-          print('MODUL',len(seen))
+          for k in ['_addTiledGeoJsonLayer:function','_addWmsLayer:function','_addGeoJsonLayer:function','layerCollection','LayerCollection','overlay']:
+            i=lay.find(k); print('LAY',k,lay[i:i+700].replace('\n',' ') if i>=0 else '-')
+          import json,urllib.parse
+          A='https://cbsapi.tkgm.gov.tr/megsiswebapi.v3.1/api/'
+          H2={'User-Agent':'Mozilla/5.0','Origin':'https://parselsorgu.tkgm.gov.tr','Referer':'https://parselsorgu.tkgm.gov.tr/'}
+          def g2(u):
+            try:
+              r=urllib.request.urlopen(urllib.request.Request(u,headers=H2),timeout=40); return r.status,r.read().decode('utf-8','ignore')
+            except urllib.error.HTTPError as e: return e.code,e.read().decode('utf-8','ignore')[:200]
+            except Exception as e: return 'HATA',str(e)
+          # Geyikli: mahalle id lazım değil; Sarıca? kullanıcının parseli: Erdek Zeytinli 106/7 — mahalle id
+          il=[f for f in json.loads(g2(A+'idariYapi/ilListe')[1])['features'] if f['properties']['text'].lower().startswith('bal')][0]['properties']['id']
+          ilce=[f for f in json.loads(g2(A+f'idariYapi/ilceListe/{il}')[1])['features'] if 'erdek' in f['properties']['text'].lower()][0]['properties']['id']
+          mah=[f for f in json.loads(g2(A+f'idariYapi/mahalleListe/{ilce}')[1])['features'] if 'zeytinli' in f['properties']['text'].lower()][0]['properties']['id']
+          print('MAH',mah)
+          for u in [f'parsel/{mah}/106',f'ada/{mah}/106',f'parsel/adaParselListe/{mah}/106',f'parsel/parselListe/{mah}/106',f'parsel/{mah}/106/',f'parsel/parselbagligeometriIdariYapi/{mah}/106/7',f'parsel/bbox/40.39/27.80/40.40/27.81',f'parsel/extent/27.80/40.39/27.81/40.40']:
+            s_,b_=g2(A+u); print('PROBE',u,s_,b_[:400].replace('\n',' '))
           P
