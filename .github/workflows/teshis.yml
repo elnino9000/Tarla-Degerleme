@@ -12,7 +12,8 @@ jobs:
             try: return urllib.request.urlopen(urllib.request.Request(u,headers=H),timeout=40).read().decode('utf-8','ignore')
             except Exception as e: return 'HATA '+str(e)
           base='https://parselsorgu.tkgm.gov.tr/app/'
-          for p in ['app','controller','modules/map/controller','modules/main/controller','modules/layout/controller']:
-            b=g(base+p+'.min.js'); print('DOSYA',p,len(b)); print('ICERIK',b[:1800].replace('\n',' ') if not b.startswith('HATA') else b[:80])
-          r=g(base+'router.min.js'); i=r.find('goParcel'); print('ROUTERSON',r[-1500:].replace('\n',' '))
+          for p in ['modules/map/model/configModel','modules/map/view/layout']:
+            b=g(base+p+'.min.js'); print('DOSYA',p,len(b))
+            for m in re.finditer(r'(url|tileLayer|wms|WMS|TileLayer|layers|Layer\(|host|getParsel|parsel)',b):
+              print('  ',b[max(0,m.start()-150):m.end()+250].replace('\n',' '))
           P
