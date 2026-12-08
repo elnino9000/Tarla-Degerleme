@@ -32,3 +32,9 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
     haberler). Haberler "Resmi kaynak / Yetkili açıklaması / Haber" diye ayrılır, kaynak ve tarihle yazılır.
     "Meşhur" yer = kendi Vikipedi/Wikidata kaydı olan yer; meşhur ürün = Türk Patent'te tescilli coğrafi işaret.
     Kaynağı bulunamayan başlık hiç gösterilmez. Tapu Kadastro'ya soru sorulmaz.
+    Su durumu Köy Özeti'nde tek satırdır: parsele en yakın adlı barajın haberdeki son doluluk oranı (kaynak ve tarihle).
+    Uygulama "sulu / kurak" hükmü vermez, su haberleri listelenmez.
+    Köy haberi sayılması için başlıkta köy adı "köyü / mahallesi" ile ya da ilçe / il adıyla birlikte geçmelidir
+    (aynı adı soyadı olarak taşıyan kişilerin haberleri alınmaz).
+12. **3B görünüm varsayılan olarak gerçek ölçüdedir** (abartı eğimi olduğundan dik gösterir). Eğim kesitleri gerçek
+    oranda çizilir; Paylaş tuşu 3B görünümü ve insanlı eğim kesitini tek görselde paylaşır.

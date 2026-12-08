@@ -402,6 +402,8 @@ class HavadanGorunum extends StatefulWidget {
   final double? egimYuzde; // uygulamanın ölçtüğü parsel eğimi (%)
   final String? baki; // arazinin indiği yön
   final bool egimTahmini;
+  final double? fark; // parselin en yüksek ve en alçak noktası arasındaki yükseklik farkı (m)
+  final double? uzunluk; // bu iki nokta arasındaki yatay mesafe (m)
   const HavadanGorunum(
       {super.key,
       required this.halka,
@@ -409,7 +411,9 @@ class HavadanGorunum extends StatefulWidget {
       required this.baslik,
       this.egimYuzde,
       this.baki,
-      this.egimTahmini = false});
+      this.egimTahmini = false,
+      this.fark,
+      this.uzunluk});
   @override
   State<HavadanGorunum> createState() => _HavadanGorunumState();
 }
@@ -420,8 +424,9 @@ class _HavadanGorunumState extends State<HavadanGorunum> {
   bool _hazirlaniyor = false;
   double _yon = 0;
   double _egim = 30;
-  double _abarti = 1.5;
+  double _abarti = 1; // varsayılan gerçek ölçü: abartı eğimi olduğundan dik gösterir
   final _sinir = GlobalKey();
+  final _kesitSinir = GlobalKey();
 
   Future<void> _hazirla() async {
     setState(() {
@@ -440,10 +445,22 @@ class _HavadanGorunumState extends State<HavadanGorunum> {
     }
   }
 
+  /// 3B görünüm ve altındaki eğim kesiti (insanlı çizim) tek görselde paylaşılır.
   Future<void> _paylas() async {
     try {
-      final sinir = _sinir.currentContext!.findRenderObject() as RenderRepaintBoundary;
-      final resim = await sinir.toImage(pixelRatio: 3);
+      Future<ui.Image> yakala(GlobalKey k) =>
+          (k.currentContext!.findRenderObject() as RenderRepaintBoundary).toImage(pixelRatio: 3);
+      final ust = await yakala(_sinir);
+      final alt = _kesitSinir.currentContext == null ? null : await yakala(_kesitSinir);
+      const pay = 36.0, ara = 30.0;
+      final g = math.max(ust.width, alt?.width ?? 0).toDouble();
+      final y = pay * 2 + ust.height + (alt == null ? 0 : ara + alt.height);
+      final kayit = ui.PictureRecorder();
+      final c = Canvas(kayit);
+      c.drawRect(Rect.fromLTWH(0, 0, g + pay * 2, y), Paint()..color = const Color(0xFF05070F));
+      c.drawImage(ust, Offset(pay + (g - ust.width) / 2, pay), Paint());
+      if (alt != null) c.drawImage(alt, Offset(pay + (g - alt.width) / 2, pay + ust.height + ara), Paint());
+      final resim = await kayit.endRecording().toImage((g + pay * 2).round(), y.round());
       final veri = await resim.toByteData(format: ui.ImageByteFormat.png);
       if (veri == null) throw 'görsel oluşturulamadı';
       final klasor = await getTemporaryDirectory();
@@ -583,7 +600,15 @@ class _HavadanGorunumState extends State<HavadanGorunum> {
       ]),
       if (widget.egimYuzde != null) ...[
         const SizedBox(height: 12),
-        EgimKesiti(yuzde: widget.egimYuzde!, baki: widget.baki, tahmini: widget.egimTahmini),
+        RepaintBoundary(
+          key: _kesitSinir,
+          child: EgimKesiti(
+              yuzde: widget.egimYuzde!,
+              baki: widget.baki,
+              tahmini: widget.egimTahmini,
+              fark: widget.fark,
+              uzunluk: widget.uzunluk),
+        ),
       ],
     ]);
   }
@@ -610,7 +635,8 @@ class EgimKesiti extends StatelessWidget {
   final double yuzde;
   final String? baki;
   final bool tahmini;
-  const EgimKesiti({super.key, required this.yuzde, this.baki, this.tahmini = false});
+  final double? fark, uzunluk;
+  const EgimKesiti({super.key, required this.yuzde, this.baki, this.tahmini = false, this.fark, this.uzunluk});
 
   @override
   Widget build(BuildContext context) {
@@ -658,9 +684,29 @@ class EgimKesiti extends StatelessWidget {
             child: Text('Arazi $baki yönüne doğru iniyor.',
                 style: const TextStyle(color: Color(0xFF9AA3C7), fontSize: 14, fontWeight: FontWeight.w700)),
           ),
+        if (fark != null && uzunluk != null && uzunluk! >= 5) ...[
+          const SizedBox(height: 16),
+          const Text('TARLANIN TAMAMI · GERÇEK ORANDA',
+              style: TextStyle(color: Color(0xFF9AA3C7), fontSize: 12.5, fontWeight: FontWeight.w900, letterSpacing: 1)),
+          const SizedBox(height: 8),
+          LayoutBuilder(builder: (context, k) {
+            final g = k.maxWidth;
+            final olcek = (g - 40) / uzunluk!;
+            final yuk = math.max(80.0, fark! * olcek + 1.75 * olcek + 44);
+            return SizedBox(
+                width: g, height: yuk, child: CustomPaint(painter: _KesitRessami(yuzde, olcek, renk, tamUzunluk: uzunluk, tamFark: fark)));
+          }),
+          const SizedBox(height: 8),
+          Text(
+              'En alçak köşeden en yüksek köşeye ${uzunluk!.round()} m yürürsün, '
+              '${fark! < 0.5 ? 'yükseklik neredeyse hiç değişmez' : '${m(fark!)} m yükselirsin'}'
+              '${fark! / 1.75 >= 0.5 ? ' (yaklaşık ${fark! / 1.75 >= 1.5 ? '${(fark! / 1.75).round()} insan boyu' : 'bir insan boyu'})' : ''}.',
+              style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w800, height: 1.25)),
+        ],
         const Padding(
           padding: EdgeInsets.only(top: 6),
-          child: Text('Çizim gerçek oranda: yükseklik abartılmadı, insan 1,75 m boyunda.',
+          child: Text('Çizimler gerçek oranda: yükseklik abartılmadı, insan 1,75 m boyunda. '
+              'Yükseklik: uygulamanın eğim ölçümü (sayısal yükseklik modeli).',
               style: TextStyle(color: Color(0xFF6F78A8), fontSize: 11.5, fontWeight: FontWeight.w700)),
         ),
       ]),
@@ -671,14 +717,16 @@ class EgimKesiti extends StatelessWidget {
 class _KesitRessami extends CustomPainter {
   final double yuzde, olcek;
   final Color renk;
-  _KesitRessami(this.yuzde, this.olcek, this.renk);
+  final double? tamUzunluk, tamFark; // doluysa tarlanın tamamı çizilir
+  _KesitRessami(this.yuzde, this.olcek, this.renk, {this.tamUzunluk, this.tamFark});
 
   @override
   void paint(Canvas c, Size s) {
     const solPay = 14.0;
     final tabanY = s.height - 22; // 0 m yüksekliği
     Offset p(double x, double z) => Offset(solPay + x * olcek, tabanY - z * olcek);
-    final egim = yuzde / 100;
+    final L = tamUzunluk ?? 10.0;
+    final egim = tamUzunluk != null ? (tamFark ?? 0) / L : yuzde / 100;
 
     // gökyüzü
     c.drawRRect(
@@ -693,8 +741,8 @@ class _KesitRessami extends CustomPainter {
     final toprak = Path()
       ..moveTo(0, tabanY)
       ..lineTo(p(0, 0).dx, p(0, 0).dy)
-      ..lineTo(p(10, 10 * egim).dx, p(10, 10 * egim).dy)
-      ..lineTo(s.width, p(10, 10 * egim).dy)
+      ..lineTo(p(L, L * egim).dx, p(L, L * egim).dy)
+      ..lineTo(s.width, p(L, L * egim).dy)
       ..lineTo(s.width, s.height)
       ..lineTo(0, s.height)
       ..close();
@@ -709,7 +757,7 @@ class _KesitRessami extends CustomPainter {
                   colors: [Color(0xFF6B4E2E), Color(0xFF3B2A18)])
               .createShader(Offset.zero & s));
     // çimen çizgisi
-    c.drawLine(p(0, 0), p(10, 10 * egim),
+    c.drawLine(p(0, 0), p(L, L * egim),
         Paint()
           ..color = const Color(0xFF5DBB4A)
           ..strokeWidth = 5
@@ -720,28 +768,28 @@ class _KesitRessami extends CustomPainter {
     final duz = Paint()
       ..color = const Color(0xCCFFFFFF)
       ..strokeWidth = 1.6;
-    for (var x = 0.0; x < 10; x += 0.6) {
-      c.drawLine(p(x, 0), p(math.min(x + 0.35, 10), 0), duz);
+    for (var x = 0.0; x < L; x += L * 0.06) {
+      c.drawLine(p(x, 0), p(math.min(x + L * 0.035, L), 0), duz);
     }
-    if (yuzde >= 1) {
+    if (L * egim >= 0.1) {
       final ok = Paint()
         ..color = renk
         ..strokeWidth = 3
         ..strokeCap = StrokeCap.round;
-      final a = p(10, 0), b = p(10, 10 * egim);
+      final a = p(10, 0), b = p(L, L * egim);
       c.drawLine(a, b, ok);
       c.drawLine(b, b + const Offset(-6, 8), ok);
       c.drawLine(b, b + const Offset(6, 8), ok);
-      final yaz = '${(10 * egim).toStringAsFixed(1).replaceAll('.', ',')} m';
+      final yaz = '${(L * egim).toStringAsFixed(1).replaceAll('.', ',')} m';
       _yazi(c, yaz, Offset(a.dx - 8, (a.dy + b.dy) / 2 - 10), renk, 15, sagaDayali: true);
     }
-    _yazi(c, '10 m', p(5, 0) + const Offset(-14, 4), Colors.white, 13);
+    _yazi(c, '${L.round()} m', p(L / 2, 0) + const Offset(-14, 4), Colors.white, 13);
 
     // insan (1,75 m, gerçek ölçek), yamacın alt tarafında dimdik duruyor
-    _insan(c, p(2.2, 2.2 * egim), olcek);
+    _insan(c, p(L * 0.22, L * 0.22 * egim), olcek, etiket: tamUzunluk == null);
   }
 
-  void _insan(Canvas c, Offset ayak, double o) {
+  void _insan(Canvas c, Offset ayak, double o, {bool etiket = true}) {
     Offset q(double x, double z) => Offset(ayak.dx + x * o, ayak.dy - z * o);
     final govde = Paint()..color = const Color(0xFFF1F3FF);
     final golge = Paint()..color = const Color(0x55000000);
@@ -763,7 +811,7 @@ class _KesitRessami extends CustomPainter {
     c.drawRRect(parca(-0.05, 1.42, 0.05, 1.52, 0.02), govde);
     c.drawCircle(q(0, 1.63), 0.115 * o, govde);
     // boy etiketi
-    _yazi(c, '1,75 m', q(0.35, 1.0), const Color(0xFFDDE2FF), 11.5);
+    if (etiket) _yazi(c, '1,75 m', q(0.35, 1.0), const Color(0xFFDDE2FF), 11.5);
   }
 
   void _yazi(Canvas c, String t, Offset o, Color r, double boy, {bool sagaDayali = false}) {
@@ -777,5 +825,5 @@ class _KesitRessami extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_KesitRessami o) => o.yuzde != yuzde || o.olcek != olcek;
+  bool shouldRepaint(_KesitRessami o) => o.yuzde != yuzde || o.olcek != olcek || o.tamFark != tamFark;
 }

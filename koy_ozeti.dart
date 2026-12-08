@@ -63,6 +63,7 @@ class KoyOzeti {
     required double lat,
     required double lon,
     Map? koyNufus,
+    List<Map>? barajlar,
     String? googleAnahtar,
     void Function(String)? durum,
   }) async {
@@ -80,7 +81,7 @@ class KoyOzeti {
       _cevre(lat, lon).catchError((Object _) => <OzetKart>[]),
       _haberler(il, ilce, koy, koyAd).catchError((Object _) => <OzetKart>[]),
       _ilceBilgisi(il, ilce).catchError((Object _) => <OzetKart>[]),
-      _ilceSu(ilce).catchError((Object _) => <OzetKart>[]),
+      _barajDoluluk(barajlar ?? const []).catchError((Object _) => <OzetKart>[]),
       _yemeIcme(lat, lon, googleAnahtar).catchError((Object _) => <OzetKart>[]),
     ]);
 
@@ -91,9 +92,9 @@ class KoyOzeti {
     }
     // sıra: nüfus, köken, geçim, yatırım, turizm, meşhur yer, doğa, ürün, festival, afet, su, kişiler
     const sira = [
-      'NÜFUS', 'NEYLE BİLİNİR', 'KÖKENİ', 'GEÇİM', 'İLÇEDE ÜRETİM', 'BÖLGEYE GELEN YATIRIM', 'TURİZM',
+      'SU DURUMU', 'NÜFUS', 'NEYLE BİLİNİR', 'KÖKENİ', 'GEÇİM', 'İLÇEDE ÜRETİM', 'BÖLGEYE GELEN YATIRIM', 'TURİZM',
       'MEŞHUR YER', 'ÇEVREDEKİ DOĞA', 'MEŞHUR ÜRÜN', 'YEME İÇME', 'ULUSAL BASINDA',
-      'FESTİVAL VE ŞENLİK', 'AFET', 'SU DURUMU', 'BURADA DOĞANLAR'
+      'FESTİVAL VE ŞENLİK', 'AFET', 'BURADA DOĞANLAR'
     ];
     kartlar.sort((a, b) {
       int i(OzetKart k) {
@@ -424,50 +425,57 @@ out tags center qt;
     ];
   }
 
-  // ------------------------------------------------ ilçe genelinde su: yeraltı suyu, kuyu, sulama, kuraklık
-  static Future<List<OzetKart>> _ilceSu(String ilce) async {
-    final ilceAd = adSade(ilce);
-    final x = await _getir('https://news.google.com/rss/search?hl=tr&gl=TR&ceid=TR:tr&q=${Uri.encodeQueryComponent(
-        '"$ilce" ("yeraltı suyu" OR kuyu OR kuraklık OR sulama OR "su kısıtı" OR "su kesintisi" OR baraj)')}');
-    if (x == null) return [];
-    const soz = ['yeraltı suyu', 'kuyu', 'kuraklık', 'kurak', 'sulama', 'su kısıt', 'su kesinti', 'susuz', 'içme suyu', 'baraj'];
-    final l = <OzetSatir>[];
-    final gorulen = <String>{};
-    final simdi = DateTime.now();
-    final ham = <(DateTime?, OzetSatir)>[];
-    for (final m in RegExp(r'<item>([\s\S]*?)</item>').allMatches(x)) {
-      final it = m.group(1)!;
-      String al(String e) => _duz(RegExp('<$e[^>]*>([\\s\\S]*?)</$e>').firstMatch(it)?.group(1) ?? '');
-      var baslik = al('title');
-      final kaynak = al('source');
-      if (kaynak.isNotEmpty && baslik.endsWith(' - $kaynak')) baslik = baslik.substring(0, baslik.length - kaynak.length - 3);
-      final b = ' ${_k(baslik)} ';
-      if (!b.contains(ilceAd) || !soz.any(b.contains) || !gorulen.add(baslik)) continue;
-      DateTime? t;
-      try {
-        t = HttpDate.parse(al('pubDate'));
-      } catch (_) {}
-      if (t != null && simdi.difference(t).inDays > 365 * 5) continue;
-      final resmi = RegExp(r'belediye|bakanlığ|valiliğ|kaymakamlığ|dsi|müdürlüğ').hasMatch(_k(kaynak));
-      final yetkili = RegExp(r'bakan|vali |kaymakam|başkan|milletvekili|müdür').hasMatch(b);
-      ham.add((
-        t,
-        OzetSatir(baslik,
-            alt: [
-              if (kaynak.isNotEmpty) kaynak,
-              if (t != null) '${t.day.toString().padLeft(2, '0')}.${t.month.toString().padLeft(2, '0')}.${t.year}'
-            ].join(' · '),
-            url: al('link'),
-            etiket: resmi ? 'Resmi kaynak' : (yetkili ? 'Yetkili açıklaması' : 'Haber'))
-      ));
+  // ------------------------------------------------ su: en yakın adlı barajın son doluluk oranı (tek satır)
+  // Uygulama kendisi "sulu / kurak" hükmü vermez (kural 1); yalnızca habere geçmiş son doluluk oranını
+  // kaynağı ve tarihiyle yazar. Baraj adı parsel analizinden (OpenStreetMap) gelir.
+  static Future<List<OzetKart>> _barajDoluluk(List<Map> barajlar) async {
+    for (final bj in barajlar.take(2)) {
+      final ad = '${bj['ad'] ?? ''}'.trim();
+      if (ad.isEmpty) continue;
+      const tur = {'barajı', 'baraj', 'göleti', 'gölet', 'gölü', 'regülatörü'};
+      final cekirdek = _k(ad)
+          .split(RegExp(r'[\s\-–/]+'))
+          .where((w) => w.length >= 3 && !tur.contains(w))
+          .toList();
+      if (cekirdek.isEmpty) continue;
+      final x = await _getir('https://news.google.com/rss/search?hl=tr&gl=TR&ceid=TR:tr&q=${Uri.encodeQueryComponent(
+          '${cekirdek.join(' ')} baraj doluluk')}');
+      if (x == null) continue;
+      final simdi = DateTime.now();
+      (DateTime, String, String, String, String)? enYeni;
+      for (final m in RegExp(r'<item>([\s\S]*?)</item>').allMatches(x)) {
+        final it = m.group(1)!;
+        String al(String e) => _duz(RegExp('<$e[^>]*>([\\s\\S]*?)</$e>').firstMatch(it)?.group(1) ?? '');
+        var baslik = al('title');
+        final kaynak = al('source');
+        if (kaynak.isNotEmpty && baslik.endsWith(' - $kaynak')) baslik = baslik.substring(0, baslik.length - kaynak.length - 3);
+        final b = _k(baslik);
+        if (!b.contains('doluluk') || !cekirdek.every((w) => _kelime(b, w))) continue;
+        final yz = RegExp(r'(?:yüzde|%)\s*(\d{1,3}(?:[.,]\d{1,2})?)').firstMatch(b);
+        if (yz == null) continue;
+        DateTime? t;
+        try {
+          t = HttpDate.parse(al('pubDate'));
+        } catch (_) {}
+        if (t == null || simdi.difference(t).inDays > 365) continue;
+        if (enYeni == null || t.isAfter(enYeni.$1)) enYeni = (t, yz.group(1)!.replaceAll('.', ','), kaynak, al('link'), baslik);
+      }
+      if (enYeni == null) continue;
+      final t = enYeni.$1;
+      final km = (bj['km'] as num?)?.toDouble();
+      return [
+        OzetKart('💧', const Color(0xFF3D8BFF), 'SU DURUMU',
+            '$ad doluluğu %${enYeni.$2}',
+            aciklama: [
+              if (km != null) 'Parsele en yakın adlı baraj · ${km < 1 ? '${(km * 1000).round()} m' : '${km.toStringAsFixed(1).replaceAll('.', ',')} km'}',
+              '«${enYeni.$5}»',
+            ].join('\n'),
+            kaynak: '${enYeni.$3.isEmpty ? 'Haber' : enYeni.$3} · '
+                '${t.day.toString().padLeft(2, '0')}.${t.month.toString().padLeft(2, '0')}.${t.year} · Haber',
+            url: enYeni.$4)
+      ];
     }
-    ham.sort((a, b) => (b.$1 ?? DateTime(1900)).compareTo(a.$1 ?? DateTime(1900)));
-    l.addAll(ham.take(4).map((e) => e.$2));
-    if (l.isEmpty) return [];
-    return [
-      OzetKart('💧', const Color(0xFF3D8BFF), 'SU DURUMU · İLÇE GENELİ', 'Yeraltı suyu, sulama, kuraklık',
-          satirlar: l, kaynak: 'Google Haberler · her satırda kaynak ve tarih')
-    ];
+    return [];
   }
 
   // ------------------------------------------------ yeme içme: Google Haritalar, 10 km, yüksek puanlı
@@ -560,8 +568,9 @@ out tags center qt;
     final gorulen = <String>{};
     final adGoster = koy.replaceAll(RegExp(r'\s*\(.*?\)'), '').replaceAll(RegExp(r'\s+(Köyü|Mahallesi)$'), '').trim();
     for (final q in [
-      '"$adGoster" $ilce',
-      '"$adGoster" $ilce (yatırım OR proje OR tesis OR festival OR şenlik OR sel OR yangın OR kuraklık OR su)',
+      '"$adGoster" $ilce $il',
+      '"$adGoster köyü" $ilce',
+      '"$adGoster" $ilce $il (yatırım OR proje OR tesis OR festival OR şenlik OR sel OR yangın)',
     ]) {
       final x = await _getir('https://news.google.com/rss/search?hl=tr&gl=TR&ceid=TR:tr&q=${Uri.encodeQueryComponent(q)}');
       if (x == null) continue;
@@ -584,12 +593,17 @@ out tags center qt;
     }
     final simdi = DateTime.now();
     final yatirim = <String, List<Map<String, dynamic>>>{};
-    final fest = <Map<String, dynamic>>[], afet = <Map<String, dynamic>>[], su = <Map<String, dynamic>>[];
+    final fest = <Map<String, dynamic>>[], afet = <Map<String, dynamic>>[];
     final ulusal = <Map<String, dynamic>>[];
+    final ilceAd = adSade(ilce), ilAd = adSade(il);
+    // Haber gerçekten bu köyü anmalı: başlıkta "Çakır köyü / Çakırköy / Çakır Mahallesi" geçer ya da
+    // köy adıyla birlikte ilçe veya il adı geçer. Aynı adı taşıyan kişi (soyadı) haberleri alınmaz.
+    final koyKalibi = RegExp('(^|[^a-zçğıöşüâîû])${RegExp.escape(koyAd)}\\s?(köy|mahalle)');
     for (final h in ham) {
       final b = ' ${_k(h['baslik'] as String)} ';
-      // haber gerçekten bu köyü anmalı
-      if (!b.contains(koyAd)) continue;
+      final koyAnildi = koyKalibi.hasMatch(b) ||
+          (_kelime(b, koyAd) && (_kelime(b, ilceAd) || _kelime(b, ilAd)));
+      if (!koyAnildi) continue;
       final t = h['tarih'] as DateTime?;
       if (t != null && simdi.difference(t).inDays > 365 * 8) continue;
       if (_festival.any(b.contains)) {
@@ -597,7 +611,7 @@ out tags center qt;
       } else if (_afet.any(b.contains)) {
         afet.add(h);
       } else if (_su.any(b.contains)) {
-        su.add(h);
+        continue; // su haberleri listelenmez; su durumu tek satırda (baraj doluluğu)
       } else {
         var oldu = false;
         if (_yatirimIsaret.any(b.contains)) {
@@ -650,7 +664,6 @@ out tags center qt;
     ekle(ulusal, '📰', const Color(0xFFA3AAD6), 'ULUSAL BASINDA', 'Köyün adının geçtiği haberler', adet: 6);
     ekle(fest, '🎉', const Color(0xFFFF8FA3), 'FESTİVAL VE ŞENLİK', 'Köyde yapılan etkinlikler');
     ekle(afet, '⚠️', const Color(0xFFFF5C6C), 'AFET', 'Sel, yangın, heyelan haberleri');
-    ekle(su, '💧', const Color(0xFF3D8BFF), 'SU DURUMU', 'Kuraklık ve su haberleri');
     return kartlar;
   }
 }
@@ -660,6 +673,7 @@ class KoyOzetiSayfasi extends StatefulWidget {
   final String il, ilce, koy;
   final double lat, lon;
   final Map? koyNufus;
+  final List<Map>? barajlar;
   final Future<String?> Function()? anahtar;
   const KoyOzetiSayfasi(
       {super.key,
@@ -669,6 +683,7 @@ class KoyOzetiSayfasi extends StatefulWidget {
       required this.lat,
       required this.lon,
       this.koyNufus,
+      this.barajlar,
       this.anahtar});
   @override
   State<KoyOzetiSayfasi> createState() => _KoyOzetiSayfasiState();
@@ -698,6 +713,7 @@ class _KoyOzetiSayfasiState extends State<KoyOzetiSayfasi> {
         lat: widget.lat,
         lon: widget.lon,
         koyNufus: widget.koyNufus,
+        barajlar: widget.barajlar,
         durum: (d) {
           if (mounted) setState(() => _durum = d);
         });

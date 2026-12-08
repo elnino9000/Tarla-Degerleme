@@ -1493,6 +1493,14 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
             egimYuzde: sayiOku((a?['egim'] as Map?)?['yuzde']),
             baki: (a?['egim'] as Map?)?['baki']?.toString(),
             egimTahmini: (a?['egim'] as Map?)?['tahmini'] == true,
+            fark: sayiOku((a?['egim'] as Map?)?['fark']),
+            uzunluk: () {
+              final e = a?['egim'] as Map?;
+              final y = e?['enYuksek'] as Map?, d = e?['enAlcak'] as Map?;
+              final la1 = sayiOku(y?['lat']), lo1 = sayiOku(y?['lon']), la2 = sayiOku(d?['lat']), lo2 = sayiOku(d?['lon']);
+              if (la1 == null || lo1 == null || la2 == null || lo2 == null) return null;
+              return Analiz.kmArasi(la1, lo1, la2, lo2) * 1000;
+            }(),
           ),
           if (mk != null) ...[
             const SizedBox(height: 10),
@@ -1508,6 +1516,15 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
                         lat: mk.latitude,
                         lon: mk.longitude,
                         koyNufus: a?['koyNufus'] as Map?,
+                        barajlar: [
+                          for (final g in (((a?['golDeniz'] as Map?)?['goller'] as List?) ?? const []))
+                            if (g is Map &&
+                                g['adsiz'] != true &&
+                                g['tur'] != 'Nehir / çay' &&
+                                (g['sedde'] == true ||
+                                    '${g['tur']}${trKucuk('${g['ad']}')}'.contains(RegExp('baraj|Baraj|gölet|Gölet'))))
+                              g
+                        ],
                         anahtar: Ayarlar.googleAnahtar,
                       ))),
             ),
