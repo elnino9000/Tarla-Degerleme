@@ -338,8 +338,12 @@ out tags center qt;
     List<OzetSatir> sec(String grup) {
       final l = yerler.entries.where((x) => x.value.$4 == grup).toList()
         ..sort((p, q) => p.value.$1.compareTo(q.value.$1));
-      return [
-        for (final x in l.take(6)) OzetSatir(x.key, alt: '${x.value.$2} · ${kmYaz(x.value.$1)}', url: x.value.$3)
+      return <OzetSatir>[
+        for (final x in l.take(6))
+          OzetSatir(x.key,
+              // geniş alanlarda (milli park, koruma alanı) orta nokta uzak kalabilir: alan 10 km içine giriyor
+              alt: '${x.value.$2} · ${x.value.$1 > 10 ? 'alanı 10 km içine giriyor' : kmYaz(x.value.$1)}',
+              url: x.value.$3)
       ];
     }
 
