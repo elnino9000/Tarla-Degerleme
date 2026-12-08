@@ -43,3 +43,6 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
     (aynı adı soyadı olarak taşıyan kişilerin haberleri alınmaz).
 12. **3B görünüm varsayılan olarak gerçek ölçüdedir** (abartı eğimi olduğundan dik gösterir). Eğim kesitleri gerçek
     oranda çizilir; Paylaş tuşu 3B görünümü ve insanlı eğim kesitini tek görselde paylaşır.
+13. **Havadan konum görünümü** (Konum ve uzaklıklar, yalnızca uygulamada): bulunan bütün yerler gerçek uydu fotoğrafı
+    (Esri) ve gerçek arazi yüksekliği (Terrarium) üzerinde gösterilir. Varsayılan yükseklik gerçek ölçüdür; abartı
+    seçilirse görüntünün üstüne yazılır. Etiketler koyu kartlarda, birbirinin üstüne binmeden durur.

@@ -71,6 +71,9 @@ class Gorunum3B {
     return (1 - math.log(math.tan(r) + 1 / math.cos(r)) / math.pi) / 2 * 256 * math.pow(2, z);
   }
 
+  static Future<ui.Image> resim(Uint8List b) => _resim(b);
+  static double px(double lon, int z) => _px(lon, z);
+  static double py(double lat, int z) => _py(lat, z);
   static Future<ui.Image> _resim(Uint8List b) async {
     final c = await ui.instantiateImageCodec(b);
     return (await c.getNextFrame()).image;
@@ -181,7 +184,13 @@ class Ressam3B extends CustomPainter {
   final String etiket; // boşsa parsel iğnesi çizilmez
   final double egimDer; // kamera eğimi (derece)
   final double abarti; // yükseklik abartısı (1 = gerçek)
-  Ressam3B(this.s, this.yon, this.etiket, {this.egimDer = 30, this.abarti = 1});
+  final double uzaklik; // kamera uzaklığı çarpanı (parsel boyuna göre)
+  final bool tekKatman; // geniş alan görünümü: tek katman, ufuk pusu yok
+  /// En sonda çizilecek ek katman (etiketler): yansıtma işlevi ve arazi yüksekliği verilir.
+  final void Function(Canvas c, Size boyut, Offset? Function(double x, double y, double z) yansit,
+      double Function(double x, double y) zOf)? ekCizim;
+  Ressam3B(this.s, this.yon, this.etiket,
+      {this.egimDer = 30, this.abarti = 1, this.uzaklik = 4.2, this.tekKatman = false, this.ekCizim});
 
   @override
   void paint(Canvas c, Size boyut) {
@@ -189,7 +198,7 @@ class Ressam3B extends CustomPainter {
     final egim = egimDer * math.pi / 180;
     double zOf(double x, double y) => s.yukseklik(x, y) * abarti;
     final hedefZ = zOf(0, 0);
-    final D = math.max(s.boy * 4.2, 160.0);
+    final D = math.max(s.boy * uzaklik, 160.0);
     final cx = -math.sin(yon) * D * math.cos(egim);
     final cy = -math.cos(yon) * D * math.cos(egim);
     final cz = hedefZ + D * math.sin(egim);
@@ -284,7 +293,10 @@ class Ressam3B extends CustomPainter {
             ..filterQuality = FilterQuality.medium);
     }
 
-    katmanCiz(s.uzak, 72);
+    if (tekKatman) {
+      katmanCiz(s.uzak, 96);
+    } else {
+      katmanCiz(s.uzak, 72);
     // uzak arazinin bittiği kenarı ve ufku saran hava pusu
     final pusBas = math.max(0.0, ufukY - H * 0.02), pusSon = ufukY + H * 0.22;
     c.drawRect(
@@ -297,6 +309,7 @@ class Ressam3B extends CustomPainter {
         Paint()
           ..shader = ui.Gradient.linear(Offset.zero, Offset(0, math.max(pusBas, 1)), [gokUst, gokAlt]));
     katmanCiz(s.yakin, 64, kenarPayi: 1);
+    }
 
     // parsel sınırı
     Offset? enUstNokta;
@@ -387,10 +400,12 @@ class Ressam3B extends CustomPainter {
       ..lineTo(ku.dx + kd.dy * 5 - kd.dx * 6, ku.dy - kd.dx * 5 - kd.dy * 6)
       ..close();
     c.drawPath(ok, Paint()..color = const Color(0xFFFF5A5A));
+    ekCizim?.call(c, boyut, yansit, zOf);
   }
 
   @override
-  bool shouldRepaint(Ressam3B o) => o.yon != yon || o.s != s || o.egimDer != egimDer || o.abarti != abarti;
+  bool shouldRepaint(Ressam3B o) =>
+      o.yon != yon || o.s != s || o.egimDer != egimDer || o.abarti != abarti || o.uzaklik != uzaklik;
 }
 
 /// Sonuç sayfasındaki kart: düğmeye basınca görünüm hazırlanır (sorgu süresine eklenmez),

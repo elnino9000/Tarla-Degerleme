@@ -27,6 +27,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'analiz.dart';
 import 'gorunum3b.dart';
+import 'konum3b.dart';
 import 'koy_ozeti.dart';
 
 void main() {
@@ -4373,6 +4374,18 @@ Widget _afisSatir(Bilgi b) => Padding(
       if (konum.isNotEmpty) ...[
         _afisBaslik('Konum ve uzaklıklar'),
         if (konumHaritasi(k, a) case final w?) w,
+        if (onSorgula != null && konumNoktalari(k, a).isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 6, bottom: 6),
+            child: KonumHavadan(
+              merkez: () {
+                final tum = halkalar(k.veri['geometry']).expand((r) => r).toList();
+                return LatLng(tum.map((e) => e.latitude).reduce((x, y) => x + y) / tum.length,
+                    tum.map((e) => e.longitude).reduce((x, y) => x + y) / tum.length);
+              }(),
+              yerler: [for (final n in konumNoktalari(k, a)) KonumYeri(n.ad, n.alt, n.renk, LatLng(n.lat, n.lon))],
+            ),
+          ),
         _afisKonum(konum, onSil: onSil),
       ],
       if (onSorgula != null && a['bitti'] == true) ...[
@@ -5218,7 +5231,8 @@ class KonumNoktasi {
   final String ad, alt;
   final Color renk;
   final double km, aci; // aci: tarladan bakış açısı (radyan, doğu = 0, saat yönünün tersi)
-  KonumNoktasi(this.ad, this.alt, this.renk, this.km, this.aci);
+  final double lat, lon;
+  KonumNoktasi(this.ad, this.alt, this.renk, this.km, this.aci, this.lat, this.lon);
 }
 
 List<KonumNoktasi> konumNoktalari(Kayit k, Map a) {
@@ -5249,20 +5263,25 @@ List<KonumNoktasi> konumNoktalari(Kayit k, Map a) {
                 ? const Color(0xFFFF7A85)
                 : const Color(0xFFB57BFF);
     l.add(KonumNoktasi('${m['ad']}',
-        m['yolM'] != null ? '${mesafe(m['yolM'])} · ${sure(m['dk'])}' : '${mesafe(m['kusM'])} kuş uçuşu', renk, kus / 1000, t));
+        m['yolM'] != null ? '${mesafe(m['yolM'])} · ${sure(m['dk'])}' : '${mesafe(m['kusM'])} kuş uçuşu', renk, kus / 1000, t,
+        sayiOku(m['lat'])!, sayiOku(m['lon'])!));
   }
   final gd = a['golDeniz'] as Map?;
   final dn = gd?['denizNokta'];
   if (dn is List && dn.length == 2 && gd?['denizYaklasik'] != true && sayiOku(gd?['denizKm']) != null) {
     final t = aci(dn[0], dn[1]);
-    if (t != null) l.add(KonumNoktasi('Deniz', denizYazisi(gd!), const Color(0xFF3DA5FF), sayiOku(gd['denizKm'])!, t));
+    if (t != null) {
+      l.add(KonumNoktasi('Deniz', denizYazisi(gd!), const Color(0xFF3DA5FF), sayiOku(gd['denizKm'])!, t,
+          sayiOku(dn[0])!, sayiOku(dn[1])!));
+    }
   }
   for (final g in (gd?['goller'] as List? ?? const [])) {
     if (g is! Map) continue;
     final t = aci(g['lat'], g['lon']);
     final km = sayiOku(g['km']);
     if (t == null || km == null) continue;
-    l.add(KonumNoktasi('${g['ad']}', '${_kmYaz(km)} kuş uçuşu', const Color(0xFF3DD6F5), km, t));
+    l.add(KonumNoktasi('${g['ad']}', '${_kmYaz(km)} kuş uçuşu', const Color(0xFF3DD6F5), km, t,
+        sayiOku(g['lat'])!, sayiOku(g['lon'])!));
   }
   l.sort((x, y) => x.km.compareTo(y.km));
   return l;
