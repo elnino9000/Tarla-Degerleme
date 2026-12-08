@@ -19,6 +19,7 @@ import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
+import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -1277,6 +1278,36 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
     }
   }
 
+  /// Google Earth: parselin sınırı çizili KML dosyası açılır (parsel seçili gelir); açılamazsa konum bağlantısı.
+  Future<void> _earthAc(List<List<LatLng>> rings, LatLng mk) async {
+    try {
+      final ad = adaParselYazi(k.ada, k.parsel);
+      final halkalarKml = [
+        for (final r in rings)
+          if (r.length >= 3)
+            '<Polygon><tessellate>1</tessellate><outerBoundaryIs><LinearRing><coordinates>'
+                '${[...r, r.first].map((p) => '${p.longitude},${p.latitude},0').join(' ')}'
+                '</coordinates></LinearRing></outerBoundaryIs></Polygon>'
+      ];
+      if (halkalarKml.isEmpty) throw 'sınır yok';
+      final kml = '<?xml version="1.0" encoding="UTF-8"?>\n'
+          '<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>$ad · ${k.mahalle}</name>'
+          '<Style id="p"><LineStyle><color>ff4de1ff</color><width>4</width></LineStyle>'
+          '<PolyStyle><color>404de1ff</color></PolyStyle></Style>'
+          '<Placemark><name>$ad</name><description>${k.mahalle} · ${k.ilce} / ${k.il}</description>'
+          '<LookAt><longitude>${mk.longitude}</longitude><latitude>${mk.latitude}</latitude><altitude>0</altitude>'
+          '<range>600</range><tilt>40</tilt><heading>0</heading></LookAt><styleUrl>#p</styleUrl>'
+          '<MultiGeometry>${halkalarKml.join()}</MultiGeometry></Placemark></Document></kml>';
+      final klasor = await getTemporaryDirectory();
+      final dosya = File('${klasor.path}/parsel_${k.ada}_${k.parsel}.kml');
+      await dosya.writeAsString(kml, flush: true);
+      final r = await OpenFilex.open(dosya.path, type: 'application/vnd.google-earth.kml+xml');
+      if (r.type == ResultType.done) return;
+    } catch (_) {}
+    await _ac(Uri.parse(
+        'https://earth.google.com/web/search/${mk.latitude},${mk.longitude}/@${mk.latitude},${mk.longitude},300a,700d,35y,0h,0t,0r'));
+  }
+
   Future<void> _ac(Uri uri) async {
     final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
     if (!ok && mounted) {
@@ -1505,6 +1536,14 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
                                     '${g['tur']}${trKucuk('${g['ad']}')}'.contains(RegExp('baraj|Baraj|gölet|Gölet'))))
                               g
                         ],
+                        koyMerkezi: () {
+                          for (final m in (a?['merkezler'] as List? ?? const [])) {
+                            if (m is Map && m['grup'] == 'koy' && sayiOku(m['lat']) != null && sayiOku(m['lon']) != null) {
+                              return LatLng(sayiOku(m['lat'])!, sayiOku(m['lon'])!);
+                            }
+                          }
+                          return null;
+                        }(),
                         anahtar: Ayarlar.googleAnahtar,
                       ))),
             ),
@@ -1527,8 +1566,7 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
                   yazi: 'Google Earth',
                   ikon: Icons.public_rounded,
                   renk: kYesil,
-                  onTap: () => _ac(Uri.parse(
-                      'https://earth.google.com/web/search/${mk.latitude},${mk.longitude}/@${mk.latitude},${mk.longitude},300a,700d,35y,0h,0t,0r')),
+                  onTap: () => _earthAc(rings, mk),
                 ),
               ),
             ]),
@@ -4316,7 +4354,6 @@ Widget _afisSatir(Bilgi b) => Padding(
     }
     final izinli = imarIzinliYerler(a);
     final nSeri = nufusSerisi(a['koyNufus'] as Map?);
-    final cevre = _afisCevre(a);
 
     final icerik = <Widget>[
       if (uyarilar.isNotEmpty) ...[const SizedBox(height: 6), for (final b in uyarilar) _afisSatir(b)],
@@ -4349,7 +4386,6 @@ Widget _afisSatir(Bilgi b) => Padding(
               onTap: onSorgula),
         ),
       ],
-      if (cevre != null) cevre,
       if (_afisCevreListesi(a) case final w?) w,
       for (final bl in digerBolumler.where((x) => x.$1 != 'Ulaşım')) ...[
         _afisBaslik(bl.$1),
@@ -5238,7 +5274,7 @@ Widget? konumHaritasi(Kayit k, Map a) {
       final g = kutu.maxWidth.isFinite ? kutu.maxWidth : 360.0;
       return ClipRRect(
         borderRadius: BorderRadius.circular(16),
-        child: SizedBox(width: g, height: g * 0.78, child: CustomPaint(painter: _KonumRessami(l))),
+        child: SizedBox(width: g, height: g * 0.95, child: CustomPaint(painter: _KonumRessami(l))),
       );
     }),
   );
@@ -5271,7 +5307,7 @@ class _KonumRessami extends CustomPainter {
       var p = Offset(cx + math.cos(n.aci) * rr, cy - math.sin(n.aci) * rr);
       p = Offset(p.dx.clamp(12.0, s.width - 12), p.dy.clamp(12.0, s.height - 12));
       noktalar.add((p, n));
-      kutular.add(Rect.fromCircle(center: p, radius: 7));
+      kutular.add(Rect.fromCircle(center: p, radius: 9));
     }
     // kuzey oku (harf yok)
     final ok = ui.Path()
@@ -5296,32 +5332,53 @@ class _KonumRessami extends CustomPainter {
       ..color = const Color(0xFF0E1830));
     final tt = _tp('TARLA', 10.5, const Color(0xFFFFE14D), FontWeight.w900);
     tt.paint(c, Offset(cx - tt.width / 2, cy + 11));
-    // etiketler: üstte, altta, sağda, solda; çakışmayan ilk yer
+    // etiketler: noktanın çevresinde 8 yönde, yakından uzağa denenir; hiçbir yazıya ve noktaya değmeyen ilk yer.
+    // Yazı noktadan uzağa konduysa ince bir çizgiyle noktasına bağlanır.
     for (final (p, n) in noktalar) {
       final a = _tp(n.ad, 12, Colors.white, FontWeight.w900);
       final b = _tp(n.alt, 10, const Color(0xFFA9B1D6), FontWeight.w800);
-      final w = math.max(a.width, b.width), h = a.height + b.height;
-      final adaylar = [
-        Offset(p.dx - w / 2, p.dy - 9 - h),
-        Offset(p.dx - w / 2, p.dy + 9),
-        Offset(p.dx + 10, p.dy - h / 2),
-        Offset(p.dx - 10 - w, p.dy - h / 2),
-      ];
-      Rect? sec;
-      for (final o in adaylar) {
-        final x = o.dx.clamp(2.0, s.width - w - 2), y = o.dy.clamp(2.0, s.height - h - 2);
-        final rc = Rect.fromLTWH(x, y, w, h);
-        if (!kutular.any((k) => k.overlaps(rc.deflate(1)))) {
-          sec = rc;
-          break;
-        }
+      final w = math.max(a.width, b.width) + 6, h = a.height + b.height + 4;
+      Rect yer(double ux, double uy, double ara) {
+        // ux, uy: -1 / 0 / 1 (sol-orta-sağ, üst-orta-alt)
+        final x = ux < 0 ? p.dx - ara - w : (ux > 0 ? p.dx + ara : p.dx - w / 2);
+        final y = uy < 0 ? p.dy - ara - h : (uy > 0 ? p.dy + ara : p.dy - h / 2);
+        return Rect.fromLTWH(x.clamp(2.0, s.width - w - 2), y.clamp(2.0, s.height - h - 2), w, h);
       }
-      sec ??= Rect.fromLTWH(adaylar.first.dx.clamp(2.0, s.width - w - 2), adaylar.first.dy.clamp(2.0, s.height - h - 2), w, h);
+
+      const yonler = [(0.0, -1.0), (0.0, 1.0), (1.0, 0.0), (-1.0, 0.0), (1.0, -1.0), (-1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)];
+      Rect? sec;
+      var uzak = false;
+      for (final ara in const [9.0, 22.0, 38.0, 58.0, 80.0]) {
+        for (final (ux, uy) in yonler) {
+          final rc = yer(ux, uy, ara);
+          if (!kutular.any((k) => k.overlaps(rc))) {
+            sec = rc;
+            uzak = ara > 9;
+            break;
+          }
+        }
+        if (sec != null) break;
+      }
+      // hiç boş yer yoksa en az çakışan yer
+      if (sec == null) {
+        double alan(Rect rc) => kutular.fold(0.0, (t, k) {
+              final i = k.intersect(rc);
+              return t + (i.width > 0 && i.height > 0 ? i.width * i.height : 0);
+            });
+        sec = [for (final ara in const [9.0, 38.0, 80.0]) for (final (ux, uy) in yonler) yer(ux, uy, ara)]
+            .reduce((x, y) => alan(x) <= alan(y) ? x : y);
+        uzak = true;
+      }
       kutular.add(sec);
-      final golge = Paint()..color = const Color(0x990E1830);
-      c.drawRRect(RRect.fromRectAndRadius(sec.inflate(2), const Radius.circular(4)), golge);
-      a.paint(c, Offset(sec.left + (w - a.width) / 2, sec.top));
-      b.paint(c, Offset(sec.left + (w - b.width) / 2, sec.top + a.height));
+      if (uzak) {
+        final hedef = Offset(p.dx.clamp(sec.left, sec.right), p.dy.clamp(sec.top, sec.bottom));
+        c.drawLine(p, hedef, Paint()
+          ..color = n.renk.withValues(alpha: 0.7)
+          ..strokeWidth = 1.4);
+      }
+      c.drawRRect(RRect.fromRectAndRadius(sec, const Radius.circular(6)), Paint()..color = const Color(0xD90E1830));
+      a.paint(c, Offset(sec.left + (sec.width - a.width) / 2, sec.top + 2));
+      b.paint(c, Offset(sec.left + (sec.width - b.width) / 2, sec.top + 2 + a.height));
     }
   }
 
@@ -5332,15 +5389,23 @@ class _KonumRessami extends CustomPainter {
 // ============================================================== çevredeki parseller: numaralı liste (haritayla aynı numara)
 Color nitelikRengi(String nitelik) {
   final n = trKucuk(nitelik);
-  if (n.contains('arsa')) return const Color(0xFFFF9F43);
-  if (_evNiteligi.hasMatch(n) || n.contains('ahır') || n.contains('depo')) return const Color(0xFFFFC857);
-  if (n.contains('zeytin')) return const Color(0xFFC5F27A);
-  if (n.contains('bağ')) return const Color(0xFFB57BFF);
-  if (n.contains('bahçe')) return const Color(0xFF5BC97A);
-  if (n.contains('orman') || n.contains('fundalık')) return const Color(0xFF2E8B57);
-  if (n.contains('mera') || n.contains('çayır')) return const Color(0xFF5BE3A0);
-  if (n.contains('tarla')) return const Color(0xFF7BD88F);
-  return const Color(0xFF9AA3C7);
+  if (n.contains('arsa')) return const Color(0xFFFF8A3D); // turuncu
+  if (_evNiteligi.hasMatch(n) || n.contains('ahır') || n.contains('depo') || n.contains('ağıl')) {
+    return const Color(0xFFFF5C6C); // kırmızı
+  }
+  if (n.contains('orman')) return const Color(0xFF1FA34A); // koyu yeşil
+  if (n.contains('zeytin')) return const Color(0xFF9DB35A); // zeytin
+  if (n.contains('bağ')) return const Color(0xFFB57BFF); // mor
+  if (n.contains('bahçe')) return const Color(0xFFFF7AC6); // pembe
+  if (n.contains('mera') || n.contains('çayır') || n.contains('otlak')) return const Color(0xFF3DD6F5); // camgöbeği
+  if (n.contains('tarla')) return const Color(0xFFE3B341); // buğday sarısı
+  if (n.contains('fundalık') || n.contains('makilik') || n.contains('taşlık') || n.contains('kayalık')) {
+    return const Color(0xFFB08A6A); // kahve
+  }
+  if (n.contains('su') || n.contains('dere') || n.contains('göl')) return const Color(0xFF3D8BFF); // mavi
+  // diğer cinsler: adına göre sabit, birbirinden ayrı renkler
+  const yedek = [Color(0xFF7F8AB5), Color(0xFFE07BD8), Color(0xFF5BC0A0), Color(0xFFD6A35B), Color(0xFF8FB3FF)];
+  return yedek[n.codeUnits.fold<int>(0, (x, y) => x + y) % yedek.length];
 }
 
 /// Haritadaki numaralarla aynı sırada (yakından uzağa) çevre parselleri; kadastro yolları hariç.

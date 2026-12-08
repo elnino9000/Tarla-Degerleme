@@ -12,7 +12,9 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter_map/flutter_map.dart';
 import 'package:http/http.dart' as http;
+import 'package:latlong2/latlong.dart' show LatLng;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -779,6 +781,7 @@ class KoyOzetiSayfasi extends StatefulWidget {
   final double lat, lon;
   final Map? koyNufus;
   final List<Map>? barajlar;
+  final LatLng? koyMerkezi; // kapaktaki kuşbakışı uydu fotoğrafının merkezi (köyün kendi noktası)
   final Future<String?> Function()? anahtar;
   const KoyOzetiSayfasi(
       {super.key,
@@ -789,6 +792,7 @@ class KoyOzetiSayfasi extends StatefulWidget {
       required this.lon,
       this.koyNufus,
       this.barajlar,
+      this.koyMerkezi,
       this.anahtar});
   @override
   State<KoyOzetiSayfasi> createState() => _KoyOzetiSayfasiState();
@@ -796,7 +800,6 @@ class KoyOzetiSayfasi extends StatefulWidget {
 
 class _KoyOzetiSayfasiState extends State<KoyOzetiSayfasi> {
   List<OzetKart>? _kartlar;
-  (String, String)? _foto;
   String _durum = 'Kaynaklar taranıyor...';
   final _sinir = GlobalKey();
 
@@ -807,9 +810,6 @@ class _KoyOzetiSayfasiState extends State<KoyOzetiSayfasi> {
   }
 
   Future<void> _yukle() async {
-    KoyOzeti.koyFotografi(widget.il, widget.ilce, widget.koy).then((f) {
-      if (mounted && f != null) setState(() => _foto = f);
-    });
     String? anahtar;
     try {
       anahtar = await widget.anahtar?.call();
@@ -919,43 +919,65 @@ class _KoyOzetiSayfasiState extends State<KoyOzetiSayfasi> {
     );
   }
 
+  /// Kapak: köy merkezinin kuşbakışı uydu fotoğrafı (koordinatla çekilir, ad benzerliği yok). Yazılar koyu
+  /// geçiş ve gölgeyle fotoğraftan ayrılır.
   Widget _kapak(String koyAd) {
-    final foto = _foto;
-    final kutu = Container(
-      height: foto == null ? 150 : 210,
-      clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(24),
-        gradient: const LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [Color(0xFF1D6FA5), Color(0xFF3AA0C8), Color(0xFFB9A86C), Color(0xFF6D8F5C)]),
-        image: foto == null
-            ? null
-            : DecorationImage(
-                image: NetworkImage(foto.$1, headers: const {'User-Agent': 'TarlaAnaliz/1.0 (kisisel uygulama)'}),
-                fit: BoxFit.cover,
-                onError: (_, __) {
-                  if (mounted) setState(() => _foto = null);
-                }),
-      ),
-      child: Container(
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(24),
-          gradient: const LinearGradient(
-              begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x00000000), Color(0xF206080F)]),
-        ),
-        padding: const EdgeInsets.fromLTRB(18, 0, 18, 14),
-        alignment: Alignment.bottomLeft,
-        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(koyAd,
-              style: const TextStyle(color: Colors.white, fontSize: 32, fontWeight: FontWeight.w900, letterSpacing: -0.8)),
-          Text('${widget.ilce} / ${widget.il}',
-              style: const TextStyle(color: Color(0xFFFFC94D), fontSize: 15, fontWeight: FontWeight.w800)),
+    final m = widget.koyMerkezi ?? LatLng(widget.lat, widget.lon);
+    const golge = [Shadow(color: Color(0xE6000000), blurRadius: 12), Shadow(color: Color(0x99000000), blurRadius: 3)];
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(24),
+      child: SizedBox(
+        height: 230,
+        child: Stack(fit: StackFit.expand, children: [
+          IgnorePointer(
+            child: FlutterMap(
+              options: MapOptions(
+                initialCenter: m,
+                initialZoom: 15,
+                interactionOptions: const InteractionOptions(flags: InteractiveFlag.none),
+              ),
+              children: [
+                TileLayer(
+                  urlTemplate:
+                      'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+                  userAgentPackageName: 'com.tarladegerleme.tarla_degerleme',
+                ),
+              ],
+            ),
+          ),
+          const DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  stops: [0, 0.45, 1],
+                  colors: [Color(0x33000000), Color(0x22000000), Color(0xEE05070F)]),
+            ),
+          ),
+          Positioned(
+            left: 18,
+            right: 18,
+            bottom: 14,
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(koyAd,
+                  style: const TextStyle(
+                      color: Colors.white, fontSize: 32, fontWeight: FontWeight.w900, letterSpacing: -0.8, shadows: golge)),
+              Text('${widget.ilce} / ${widget.il}',
+                  style: const TextStyle(color: Color(0xFFFFC94D), fontSize: 16, fontWeight: FontWeight.w900, shadows: golge)),
+            ]),
+          ),
+          Positioned(
+            right: 12,
+            top: 10,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(color: const Color(0x99000000), borderRadius: BorderRadius.circular(8)),
+              child: const Text('kuşbakışı', style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800)),
+            ),
+          ),
         ]),
       ),
     );
-    return foto == null ? kutu : GestureDetector(onTap: () => _ac(foto.$2), child: kutu);
   }
 
   Widget _iklimKutusu(OzetKart k) {
