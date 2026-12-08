@@ -1,0 +1,36 @@
+name: teshis
+on: workflow_dispatch
+jobs:
+  indir:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Karolari indir
+        run: |
+          mkdir -p karo
+          python3 - <<'PY'
+          import math, urllib.request, os
+          def xy(lat, lon, z):
+              n = 2 ** z
+              x = int((lon + 180) / 360 * n)
+              y = int((1 - math.log(math.tan(math.radians(lat)) + 1 / math.cos(math.radians(lat))) / math.pi) / 2 * n)
+              return x, y
+          def al(url, yol):
+              for _ in range(3):
+                  try:
+                      req = urllib.request.Request(url, headers={'User-Agent': 'TarlaAnaliz/1.0'})
+                      open(yol, 'wb').write(urllib.request.urlopen(req, timeout=30).read()); return
+                  except Exception as e: print('hata', url, e)
+          for z, kaynak in [(11, 'uydu'), (12, 'uydu'), (10, 'yuk'), (11, 'yuk'), (12, 'yuk')]:
+              x0, y0 = xy(40.52, 28.96, z); x1, y1 = xy(40.06, 29.82, z)
+              for x in range(x0, x1 + 1):
+                  for y in range(y0, y1 + 1):
+                      if kaynak == 'uydu':
+                          al(f'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', f'karo/u_{z}_{x}_{y}.jpg')
+                      else:
+                          al(f'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png', f'karo/y_{z}_{x}_{y}.png')
+          print(len(os.listdir('karo')))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: karo
+          path: karo
