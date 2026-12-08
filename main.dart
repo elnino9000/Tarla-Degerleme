@@ -4373,7 +4373,6 @@ Widget _afisSatir(Bilgi b) => Padding(
       if (konum.isNotEmpty) ...[
         _afisBaslik('Konum ve uzaklıklar'),
         if (konumHaritasi(k, a) case final w?) w,
-          ),
         _afisKonum(konum, onSil: onSil),
       ],
       if (onSorgula != null && a['bitti'] == true) ...[
