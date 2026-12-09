@@ -18,7 +18,8 @@ def rss(q):
         t=re.search(r'<title>([\s\S]*?)</title>',it).group(1); s=(re.search(r'<source[^>]*>([\s\S]*?)</source>',it) or [None,''])[1]
         t=t.replace('&amp;','&').replace('&#39;',"'").replace('&quot;','"')
         if s and t.endswith(' - '+s): t=t[:-len(s)-3]
-        out[t]=s
+        d=re.search(r'<pubDate>(.*?)</pubDate>',it); y=email.utils.parsedate(d.group(1))[0] if d else None
+        out[t]=(s,y)
     return out
 def kelimeler(t):
     r=[]
@@ -43,21 +44,30 @@ for ad,ilce,il in [('Değirmencik','Biga','Çanakkale'),('Şirince','Selçuk','�
     kal=re.compile(r'(^|[^a-zçğıöşüâîû])'+re.escape(ka)+r'\s?(köy|mahalle)')
     yer={govde(ka),govde(k(ilce)),govde(k(il))}
     hab=[]
-    for t,s in ham.items():
+    for t,(s,y) in ham.items():
         kt=' '+k(t)+' '
         if not (kal.search(kt) or (re.search(r'(^|[^a-zçğıöşüâîû])'+ka,kt) and (k(ilce) in kt or k(il) in kt))): continue
         if any(re.search(r'(^|[^a-zçğıöşüâîû])'+i+r'($|[^a-zçğıöşüâîû]|[\'’])',kt) for i in iller if i!=k(il)): continue
-        hab.append((t,s))
+        hab.append((t,(s,y)))
     bgsay={}
     bgt=[t for t in bg if ka not in k(t)]
     for t in bgt:
         for g,_ in govdeler(t,ka,yer): bgsay[g]=bgsay.get(g,0)+1
+    kume=[]
+    for t,(s,y) in hab:
+        gs=govdeler(t,ka,yer); st={g for g,_ in gs}
+        for c in kume:
+            if st and len(st & c['st'])/len(st | c['st'])>=0.4:
+                c['k'].add(s); c['y'].add(y); c['gs']|=gs; break
+        else: kume.append({'t':t,'st':st,'gs':set(gs),'k':{s},'y':{y}})
     say={}
-    for t,s in hab:
-        for g,kw in govdeler(t,ka,yer):
-            x=say.setdefault(g,{'h':[],'k':set(),'b':{}}); x['h'].append(t); x['k'].add(s); x['b'][kw]=1
-    n=max(len(hab),1); nb=max(len(bgt),1)
-    kon=[(g,v) for g,v in say.items() if len(v['h'])>=3 and len(v['k'])>=2 and len(v['h'])/n >= 3*(bgsay.get(g,0)+1)/nb]
+    for c in kume:
+        for g in {g for g,_ in c['gs']}:
+            x=say.setdefault(g,{'h':[],'k':set(),'b':{},'y':set()}); x['h'].append(c['t']); x['k']|=c['k']; x['y']|={y for y in c['y'] if y}
+            for gg,kw in c['gs']:
+                if gg==g: x['b'][kw]=1
+    n=max(len(kume),1); nb=max(len(bgt),1)
+    kon=[(g,v) for g,v in say.items() if len(v['h'])>=3 and len(v['k'])>=2 and len(v['y'])>=2 and len(v['h'])/n >= 3*(bgsay.get(g,0)+1)/nb]
     kon.sort(key=lambda e:-len(e[1]['h']))
-    print('==',ad,'köy',len(hab),'ilçe',len(bgt))
-    for g,v in kon[:8]: print('  ',sorted(v['b'],key=len)[0],len(v['h']),'ilçede',bgsay.get(g,0),'|',v['h'][0][:80])
+    print('==',ad,'köy',len(hab),'öykü',len(kume),'ilçe',len(bgt))
+    for g,v in kon[:8]: print('  ',sorted(v['b'],key=len)[0],len(v['h']),sorted(v['y']),'ilçede',bgsay.get(g,0),'|',v['h'][0][:80])
