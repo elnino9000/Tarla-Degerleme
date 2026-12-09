@@ -2740,6 +2740,8 @@ out qt;
                 final c = f['geometry']?['coordinates'];
                 final p = f['properties'] as Map? ?? const {};
                 if (c is! List || c.length < 2) continue;
+                // sokak / cadde adları ("Hastane Caddesi") ve yerleşim / sınır kayıtları yer değildir
+                if (const {'highway', 'place', 'boundary', 'railway', 'waterway', 'route'}.contains(p['osm_key'])) continue;
                 final la = (c[1] as num).toDouble(), lo = (c[0] as num).toDouble();
                 if (_kmArasi(lat, lon, la, lo) > km) continue;
                 final kimlik = '${p['osm_type']}${p['osm_id']}';
