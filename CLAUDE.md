@@ -61,7 +61,7 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
     köy / mahalle adıyla geçenler (her tür proje; aşaması: başvuru / halk toplantısı / onay / olumsuz / sonlandı).
     Festival: tür listesi yok; başlıktaki "<ad> festivali / şenliği / panayırı / kermesi" adı, aynı ad tek satır.
     Çevredeki bahçeler (3 km, OpenStreetMap): haritada işli bahçe / bağ / ürün kayıtlarının tür yüzdeleri
-    (tür listesiyle sınırlanmaz; en az 50 dönüm işli alan yoksa gösterilmez).
+    (tür listesiyle sınırlanmaz; yalnızca türü işli kayıtlar; en az 50 dönüm ve 3 kayıt yoksa gösterilmez).
     Köyde ne var (köy merkezine 1,5 km, OpenStreetMap).
     Köyün arazisi: köyün idari sınırı (yoksa köy merkezinin 2 km çevresi, başlıkta yazılır) içinde uydu arazi
     örtüsü haritasının (10 m, en güncel yıl) karadaki sınıf yüzdeleri (su / deniz hesaba girmez; dönüm yazılmaz;

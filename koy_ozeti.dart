@@ -1263,7 +1263,7 @@ out tags center qt;
   // ------------------------------------------------ haberler: yatırım, festival, afet, su
   // yatırım: sektör / tür listesi yok; her türlü yatırımı anlatan genel sözcükler
   static final _yatirimIsaret = RegExp(r'yatırım|proje|temel(i)? at|temeli atıl|ihale|(^|\s)çed|kurulacak|kuruluyor|kurulması|'
-      r'yapılacak|yapılıyor|yapımı|inşa|açılacak|açıldı|açılış|hizmete gir|faaliyete|planlan|müjde|ruhsat|tesis|'
+      r'yapılacak|yapılıyor|yapımı|inşa|hizmete gir|faaliyete|planlan|müjde|ruhsat|tesis|'
       r'fabrika|üretime başla|kapasite artı');
   // festival: tür listesi yok; etkinlik adını taşıyan genel sözcükler
   static final _festival = RegExp(r'festival|şenli[kğ]|panayır|kermes');
@@ -1403,7 +1403,11 @@ out tags center qt;
         final m = adRe.firstMatch(_k(h['baslik'] as String));
         var ad = h['baslik'] as String;
         if (m != null) {
-          final kelimeler = m.group(1)!.trim().split(RegExp(r'\s+')).where((w) => !RegExp(r'^\d+\.?$').hasMatch(w));
+          final kelimeler = m.group(1)!
+              .trim()
+              .replaceAll(RegExp(r'^\d+\.?\s*'), '')
+              .split(RegExp(r'\s+'))
+              .where((w) => w.isNotEmpty && !RegExp(r'^\d+\.?$').hasMatch(w));
           final tur = m.group(2)!.startsWith('festival')
               ? 'Festivali'
               : m.group(2)!.startsWith('şenli')
@@ -1639,6 +1643,7 @@ out tags geom qt;
 ''', sn: 45);
     final kx = 111320 * math.cos(lat * math.pi / 180);
     final alanlar = <String, double>{};
+    var parca = 0;
     for (final e in el) {
       if (e is! Map) continue;
       final g = (e['geometry'] as List?) ?? const [];
@@ -1665,14 +1670,16 @@ out tags geom qt;
       } else if (lu == 'plant_nursery') {
         turler = ['Fidanlık'];
       } else {
-        turler = ['Meyve bahçesi (türü işli değil)'];
+        continue; // türü işlenmemiş bahçe dağılım hakkında bir şey söylemez
       }
+      parca++;
       for (final tr in turler.toSet()) {
         alanlar[tr] = (alanlar[tr] ?? 0) + m2 / turler.toSet().length;
       }
     }
     final toplam = alanlar.values.fold<double>(0, (p, q) => p + q);
-    if (toplam < 50000) return []; // 50 dönümden az işli bahçe: dağılım söylemez
+    // türü işli en az 50 dönüm ve en az 3 ayrı kayıt yoksa dağılım söylemez
+    if (toplam < 50000 || parca < 3) return [];
     final l = alanlar.entries.toList()..sort((p, q) => q.value.compareTo(p.value));
     const renkler = [
       Color(0xFF9DB35A), Color(0xFFFF9F43), Color(0xFFE3B341), Color(0xFFB57BFF), Color(0xFF3DD6F5),
@@ -1685,7 +1692,7 @@ out tags geom qt;
     final buyuk = l.where((e) => e.value / toplam >= 0.01).take(7).toList();
     final kalan = toplam - buyuk.fold<double>(0, (p, e) => p + e.value);
     final ilk = l.first;
-    final ilkAd = ilk.key.startsWith('Meyve bahçesi') ? 'meyve bahçesi' : trKucuk(ilk.key);
+    final ilkAd = trKucuk(ilk.key);
     return [
       OzetKart('🌳', const Color(0xFF9DB35A), 'ÇEVREDEKİ BAHÇELER · 3 KM',
           ilk.value / toplam >= 0.5 ? 'Bahçelerin çoğu $ilkAd' : 'En çok: $ilkAd',
