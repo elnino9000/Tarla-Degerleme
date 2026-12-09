@@ -2989,6 +2989,8 @@ out geom($bb) qt;
   nwr[amenity=fuel](around:15000,$a);
   nwr[natural=hot_spring](around:30000,$a);
   nwr[amenity=public_bath](around:30000,$a);
+  nwr[tourism~"^(hotel|motel|guest_house|apartment|resort)\$"][name~"termal|kaplıca|kaplica|ılıca|ilıca|thermal",i](around:30000,$a);
+  nwr[leisure~"^(spa|resort|water_park|swimming_pool)\$"][name~"termal|kaplıca|kaplica|ılıca|ilıca|thermal",i](around:30000,$a);
   nwr[railway~"^(station|halt)\$"](around:10000,$a);
   nwr[amenity=bus_station](around:30000,$a);
 );
@@ -3026,6 +3028,10 @@ out center qt;
       // hamam kaplıca değildir: yalnızca adında kaplıca / termal / ılıca geçenler
       if (am == 'public_bath') {
         return RegExp('kaplıca|kaplica|termal|ılıca|ilica').hasMatch(ad) ? ('hizmet', 'Kaplıca / termal') : null;
+      }
+      // termal otel / kaplıca tesisi: haritada otel ya da spa olarak kayıtlı, adında termal / kaplıca / ılıca geçenler
+      if ((t['tourism'] != null || t['leisure'] != null) && RegExp('kaplıca|kaplica|termal|ılıca|ilica|thermal').hasMatch(ad)) {
+        return ('hizmet', 'Kaplıca / termal');
       }
       if (t['railway'] == 'station' || t['railway'] == 'halt') return ('hizmet', 'Tren istasyonu');
       if (am == 'bus_station') return ('hizmet', 'Otobüs terminali');
