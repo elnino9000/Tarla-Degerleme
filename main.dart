@@ -19,7 +19,6 @@ import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
-import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -1278,32 +1277,9 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
     }
   }
 
-  /// Google Earth: parselin sınırı çizili KML dosyası açılır (parsel seçili gelir); açılamazsa konum bağlantısı.
+  /// Google Earth: uygulama Türkiye'de Google Play'de yok; doğrudan Google Earth Web açılır,
+  /// parselin konumuna iner (dosya / "Şununla aç" penceresi çıkmaz).
   Future<void> _earthAc(List<List<LatLng>> rings, LatLng mk) async {
-    try {
-      final ad = adaParselYazi(k.ada, k.parsel);
-      final halkalarKml = [
-        for (final r in rings)
-          if (r.length >= 3)
-            '<Polygon><tessellate>1</tessellate><outerBoundaryIs><LinearRing><coordinates>'
-                '${[...r, r.first].map((p) => '${p.longitude},${p.latitude},0').join(' ')}'
-                '</coordinates></LinearRing></outerBoundaryIs></Polygon>'
-      ];
-      if (halkalarKml.isEmpty) throw 'sınır yok';
-      final kml = '<?xml version="1.0" encoding="UTF-8"?>\n'
-          '<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>$ad · ${k.mahalle}</name>'
-          '<Style id="p"><LineStyle><color>ff4de1ff</color><width>4</width></LineStyle>'
-          '<PolyStyle><color>404de1ff</color></PolyStyle></Style>'
-          '<Placemark><name>$ad</name><description>${k.mahalle} · ${k.ilce} / ${k.il}</description>'
-          '<LookAt><longitude>${mk.longitude}</longitude><latitude>${mk.latitude}</latitude><altitude>0</altitude>'
-          '<range>600</range><tilt>40</tilt><heading>0</heading></LookAt><styleUrl>#p</styleUrl>'
-          '<MultiGeometry>${halkalarKml.join()}</MultiGeometry></Placemark></Document></kml>';
-      final klasor = await getTemporaryDirectory();
-      final dosya = File('${klasor.path}/parsel_${k.ada}_${k.parsel}.kml');
-      await dosya.writeAsString(kml, flush: true);
-      final r = await OpenFilex.open(dosya.path, type: 'application/vnd.google-earth.kml+xml');
-      if (r.type == ResultType.done) return;
-    } catch (_) {}
     await _ac(Uri.parse(
         'https://earth.google.com/web/search/${mk.latitude},${mk.longitude}/@${mk.latitude},${mk.longitude},300a,700d,35y,0h,0t,0r'));
   }
