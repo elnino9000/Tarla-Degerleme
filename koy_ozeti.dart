@@ -1297,7 +1297,7 @@ out tags center qt;
   // ------------------------------------------------ haberler: yatırım, festival, afet, su
   // yatırım: sektör / tür listesi yok; her türlü yatırımı anlatan genel sözcükler
   static final _yatirimIsaret = RegExp(r'yatırım|proje|temel(i)? at|temeli atıl|temel atma|ihale|(^|\s)çed|kurulacak|kuruluyor|'
-      r'kurulması|kurulumu|kurulan|yapılacak|yapılıyor|yapımı|yapım işi|yapımına|inşa|inşaat|hizmete gir|hizmete açıl|'
+      r'kurulması|kurulumu|yapımı|yapım işi|yapımına|inşa|inşaat|hizmete gir|hizmete açıl|'
       r'faaliyete|planlan|müjde|ruhsat|izin verildi|onaylandı|onay çıktı|tesis|fabrika|üretime başla|kapasite|'
       r'genişlet|modernizasyon|istihdam|organize sanayi|(^|\s)osb|sanayi bölge|sanayi sitesi|lojistik|depolama|'
       r'imza atıldı|protokol|sözleşme imzala|kamulaştırma|imar planı|imar değişikliği|plan değişikliği|'
@@ -1309,6 +1309,9 @@ out tags center qt;
       r'seracılık|jeotermal sera|hayvancılık yatırım|besi (çiftliği|tesisi)|tavuk (çiftliği|kümesi)|kümes|'
       r'soğuk hava|paketleme|zeytinyağı fabrika|un fabrika|şeker fabrika|yem fabrika|biyogaz|geri dönüşüm|'
       r'katı atık|çöp (tesisi|sahası)|hafriyat|taş ocağı|kum ocağı|mermer ocağı|ruhsat sahası');
+  // kaza, ölüm, suç haberleri yatırım ya da festival değildir
+  static final _olumsuzHaber = RegExp(r'cenaze|vefat|hayatını kaybet|öldü|ölü bulun|kaza|yaralı|cinayet|gözaltı|'
+      r'tutuklan|kavga|silahlı|bıçaklı|intihar|kayıp|aranıyor|taziye|toprağa verildi|şehit');
   // festival: tür listesi yok; etkinlik adını taşıyan genel sözcükler
   static final _festival = RegExp(r'festival|şenli[kğ]|panayır|kermes|şölen|hasat (günü|günleri|şenli)|'
       r'(^|\s)\w+ günleri($|\s)|güreşleri|yarışmaları|kültür ve sanat|yayla (şenliği|göçü|bayramı)|'
@@ -1402,19 +1405,21 @@ out tags center qt;
       if (anildi(b, koyAd)) {
         koyHaberi.add(h);
         if (eski) continue;
-        if (_festival.hasMatch(b)) {
+        if (_festival.hasMatch(b) && !_olumsuzHaber.hasMatch(b)) {
           fest.add(h);
         } else if (_afet.hasMatch(b) && !b.contains('tatbikat')) {
           afet.add(h);
         } else if (_su.any(b.contains)) {
           continue; // su haberleri listelenmez; su durumu tek satırda (baraj doluluğu)
-        } else if (_yatirimIsaret.hasMatch(b)) {
+        } else if (_yatirimIsaret.hasMatch(b) && !_olumsuzHaber.hasMatch(b)) {
           yatirim.add((null, h));
         }
         continue;
       }
       // bölge: 10 km içindeki başka bir köy / mahallenin yatırım haberi
-      if (eski || _afet.hasMatch(b) || _su.any(b.contains) || !_yatirimIsaret.hasMatch(b)) continue;
+      if (eski || _afet.hasMatch(b) || _su.any(b.contains) || !_yatirimIsaret.hasMatch(b) || _olumsuzHaber.hasMatch(b)) {
+        continue;
+      }
       for (final y in yakin) {
         if (anildi(b, y.$2)) {
           yatirim.add(('${y.$1} · ${kmYaz(y.$3)}', h));
