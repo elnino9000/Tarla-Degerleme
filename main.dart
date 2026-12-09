@@ -1208,7 +1208,8 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
   static bool _kaynakEksik(Map a) =>
       a['osmTamam'] == false ||
       a['onemliYerler'] == null ||
-      (a['golDeniz'] is Map && (a['golDeniz'] as Map)['hata'] == true) ||
+      (a['golDeniz'] is Map &&
+          ((a['golDeniz'] as Map)['hata'] == true || (a['golDeniz'] as Map)['golHata'] == true)) ||
       (a['deger'] is Map && (a['deger'] as Map)['hata'] == true) ||
       (a['merkezler'] as List? ?? const []).isEmpty;
 
@@ -1240,7 +1241,9 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
         'onBakis', 'tkgmEksik', 'teshis', 'sureler', 'zaman', 'surum', 'bitti', 'hatalar',
       };
       bool bos(dynamic v) =>
-          v == null || (v is List && v.isEmpty) || (v is Map && (v.isEmpty || v['hata'] == true));
+          v == null ||
+          (v is List && v.isEmpty) ||
+          (v is Map && (v.isEmpty || v['hata'] == true || v['golHata'] == true));
       final birlesik = {...eski};
       for (final e in yeni.entries) {
         if (tapudan.contains(e.key)) continue;
@@ -2359,11 +2362,20 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
     if (w['yol'] == true && (sayiOku(w['m']) ?? 0) <= 500) continue;
     final ad = '${w['ad'] ?? ''}';
     if (ad.isNotEmpty && buyukProjeAdlari.contains(trKucuk(ad))) continue;
+    // aynı proje bölge listesinde de varsa (adsız: aynı tür, yakın mesafe) ikinci kez yazılmaz
+    final km = (sayiOku(w['m']) ?? 0) / 1000;
+    if ((d?['projeler'] as List? ?? const []).any((x) =>
+        x is Map &&
+        trKucuk('${x['tur']}').contains(trKucuk('${w['tur']}').replaceAll('yapımı süren ', '').replaceAll('planlanan ', '')) &&
+        ((sayiOku(x['km']) ?? 99) - km).abs() < 0.5)) {
+      continue;
+    }
     final durum = '${w['durum'] ?? ''}';
     l.add(Bilgi(prb, Icons.construction_rounded, durum == 'Planlı' ? kKehribar : kYesil,
         '${w['tur']}${ad.isEmpty ? '' : ' ($ad)'}', '${mesafe(w['m'])}${durum.isEmpty ? '' : ' · ${trKucuk(durum)}'}'));
   }
-  for (final x in [...(d?['projeler'] as List? ?? const []), ...(d?['tesisler'] as List? ?? const [])]) {
+  // mevcut tesisler (hastane, üniversite, istasyon, kavşak) hizmetlerde / konumda zaten var: burada yalnızca projeler
+  for (final x in (d?['projeler'] as List? ?? const [])) {
     final durum = '${x['durum']}';
     final renk = durum == 'Yapımda' ? kYesil : (durum == 'Planlı' ? kKehribar : kMavi);
     final ad = '${x['ad'] ?? ''}';

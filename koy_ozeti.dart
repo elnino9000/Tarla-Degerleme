@@ -406,7 +406,7 @@ class KoyOzeti {
     for (final terim in {adSade(ilce), koyAd}) {
       if (terim.length < 3) continue;
       final j = await _getir('https://ci.turkpatent.gov.tr/api/public/signs?q=${Uri.encodeQueryComponent(terim)}'
-          '&page=0&size=30');
+          '&page=0&size=100');
       if (j == null) continue;
       for (final e in ((jsonDecode(j)['items'] as List?) ?? const [])) {
         if (e is! Map) continue;
