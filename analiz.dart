@@ -2990,7 +2990,7 @@ out geom($bb) qt;
   nwr[natural=hot_spring](around:30000,$a);
   nwr[amenity=public_bath](around:30000,$a);
   nwr[tourism~"^(hotel|motel|guest_house|apartment|resort)\$"][name~"termal|kaplıca|kaplica|ılıca|ilıca|thermal",i](around:30000,$a);
-  nwr[leisure~"^(spa|resort|water_park|swimming_pool)\$"][name~"termal|kaplıca|kaplica|ılıca|ilıca|thermal",i](around:30000,$a);
+  nwr[leisure~"^(spa|resort|water_park|swimming_pool|hot_spring)\$"][name~"termal|kaplıca|kaplica|ılıca|ilıca|thermal",i](around:30000,$a);
   nwr[railway~"^(station|halt)\$"](around:10000,$a);
   nwr[amenity=bus_station](around:30000,$a);
 );
@@ -3024,7 +3024,7 @@ out center qt;
       if (t['shop'] == 'supermarket' || t['shop'] == 'convenience') return ('hizmet', 'Market');
       if (am == 'marketplace') return ('hizmet', 'Pazar yeri');
       if (am == 'fuel') return ('hizmet', 'Akaryakıt istasyonu');
-      if (t['natural'] == 'hot_spring') return ('hizmet', 'Kaplıca / termal');
+      if (t['natural'] == 'hot_spring' || t['leisure'] == 'hot_spring') return ('hizmet', 'Kaplıca / termal');
       // hamam kaplıca değildir: yalnızca adında kaplıca / termal / ılıca geçenler
       if (am == 'public_bath') {
         return RegExp('kaplıca|kaplica|termal|ılıca|ilica').hasMatch(ad) ? ('hizmet', 'Kaplıca / termal') : null;
