@@ -93,6 +93,7 @@ class KoyOzeti {
       _kokenAra(il, ilce, koy, koyAd).catchError((Object _) => <OzetKart>[]),
       _koydeNeVar(koyLat ?? lat, koyLon ?? lon).catchError((Object _) => <OzetKart>[]),
       _arazi(koyAd, koyLat ?? lat, koyLon ?? lon).catchError((Object _) => <OzetKart>[]),
+      _vikipediAnilan(il, ilce, koy, koyAd).catchError((Object _) => <OzetKart>[]),
     ]);
 
     final nufus = _nufus(koyNufus);
@@ -122,7 +123,7 @@ class KoyOzeti {
     }
     // sıra: nüfus, köken, geçim, yatırım, turizm, meşhur yer, doğa, ürün, festival, afet, su, kişiler
     const sira = [
-      'SU DURUMU', 'NÜFUS', 'KÖYÜN ARAZİSİ', 'KÖKENİ', 'KÖYDE NE VAR', 'BÜYÜK TESİSLER', 'NEYLE BİLİNİR', 'GEÇİM', 'BÖLGEYE GELEN YATIRIM', 'TURİZM',
+      'SU DURUMU', 'NÜFUS', 'KÖYÜN ARAZİSİ', 'KÖKENİ', 'KÖYDE NE VAR', 'BÜYÜK TESİSLER', 'NEYLE BİLİNİR', 'HABERLERDE KÖY', 'GEÇİM', 'KOOPERATİF', 'BÖLGEYE GELEN YATIRIM', 'TURİZM',
       'MEŞHUR YER', 'ÇEVREDEKİ DOĞA', 'MEŞHUR ÜRÜN', 'YEME İÇME',
       'FESTİVAL VE ŞENLİK', 'AFET', 'BURADA DOĞANLAR', 'İKLİM'
     ];
@@ -316,29 +317,24 @@ class KoyOzeti {
       'zaza', 'manav', 'çepni', 'yerleşmiş', 'yerleşti', 'kurulmuş', 'kurulduğu', 'iskân', 'iskan', 'göç ed',
       'rumeli', 'balkan', 'bulgaristan', 'yunanistan', 'kafkas', 'aşiret', 'oymak'
     ];
-    const gecimSoz = [
-      'geçim', 'ekonomi', 'tarım', 'hayvancılık', 'balıkçılık', 'zeytin', 'üzüm', 'bağcılık', 'arıcılık',
-      'turizm', 'ekilir', 'yetiştiril', 'üretil', 'üretim'
-    ];
-    const unSoz = ['meşhur', 'ünlü', 'tanınır', 'bilinir', 'bilinen', 'çekildi', 'çekilmiş', 'ününü'];
     final koken = <String>[], gecim = <String>[], un = <String>[];
     for (final c in cumleler) {
       final k = _k(c);
-      if (un.length < 2 && unSoz.any((w) => _kelime(k, w))) {
+      if (un.length < 2 && _unKalibi.hasMatch(k)) {
         un.add(c);
       } else if (koken.length < 2 && kokenSoz.any((w) => _kelime(k, w))) {
         koken.add(c);
-      } else if (gecim.length < 2 && gecimSoz.any((w) => _kelime(k, w))) {
+      } else if (gecim.length < 2 && _gecimKalibi.hasMatch(k)) {
         gecim.add(c);
       }
     }
     final kartlar = <OzetKart>[];
     if (un.isNotEmpty) {
-      kartlar.add(OzetKart('✨', const Color(0xFFFFC94D), 'NEYLE BİLİNİR', 'Vikipedi ne diyor?',
+      kartlar.add(OzetKart('✨', const Color(0xFFFFC94D), 'NEYLE BİLİNİR', 'Kaynaklarda köy',
           aciklama: un.map((c) => '«$c»').join('\n'), kaynak: 'Vikipedi · $baslik', url: url));
     }
     if (koken.isNotEmpty) {
-      kartlar.add(OzetKart('🧭', const Color(0xFFB57BFF), 'KÖKENİ VE KÜLTÜRÜ', 'Vikipedi ne diyor?',
+      kartlar.add(OzetKart('🧭', const Color(0xFFB57BFF), 'KÖKENİ VE KÜLTÜRÜ', 'Kaynaklarda köyün kökeni',
           aciklama: koken.map((c) => '«$c»').join('\n'), kaynak: 'Vikipedi · $baslik', url: url));
     }
     if (gecim.isNotEmpty) {
@@ -487,6 +483,218 @@ class KoyOzeti {
     }
     if (satirlar.isEmpty) return [];
     return [OzetKart('🧬', const Color(0xFFB57BFF), 'KÖKENİ VE KÜLTÜRÜ', 'Kaynaklarda köyün kökeni', satirlar: satirlar)];
+  }
+
+  // ------------------------------------------------ köy neyle anılıyor: konu listesi yok, kalıp ve tekrar var
+  // Vikipedi cümlesi: her konuya uyan "bilinir / ünlü / üretilir / geçimini sağlar" kalıpları.
+  static final _unKalibi = RegExp(r'meşhur|ünlü|ününü|tanın[ıa]r|tanınmış|tanınan|bilinir|bilinen|ile anılır|'
+      r'adını taşı|çekildi|çekilmiş|önde gelen|en büyük|en çok|en fazla|merkezi(dir)?(\s|$|[.,])');
+  static final _gecimKalibi = RegExp(r'geçim|ekonomi|uğraş|ekil(ir|en|mekte)|yetiştiril|yetiştiricili|üretil|'
+      r'üretim|üretici|gelir kaynağ|başlıca|faaliyet');
+
+  /// Türkçe çekim eklerini (yalnızca dil bilgisi ekleri) atıp kelimenin gövdesini verir: "üzümleri" → "üzüm".
+  static const _ekler = [
+    'larından', 'lerinden', 'larının', 'lerinin', 'ları', 'leri', 'lar', 'ler', 'ndan', 'nden', 'nın', 'nin',
+    'nun', 'nün', 'yla', 'yle', 'dan', 'den', 'tan', 'ten', 'nda', 'nde', 'sı', 'si', 'su', 'sü', 'ın', 'in',
+    'un', 'ün', 'da', 'de', 'ta', 'te', 'ya', 'ye', 'yı', 'yi', 'yu', 'yü', 'la', 'le', 'na', 'ne', 'ı', 'i',
+    'u', 'ü', 'a', 'e'
+  ];
+  static String _govde(String w) {
+    var g = w;
+    for (var tur = 0; tur < 3; tur++) {
+      final e = _ekler.where((x) => g.endsWith(x) && g.length - x.length >= 3).firstOrNull;
+      if (e == null) break;
+      g = g.substring(0, g.length - e.length);
+    }
+    return g;
+  }
+
+  // haber dilinde her köy için geçen genel kelimeler (konu değil): bunlar sayılmaz
+  static final Set<String> _genel = {
+    for (final w in '''
+ve ile için gibi olan oldu olarak daha çok en bir iki üç dört beş on yüz bin milyon yeni eski büyük küçük ilk son
+her bu şu o da de mi ne neden nasıl kim hangi kadar sonra önce artık bile hem ama fakat ancak değil var yok tüm
+bütün kendi göre karşı arasında üzerinde içinde yer yerde zaman gün günü yıl yılı yıllık ay hafta sabah akşam gece
+bugün dün yarın saat dakika kişi kişiyi vatandaş vatandaşlar halk halkı aile ailesi çocuk çocuklar kadın kadınlar erkek
+genç gençler yaşlı adam yaşayan yaşıyor yaşam hayat köy köyü köylü köylüler köylere köyde köyün köyler mahalle mahallesi
+muhtar muhtarı muhtarlık belediye belediyesi başkan başkanı başkanlığı vali valisi valilik kaymakam kaymakamı kaymakamlık
+bakan bakanı bakanlık bakanlığı milletvekili müdür müdürü müdürlüğü il ilçe ilçesi ilçede merkez merkezi türkiye
+türk dünya devlet hükümet parti chp akp mhp iyi seçim aday adayı ziyaret ziyareti toplantı açılış açıldı
+açılışı tören töreni program programı proje projesi çalışma çalışması hizmet hizmeti yatırım destek desteği
+etkinlik etkinliği festival festivali şenlik şenliği kutlama kutladı düzenlendi düzenledi yapıldı yaptı yapılan
+yapacak gerçekleşti gerçekleştirildi başladı başlıyor başlayan sürüyor devam edildi etti eden ediyor edilen verdi
+verildi veren aldı alındı alan geldi gelen gitti giden çıktı çıkan oluyor olacak olmuş ettiler yaptılar
+dedi diyor açıkladı açıklama açıklaması uyarı uyardı haber haberi haberleri video foto fotoğraf görüntü görüntüler
+anlattı anlatıyor söyledi bekliyor istiyor tepki sorun sorunu çözüm talep şikayet büyükşehir kaza kazası yaralı
+yaralandı öldü ölü hayatını kaybetti cenaze toprağa şehit jandarma polis gözaltı tutuklandı operasyon
+cinayet silahlı kavga yangın sel deprem dolu fırtına heyelan su suyu yol yolu yolları elektrik okul okulu cami camii
+sağlık hastane doktor öğrenci öğretmen eğitim spor maç takım futbol kupa şampiyon güzel özel önemli
+milli ulusal uluslararası anadolu ajansı ihlas dha aa iha izle dakika flaş detaylar ortaya
+'''.split(RegExp(r'\s+')))
+      if (w.isNotEmpty) _govde(trKucuk(w))
+  };
+
+  static List<OzetKart> _haberKonulari(
+      List<Map<String, dynamic>> haberler, String adGoster, String koyAd, String ilceAd, String ilAd) {
+    final yerAdlari = {_govde(koyAd), _govde(_k(ilceAd)), _govde(_k(ilAd))};
+    final say = <String, Map<String, dynamic>>{};
+    for (final h in haberler) {
+      final ozgun = h['baslik'] as String;
+      final kelimeler = ozgun.split(RegExp(r'[^A-Za-zÇĞİÖŞÜÂÎÛçğıöşüâîû]+')).where((w) => w.isNotEmpty).toList();
+      if (kelimeler.isEmpty) continue;
+      // başlıktaki kelimelerin çoğu büyük harfle başlıyorsa büyük harf bilgisi kullanılmaz
+      bool buyuk(String w) => w[0] != trKucuk(w[0]);
+      final basliktaBuyuk = kelimeler.where(buyuk).length / kelimeler.length > 0.6;
+      final gorulenGovde = <String>{};
+      for (var i = 0; i < kelimeler.length; i++) {
+        final w = kelimeler[i];
+        final k = trKucuk(w);
+        if (k.length < 3) continue;
+        final g = _govde(k);
+        if (_genel.contains(g) || _genel.contains(k) || yerAdlari.contains(g) || g.startsWith(koyAd)) continue;
+        if (!gorulenGovde.add(g)) continue;
+        final x = say.putIfAbsent(
+            g, () => {'h': <Map>[], 'k': <String>{}, 'y': <int>{}, 'b': <String, int>{}, 'buyuk': 0, 'kucuk': 0});
+        (x['h'] as List<Map>).add(h);
+        (x['k'] as Set<String>).add(_k(h['kaynak'] as String));
+        final t = h['tarih'] as DateTime?;
+        if (t != null) (x['y'] as Set<int>).add(t.year);
+        final b = x['b'] as Map<String, int>;
+        b[k] = (b[k] ?? 0) + 1;
+        if (!basliktaBuyuk && i > 0) {
+          if (buyuk(w)) {
+            x['buyuk'] = (x['buyuk'] as int) + 1;
+          } else {
+            x['kucuk'] = (x['kucuk'] as int) + 1;
+          }
+        }
+      }
+    }
+    // köyle tekrar tekrar anılan konu: en az 3 ayrı başlıkta ve en az 2 ayrı yayında geçen kelime;
+    // kişi / yer adları (başlık içinde hep büyük harfle yazılanlar) konu sayılmaz
+    final konular = say.entries.where((e) {
+      final h = (e.value['h'] as List).length;
+      final kaynak = (e.value['k'] as Set).length;
+      final bu = e.value['buyuk'] as int, ku = e.value['kucuk'] as int;
+      final ozel = bu + ku > 0 && bu / (bu + ku) > 0.6;
+      return h >= 3 && kaynak >= 2 && !ozel;
+    }).toList()
+      ..sort((a, b) => (b.value['h'] as List).length.compareTo((a.value['h'] as List).length));
+    if (konular.isEmpty) return [];
+    String tarih(DateTime t) => '${t.day.toString().padLeft(2, '0')}.${t.month.toString().padLeft(2, '0')}.${t.year}';
+    String buyukBas(String w) => w.isEmpty ? w : '${w[0] == 'i' ? 'İ' : w[0].toUpperCase()}${w.substring(1)}';
+    final satirlar = <OzetSatir>[];
+    for (final e in konular.take(6)) {
+      final bicim = (e.value['b'] as Map<String, int>).keys.toList()..sort((a, b) => a.length.compareTo(b.length));
+      final ad = bicim.first;
+      final hs = (e.value['h'] as List<Map>).toList()
+        ..sort((a, b) =>
+            ((b['tarih'] as DateTime?) ?? DateTime(1900)).compareTo((a['tarih'] as DateTime?) ?? DateTime(1900)));
+      final yillar = (e.value['y'] as Set<int>).toList()..sort();
+      final son = hs.first;
+      satirlar.add(OzetSatir(buyukBas(ad),
+          alt: [
+            '${hs.length} haberde',
+            if (yillar.isNotEmpty) yillar.first == yillar.last ? '${yillar.first}' : '${yillar.first}–${yillar.last}',
+            '«${son['baslik']}»${son['tarih'] == null ? '' : ' ${tarih(son['tarih'] as DateTime)}'}',
+          ].join(' · '),
+          url: 'https://news.google.com/search?hl=tr&gl=TR&ceid=TR:tr&q=${Uri.encodeQueryComponent('"$adGoster" $ad')}'));
+    }
+    return [
+      OzetKart('📰', const Color(0xFFFFC94D), 'HABERLERDE KÖY', 'Köyle birlikte en çok geçen konular',
+          satirlar: satirlar)
+    ];
+  }
+
+  static List<OzetKart> _kooperatifler(List<Map<String, dynamic>> haberler, String adGoster, String koyAd,
+      OzetSatir Function(Map h, {String? grup}) satir) {
+    final re =
+        RegExp('${RegExp.escape(koyAd)}\\s+(köyü\\s+|mahallesi\\s+)?((?:[a-zçğıöşüâîû]+\\s+){0,5}?)kooperatif');
+    String buyukBas(String w) => w.isEmpty ? w : '${w[0] == 'i' ? 'İ' : w[0].toUpperCase()}${w.substring(1)}';
+    final adlar = <String, List<Map>>{};
+    for (final h in haberler) {
+      final m = re.firstMatch(_k(h['baslik'] as String));
+      if (m == null) continue;
+      final ara = '${m.group(1) ?? ''}${m.group(2) ?? ''}'.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty);
+      final ad = [adGoster, ...ara.map(buyukBas), 'Kooperatifi'].join(' ');
+      (adlar[ad] ??= []).add(h);
+    }
+    if (adlar.isEmpty) return [];
+    return [
+      OzetKart('🤝', const Color(0xFF7ED957), 'KOOPERATİF', adlar.keys.first, satirlar: [
+        for (final e in adlar.entries)
+          for (final h in e.value.take(2)) satir(h, grup: adlar.length > 1 ? e.key : null)
+      ])
+    ];
+  }
+
+  /// Köyün kendi maddesi dışındaki Vikipedi sayfaları: köy adını "bilinir / üretilir / geçim" kalıbıyla aynı
+  /// cümlede ananlar (ilçe maddesi vb.) ve "… köyünde doğdu" diyen kişi maddeleri.
+  static Future<List<OzetKart>> _vikipediAnilan(String il, String ilce, String koy, String koyAd) async {
+    final ad = koy.replaceAll(RegExp(r'\s*\(.*?\)'), '').replaceAll(RegExp(r'\s+(Köyü|Mahallesi)$'), '').trim();
+    final ilceK = _k(adSade(ilce)), ilK = _k(adSade(il));
+    Future<List<String>> ara(String q, int n) async {
+      final x = await _getir('https://tr.wikipedia.org/w/api.php?action=query&list=search&format=json'
+          '&srlimit=$n&srsearch=${Uri.encodeQueryComponent(q)}');
+      return [
+        for (final e in ((x == null ? null : jsonDecode(x)['query']?['search'] as List?) ?? const [])) '${e['title']}'
+      ];
+    }
+
+    Future<String> metin(String baslik) async {
+      final x = await _getir('https://tr.wikipedia.org/w/api.php?action=query&prop=extracts&explaintext=1&format=json'
+          '&titles=${Uri.encodeQueryComponent(baslik)}');
+      final sayfa = (x == null ? null : jsonDecode(x)['query']?['pages'] as Map?)?.values.firstOrNull;
+      return '${sayfa?['extract'] ?? ''}';
+    }
+
+    List<String> cumleler(String m) => m
+        .split(RegExp(r'(?<=[.!?])\s+|\n+'))
+        .map((c) => c.trim())
+        .where((c) => c.length > 20 && c.length < 400 && !c.startsWith('='))
+        .toList();
+    String url(String b) => 'https://tr.wikipedia.org/wiki/${Uri.encodeComponent(b.replaceAll(' ', '_'))}';
+
+    final bilinir = <OzetSatir>[], gecim = <OzetSatir>[], dogan = <OzetSatir>[];
+    // 1) köy adını anan diğer sayfalar (ilçe maddesi vb.)
+    for (final b in (await ara('"$ad" $ilce', 8)).take(6)) {
+      if (_k(b).startsWith(koyAd)) continue; // köyün kendi maddesi ayrıca okunuyor
+      final m = await metin(b);
+      if (!_k(b).contains(ilceK) && !_k(m).contains(ilceK)) continue;
+      for (final c in cumleler(m)) {
+        final k = _k(c);
+        if (!_kelime(k, koyAd)) continue;
+        if (bilinir.length < 3 && _unKalibi.hasMatch(k)) {
+          bilinir.add(OzetSatir('«$c»', alt: b, url: url(b)));
+        } else if (gecim.length < 3 && _gecimKalibi.hasMatch(k)) {
+          gecim.add(OzetSatir('«$c»', alt: b, url: url(b)));
+        }
+      }
+    }
+    // 2) "… köyünde doğdu / dünyaya geldi" diyen kişi maddeleri
+    final kisiler = {
+      ...await ara('"$ad köyünde" doğdu', 10),
+      ...await ara('"$ad köyünde" "dünyaya geldi"', 6),
+    };
+    for (final b in kisiler) {
+      if (dogan.length >= 8 || _k(b).startsWith(koyAd)) continue;
+      final m = await metin(b);
+      for (final c in cumleler(m).take(25)) {
+        final k = _k(c);
+        if (!k.contains('$koyAd köyünde') && !k.contains('${koyAd}köy')) continue;
+        if (!RegExp(r'doğ|dünyaya gel').hasMatch(k)) continue;
+        if (!_kelime(k, ilceK) && !_kelime(k, ilK)) continue; // aynı adlı başka bir köy olmasın
+        dogan.add(OzetSatir(b, alt: '«$c»', url: url(b)));
+        break;
+      }
+    }
+    return [
+      if (bilinir.isNotEmpty) OzetKart('✨', const Color(0xFFFFC94D), 'NEYLE BİLİNİR', 'Kaynaklarda köy', satirlar: bilinir),
+      if (gecim.isNotEmpty)
+        OzetKart('🌾', const Color(0xFFC5F27A), 'GEÇİM KAYNAĞI', 'Köy neyle geçiniyor?', satirlar: gecim),
+      if (dogan.isNotEmpty)
+        OzetKart('⭐', const Color(0xFFFFC94D), 'BURADA DOĞANLAR', 'Köyden tanınmış kişiler', satirlar: dogan),
+    ];
   }
 
   // ------------------------------------------------ köyün arazisi: uydu arazi örtüsü haritası (10 m, yıllık)
@@ -1154,6 +1362,10 @@ out tags center qt;
       '"$adGoster" $ilce $il',
       '"$adGoster köyü" $ilce',
       '"$adGoster" $ilce $il (yatırım OR proje OR tesis OR festival OR şenlik OR sel OR yangın)',
+      '"$adGoster köyü"',
+      '"$adGoster köyünün"',
+      '"$adGoster" $ilce (ünlü OR meşhur OR "ile bilinen" OR "ile tanınan" OR hasat OR üretici OR kooperatif OR belgesel)',
+      '"$adGoster" kooperatif',
     ]) {
       final x = await _getir('https://news.google.com/rss/search?hl=tr&gl=TR&ceid=TR:tr&q=${Uri.encodeQueryComponent(q)}');
       if (x == null) continue;
@@ -1182,11 +1394,13 @@ out tags center qt;
     // Haber gerçekten bu köyü anmalı: başlıkta "Çakır köyü / Çakırköy / Çakır Mahallesi" geçer ya da
     // köy adıyla birlikte ilçe veya il adı geçer. Aynı adı taşıyan kişi (soyadı) haberleri alınmaz.
     final koyKalibi = RegExp('(^|[^a-zçğıöşüâîû])${RegExp.escape(koyAd)}\\s?(köy|mahalle)');
+    final koyHaberi = <Map<String, dynamic>>[];
     for (final h in ham) {
       final b = ' ${_k(h['baslik'] as String)} ';
       final koyAnildi = koyKalibi.hasMatch(b) ||
           (_kelime(b, koyAd) && (_kelime(b, ilceAd) || _kelime(b, ilAd)));
       if (!koyAnildi) continue;
+      koyHaberi.add(h);
       final t = h['tarih'] as DateTime?;
       if (t != null && simdi.difference(t).inDays > 365 * 8) continue;
       if (_festival.any(b.contains)) {
@@ -1242,8 +1456,9 @@ out tags center qt;
           satirlar: [for (final h in l.take(adet)) satir(h)], kaynak: 'Google Haberler · her satırda kaynak ve tarih'));
     }
 
-    ekle(ulusal, '📰', const Color(0xFFA3AAD6), 'ULUSAL BASINDA', 'Köyün adının geçtiği haberler', adet: 6);
     ekle(fest, '🎉', const Color(0xFFFF8FA3), 'FESTİVAL VE ŞENLİK', 'Köyde yapılan etkinlikler');
+    kartlar.addAll(_haberKonulari(koyHaberi, adGoster, koyAd, ilceAd, ilAd));
+    kartlar.addAll(_kooperatifler(koyHaberi, adGoster, koyAd, satir));
     ekle(afet, '⚠️', const Color(0xFFFF5C6C), 'AFET', 'Sel, yangın, heyelan haberleri');
     return kartlar;
   }

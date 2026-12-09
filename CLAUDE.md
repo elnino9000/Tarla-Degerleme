@@ -44,6 +44,12 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
     Kaynak adları ekranda yazılmaz; her kutu / satır dokununca kaynağını açar (haberlerde tarih yazılır).
     Köken: köyün kendi maddesi + Türkçe Vikipedi'de köy adını köken kelimesiyle aynı cümlede anan sayfalar +
     İngilizce Vikipedi köy maddesi (kelime karşılığı ve cümlesi) + başlığında köy ve köken kelimesi geçen haberler.
+    Köy neyle anılıyor: KONU ÖRNEK LİSTESİ YAZILMAZ (üzüm, kasap, balık gibi örnekler kullanıcının örneğidir,
+    kod bunlarla sınırlanmaz). Haberlerde köy: köy haberlerinin başlıklarında köyle tekrar tekrar (en az 3 başlık,
+    en az 2 yayın) birlikte geçen kelimeler, haber sayısı ve son başlıkla; genel haber kelimeleri ve kişi / yer adları
+    sayılmaz. Vikipedi'de (köy maddesi + köy adını anan diğer maddeler) "bilinir / ünlü / üretilir / geçim" gibi her konuya
+    uyan kalıplar aranır, cümle aynen yazılır. Kooperatif: başlıkta geçen "<köy> … Kooperatifi" adı.
+    Burada doğanlar: Wikidata doğum yeri + "<köy> köyünde doğdu" diyen ve ilçe / ili anan Vikipedi kişi maddeleri.
     Köyde ne var (köy merkezine 1,5 km, OpenStreetMap).
     Köyün arazisi: köyün idari sınırı (yoksa köy merkezinin 2 km çevresi, başlıkta yazılır) içinde uydu arazi
     örtüsü haritasının (10 m, en güncel yıl) sınıf yüzdeleri ve dönümü. Nüfus: son 10 yıl yıl yıl (TÜİK).
