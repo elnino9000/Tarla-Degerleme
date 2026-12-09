@@ -1,0 +1,31 @@
+name: teshis
+on: workflow_dispatch
+jobs:
+  bak:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          python3 - <<'PY'
+          import json, urllib.request, urllib.parse
+          def get(u, data=None):
+              req = urllib.request.Request(u, data=data, headers={'User-Agent': 'TarlaAnaliz/1.0'})
+              return urllib.request.urlopen(req, timeout=60).read().decode()
+          lat, lon = 40.4348790, 27.1196880
+          d=0.01
+          ring=[[lon-d,lat-d],[lon+d,lat-d],[lon+d,lat+d],[lon-d,lat+d],[lon-d,lat-d]]
+          geo=json.dumps({"rings":[ring],"spatialReference":{"wkid":4326}})
+          tests = [
+            ('esri lulc info','https://ic.imagery1.arcgis.com/arcgis/rest/services/Sentinel2_10m_LandCover/ImageServer?f=json',None),
+            ('esri lulc hist','https://ic.imagery1.arcgis.com/arcgis/rest/services/Sentinel2_10m_LandCover/ImageServer/computeHistograms',
+               urllib.parse.urlencode({'f':'json','geometry':geo,'geometryType':'esriGeometryPolygon','pixelSize':json.dumps({"x":10,"y":10,"spatialReference":{"wkid":3857}})}).encode()),
+            ('corine info','https://image.discomap.eea.europa.eu/arcgis/rest/services/Corine/CLC2018_WM/MapServer?f=json',None),
+            ('corine 2','https://image.discomap.eea.europa.eu/arcgis/rest/services/Corine/CLC2018_WM/MapServer/0/query?f=json&geometry=%s&geometryType=esriGeometryPolygon&inSR=4326&outFields=*&returnGeometry=false' % urllib.parse.quote(geo),None),
+            ('clc imageserver','https://image.discomap.eea.europa.eu/arcgis/rest/services/Corine/CLC2018_WM/ImageServer?f=json',None),
+            ('worldcover wms','https://services.terrascope.be/wms/v2?service=WMS&request=GetCapabilities',None),
+            ('esri landcover2','https://ic.imagery1.arcgis.com/arcgis/rest/services/Sentinel2_10m_LandCover/ImageServer/identify?f=json&geometryType=esriGeometryPoint&geometry=%s' % urllib.parse.quote(json.dumps({"x":lon,"y":lat,"spatialReference":{"wkid":4326}})),None),
+            ('overpass admin8','https://overpass-api.de/api/interpreter?data='+urllib.parse.quote('[out:json];is_in(%f,%f)->.a;rel(pivot.a)[boundary=administrative];out tags;'%(lat,lon)),None),
+          ]
+          for n,u,dt in tests:
+              try: print('OK', n, '\n', get(u,dt)[:900])
+              except Exception as e: print('HATA', n, e)
+          PY
