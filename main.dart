@@ -2252,6 +2252,18 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
     'Soğuk hava deposu': Icons.ac_unit_rounded,
     'Süt toplama merkezi': Icons.water_drop_rounded,
     'Kooperatif': Icons.groups_rounded,
+    'Eczane': Icons.local_pharmacy_rounded,
+    'Veteriner': Icons.pets_rounded,
+    'Jandarma / polis': Icons.local_police_rounded,
+    'PTT': Icons.local_post_office_rounded,
+    'İtfaiye': Icons.fire_truck_rounded,
+    'Banka': Icons.account_balance_rounded,
+    'Üniversite': Icons.account_balance_rounded,
+    'Baz istasyonu / verici': Icons.cell_tower_rounded,
+    'Hayvan çiftliği': Icons.agriculture_rounded,
+    'Maden / taş ocağı': Icons.landscape_rounded,
+    'Askeri alan': Icons.shield_rounded,
+    'Çöplük / döküm alanı': Icons.delete_rounded,
   };
   for (final grup in const ['hizmet', 'tesis']) {
     final bolum = grup == 'hizmet' ? 'Yakındaki hizmetler · kuş uçuşu' : 'Yakındaki tesisler · kuş uçuşu';
@@ -2898,6 +2910,12 @@ class _HaritaState extends State<_Harita> {
                     ? 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'
                     : 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'),
                 userAgentPackageName: 'com.tarladegerleme.tarla_degerleme',
+                // yedek: ana karo sunucusu yanıt vermezse
+                fallbackUrl: widget.karoAdresi != null
+                    ? null
+                    : (_uydu
+                        ? 'https://mt1.google.com/vt/lyrs=s&x={x}&y={y}&z={z}'
+                        : 'https://a.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png'),
                 // Esri arşivinin eski sürümlerinde 18-19. yakınlıkta fotoğraf yok (gri "veri yok" karesi gelir);
                 // arşivde fotoğrafı doğrulanan yakınlık 17: arşiv karoları oradan büyütülerek gösterilir
                 maxNativeZoom: widget.karoAdresi != null ? 17 : 19,
@@ -5485,6 +5503,13 @@ const _hizmetRengi = {
   'Otobüs terminali': Color(0xFF4FB3FF),
   'Otoyol bağlantısı': Color(0xFFB57BFF),
   'Kamp alanı': Color(0xFF7BD88F),
+  'Eczane': Color(0xFF2EE6A6),
+  'Veteriner': Color(0xFFC5F27A),
+  'Jandarma / polis': Color(0xFF6FA8FF),
+  'PTT': Color(0xFFFFD84D),
+  'İtfaiye': Color(0xFFFF7A5C),
+  'Banka': Color(0xFF8FD3FF),
+  'Üniversite': Color(0xFFB57BFF),
 };
 
 Widget _afisHizmetIzgarasi(List<Bilgi> l, {bool tesis = false}) {

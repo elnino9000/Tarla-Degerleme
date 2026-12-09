@@ -517,6 +517,8 @@ class Analiz {
     'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
     'https://overpass-api.de/api/interpreter',
     'https://overpass.kumi.systems/api/interpreter',
+    'https://overpass.private.coffee/api/interpreter',
+    'https://overpass.osm.jp/api/interpreter',
   ];
   static const _asfaltTur = {
     'motorway', 'trunk', 'primary', 'secondary', 'tertiary',
@@ -1209,14 +1211,14 @@ class Analiz {
       } catch (e) {
         teshis['nufusTuikHata'] = '$e';
       }
-      s['koyNufus'] ??= haritaNufus(koy.isNotEmpty ? koy.first : null);
-      s['ilceNufus'] = haritaNufus(ilce.isNotEmpty ? ilce.first : null);
       if (s['koyNufus'] == null) try {
         s['koyNufus'] = await olc('nufus', _nufus(
             koy.isNotEmpty ? koy.first['wikidata'] as String? : null, mahalleAd, ilceAd));
       } catch (e) {
         teshis['nufusHata'] = '$e';
       }
+      s['koyNufus'] ??= haritaNufus(koy.isNotEmpty ? koy.first : null);
+      s['ilceNufus'] = haritaNufus(ilce.isNotEmpty ? ilce.first : null);
       try {
         final t = await _ilceNufusTuik(ilAd, ilceAd);
         if (t != null) {
@@ -1248,19 +1250,20 @@ class Analiz {
         if (adlar == null) {
           String? merkezIlce;
           if (ilM.isNotEmpty) {
-            final r = await http.get(
-                Uri.parse('https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=10&accept-language=tr'
-                    '&lat=${ilM.first['lat']}&lon=${ilM.first['lon']}'),
-                headers: const {'User-Agent': 'TarlaAnaliz/1.0 (kisisel)'}).timeout(const Duration(seconds: 15));
-            if (r.statusCode == 200) {
-              final ad = (jsonDecode(utf8.decode(r.bodyBytes))['address'] as Map?) ?? const {};
-              merkezIlce = (ad['county'] ?? ad['town'] ?? ad['city_district'] ?? ad['district']) as String?;
-            }
+            final ad = await _adresGeri(
+                    (ilM.first['lat'] as num).toDouble(), (ilM.first['lon'] as num).toDouble(), 10) ??
+                const {};
+            merkezIlce = (ad['county'] ?? ad['town'] ?? ad['city_district'] ?? ad['district']) as String?;
           }
           adlar = [if (merkezIlce != null && merkezIlce.trim().isNotEmpty && !_slug(merkezIlce).contains('merkez')) merkezIlce];
           if (adlar.isEmpty) adlar = ['Merkez'];
         }
-        var sonuc = await Future.wait([for (final a in adlar) _ilceNufusTuik(ilAd, a).catchError((Object _) => null)]);
+        Future<Map<String, dynamic>?> ilceN(String a) async {
+          final t = await _ilceNufusTuik(ilAd, a).catchError((Object _) => null);
+          if (t != null) return t;
+          return _nufus(null, a, ilAd).catchError((Object _) => null); // yedek: Wikidata
+        }
+        var sonuc = await Future.wait([for (final a in adlar) ilceN(a)]);
         if (sonuc.any((x) => x == null) && _merkezIlceler[_slug(ilAd)] == null && adlar.first != 'Merkez') {
           adlar = ['Merkez'];
           sonuc = [await _ilceNufusTuik(ilAd, 'Merkez').catchError((Object _) => null)];
@@ -2271,14 +2274,8 @@ out;
       // ilçenin bağlı olduğu il (Nominatim)
       String? il;
       try {
-        final r = await http.get(
-            Uri.parse('https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=8&accept-language=tr'
-                '&lat=${a['lat']}&lon=${a['lon']}'),
-            headers: const {'User-Agent': 'TarlaAnaliz/1.0 (kisisel)'}).timeout(const Duration(seconds: 15));
-        if (r.statusCode == 200) {
-          final adr = (jsonDecode(utf8.decode(r.bodyBytes))['address'] as Map?) ?? const {};
-          il = (adr['province'] ?? adr['state']) as String?;
-        }
+        final adr = await _adresGeri((a['lat'] as num).toDouble(), (a['lon'] as num).toDouble(), 8) ?? const {};
+        il = (adr['province'] ?? adr['state']) as String?;
       } catch (_) {}
       await Future.delayed(const Duration(milliseconds: 1100));
       if (il == null) continue;
@@ -2287,6 +2284,11 @@ out;
       try {
         n = await _ilceNufusTuik(il, a['ad'] as String);
       } catch (_) {}
+      if (n == null) {
+        try {
+          n = await _nufus(null, a['ad'] as String, il); // yedek: Wikidata
+        } catch (_) {}
+      }
       final nufus = (n?['nufus'] as num?)?.toInt();
       if (nufus == null || nufus < 50000) continue;
       sonuc.add({...a, 'grup': 'komsuIlce', 'il': il, 'nufus': nufus, 'nufusYil': n!['yil']});
@@ -2451,6 +2453,7 @@ SELECT ?item WHERE {
     final iddialar = (ent['claims']?['P1082'] as List?) ?? const [];
     int? enIyiNufus;
     String enIyiTarih = '';
+    final seri = <int, int>{};
     for (final c in iddialar) {
       final miktar = c['mainsnak']?['datavalue']?['value']?['amount'];
       if (miktar == null) continue;
@@ -2463,10 +2466,24 @@ SELECT ?item WHERE {
         enIyiNufus = n;
         enIyiTarih = zaman;
       }
+      final y = zaman.length >= 5 ? int.tryParse(zaman.substring(1, 5)) : null;
+      if (y != null) seri[y] = n;
     }
     if (enIyiNufus == null) return null;
     final yil = enIyiTarih.length >= 5 ? enIyiTarih.substring(1, 5) : '';
-    return {'nufus': enIyiNufus, 'yil': yil, 'kaynak': 'Wikidata ($id)'};
+    final yillar = seri.keys.toList()..sort();
+    final yi = int.tryParse(yil);
+    return {
+      'nufus': enIyiNufus,
+      'yil': yil,
+      'kaynak': 'Wikidata ($id)',
+      'url': 'https://www.wikidata.org/wiki/$id',
+      if (yi != null && seri[yi - 1] != null) 'oncekiYil': '${yi - 1}',
+      if (yi != null && seri[yi - 1] != null) 'onceki': seri[yi - 1],
+      // yıllık kayıtlar varsa (TÜİK aktarımı) 10 yıllık değişim için seri
+      if (yillar.length >= 2) 'okuma': 3,
+      if (yillar.length >= 2) 'seri': {for (final y in yillar.reversed.take(11)) '$y': seri[y]},
+    };
   }
 
   static String _baslikHarfi(String s) => s
@@ -2501,9 +2518,30 @@ SELECT ?item WHERE {
           'accept-language': 'tr',
           'q': sorgu,
         }),
-        headers: {'User-Agent': 'TarlaAnaliz/1.0 (kisisel kullanim)'}).timeout(const Duration(seconds: 10));
-    if (r.statusCode != 200) return null;
-    final j = jsonDecode(utf8.decode(r.bodyBytes));
+        headers: {'User-Agent': 'TarlaAnaliz/1.0 (kisisel kullanim)'}).timeout(const Duration(seconds: 10))
+        .catchError((Object _) => http.Response('', 599));
+    var j = r.statusCode == 200 ? jsonDecode(utf8.decode(r.bodyBytes)) : null;
+    if (j is! List || j.isEmpty) {
+      // yedek: Photon (OpenStreetMap verisi), Türkiye kutusu içinde
+      try {
+        final p = await http.get(
+            Uri.https('photon.komoot.io', '/api/', {'q': sorgu, 'limit': '5', 'bbox': '25.6,35.8,44.9,42.2'}),
+            headers: {'User-Agent': 'TarlaAnaliz/1.0 (kisisel kullanim)'}).timeout(const Duration(seconds: 12));
+        if (p.statusCode == 200) {
+          j = [
+            for (final f in ((jsonDecode(utf8.decode(p.bodyBytes))['features'] as List?) ?? const []))
+              if (f is Map && f['geometry']?['coordinates'] is List)
+                {
+                  'lat': '${(f['geometry']['coordinates'] as List)[1]}',
+                  'lon': '${(f['geometry']['coordinates'] as List)[0]}',
+                  'name': f['properties']?['name'],
+                  'category': f['properties']?['osm_key'],
+                  'addresstype': f['properties']?['osm_value'],
+                }
+          ];
+        }
+      } catch (_) {}
+    }
     if (j is! List || j.isEmpty) return null;
     // il / ilçe adı sorulduğunda servis bazen yerleşimin kendisi yerine il sınırının ortasını verir:
     // yerleşim (place) kaydı varsa o seçilir
@@ -2643,31 +2681,97 @@ out qt;
 
   /// İki sunucuya aynı anda sorar, ilk gelen doğru yanıtı kullanır; olmazsa üçüncüyü dener.
   /// Köy Özeti gibi başka bölümler için dışarıya açık harita sorgusu.
+  /// Koordinattan adres (il, ilçe): önce Nominatim, yanıt vermezse Photon (ikisi de OpenStreetMap verisi).
+  static Future<Map<String, dynamic>?> _adresGeri(double lat, double lon, int zoom) async {
+    try {
+      final r = await http.get(
+          Uri.parse('https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=$zoom&accept-language=tr'
+              '&lat=$lat&lon=$lon'),
+          headers: const {'User-Agent': 'TarlaAnaliz/1.0 (kisisel)'}).timeout(const Duration(seconds: 15));
+      if (r.statusCode == 200) {
+        final ad = (jsonDecode(utf8.decode(r.bodyBytes))['address'] as Map?);
+        if (ad != null && ad.isNotEmpty) return Map<String, dynamic>.from(ad);
+      }
+    } catch (_) {}
+    try {
+      final r = await http.get(Uri.parse('https://photon.komoot.io/reverse?lat=$lat&lon=$lon&limit=1'),
+          headers: const {'User-Agent': 'TarlaAnaliz/1.0 (kisisel)'}).timeout(const Duration(seconds: 15));
+      if (r.statusCode != 200) return null;
+      final f = ((jsonDecode(utf8.decode(r.bodyBytes))['features'] as List?) ?? const []).firstOrNull;
+      final p = (f is Map ? f['properties'] as Map? : null) ?? const {};
+      if (p.isEmpty) return null;
+      // Photon: state = il, county = ilçe (Nominatim adlarına çevrilir)
+      return {
+        if (p['state'] != null) 'province': p['state'],
+        if (p['state'] != null) 'state': p['state'],
+        if (p['county'] != null) 'county': p['county'],
+        if (p['city'] != null) 'town': p['city'],
+        if (p['district'] != null) 'district': p['district'],
+      };
+    } catch (_) {
+      return null;
+    }
+  }
+
   static Future<List> overpassSorgu(String sorgu, {int sn = 15}) => _overpassGetir(sorgu, sn: sn);
   static double kmArasi(double a1, double o1, double a2, double o2) => _kmArasi(a1, o1, a2, o2);
 
   static Future<List> _overpassGetir(String sorgu, {int sn = 15}) async {
-    final tamam = Completer<List>();
-    var kalan = 2;
+    // İlk iki sunucu aynı anda sorulur. Dolu ilk cevap kullanılır; BOŞ cevap tek sunucudan gelirse kabul edilmez,
+    // ikinci sunucunun cevabı beklenir (bazı yedek sunucular eksik veriyle boş dönebiliyor). İkisi de olmazsa yedek
+    // sunucular sırayla denenir; hepsi olmazsa 3 sn sonra bir tur daha.
     Object? son;
-    for (final adres in _overpass.take(2)) {
-      _overpassTek(adres, sorgu, sn: sn).then((l) {
-        if (!tamam.isCompleted) tamam.complete(l);
-      }).catchError((Object e) {
-        son = e;
+    for (var tur = 0; tur < 2; tur++) {
+      final tamam = Completer<List>();
+      var kalan = 2;
+      List? bos;
+      var bosSayi = 0;
+      void bitti() {
         kalan--;
-        if (kalan == 0 && !tamam.isCompleted) tamam.completeError(e);
-      });
-    }
-    try {
-      return await tamam.future;
-    } catch (_) {
-      try {
-        return await _overpassTek(_overpass[2], sorgu, sn: sn);
-      } catch (e) {
-        throw Exception(son ?? e);
+        if (kalan == 0 && !tamam.isCompleted) {
+          if (bos != null) {
+            tamam.complete(bos!);
+          } else {
+            tamam.completeError(son ?? 'yanıt yok');
+          }
+        }
       }
+
+      for (final adres in _overpass.take(2)) {
+        _overpassTek(adres, sorgu, sn: sn).then((l) {
+          if (tamam.isCompleted) return;
+          if (l.isNotEmpty) {
+            tamam.complete(l);
+          } else {
+            bos = l;
+            bosSayi++;
+            bitti();
+          }
+        }).catchError((Object e) {
+          son = e;
+          bitti();
+        });
+      }
+      List? ilkBos;
+      try {
+        final l = await tamam.future;
+        if (l.isNotEmpty || bosSayi >= 2) return l; // iki sunucu da boş dediyse gerçekten boştur
+        ilkBos = l;
+      } catch (_) {}
+      for (final adres in _overpass.skip(2)) {
+        try {
+          final l = await _overpassTek(adres, sorgu, sn: sn);
+          // iki sunucu boş dediyse gerçekten boştur
+          if (l.isNotEmpty || ilkBos != null) return l;
+          ilkBos = l;
+        } catch (e) {
+          son = e;
+        }
+      }
+      if (ilkBos != null) return ilkBos;
+      if (tur == 0) await Future.delayed(const Duration(seconds: 3));
     }
+    throw Exception(son ?? 'harita sunucularının hiçbiri yanıt vermedi');
   }
 
   /// Deniz (50 km'ye kadar, 10 → 25 → 50 km adım adım) ve adlı göller / barajlar (40 km):
@@ -2959,6 +3063,86 @@ out geom($bb) qt;
   /// Parselin çevresindeki önemli yerler (ilçe sınırına bakılmaz, yarıçapla): her türden en yakın bir tane.
   /// 'hizmet': hastane, okul, market, akaryakıt, kaplıca, istasyon...  'tesis': taş ocağı, santral, çöplük...
   /// Yalnızca türü ve kuş uçuşu mesafesi yazılır; iyi / kötü yorumu yapılmaz.
+  // Adından tanıma: Türkçe yazılış biçimleri ve yaygın marka adları (etiketi eksik ya da farklı olan kayıtlar için).
+  // Sıra önemlidir: üstteki eşleşme kazanır.
+  static final List<(RegExp, String, String)> _adKurallari = [
+    // tesisler
+    (RegExp(r'termik|kömür santral'), 'tesis', 'Termik santral'),
+    (RegExp(r'jeotermal'), 'tesis', 'Jeotermal santral'),
+    (RegExp(r'doğal ?gaz (çevrim )?santral|kombine çevrim|dgkç'), 'tesis', 'Doğalgaz santrali'),
+    (RegExp(r'biyogaz|biogaz|biyokütle|biyometan'), 'tesis', 'Biyogaz / biyokütle santrali'),
+    (RegExp(r'(^|\s)ges($|\s)|güneş enerji|güneş santral|solar'), 'tesis', 'Güneş enerjisi santrali (GES)'),
+    (RegExp(r'(^|\s)res($|\s)|rüzg[aâ]r (enerji|santral|türbin)'), 'tesis', 'Rüzgar santrali (RES)'),
+    (RegExp(r'(^|\s)hes($|\s)|hidroelektrik|regülatör'), 'tesis', 'Hidroelektrik santrali'),
+    (RegExp(r'taş ?ocağı|kum ocağı|çakıl ocağı|kireç ocağı|mermer ocağı|granit ocağı|kalker|maden|madencilik|'
+        r'konkasör|kırma ?eleme|mıcır|agrega|kömür ocağı|linyit|ocakları'), 'tesis', 'Maden / taş ocağı'),
+    (RegExp(r'hazır beton|beton santral|beton tesis|asfalt plent|plent|asfalt şantiye|bitüm'), 'tesis', 'Beton / asfalt santrali'),
+    (RegExp(r'çimento|tuğla|kiremit|fabrika|kimya|gübre|tabakhane|deri sanayi|dökümhane|haddehane|demir çelik|'
+        r'yem fabrika|un fabrika|şeker fabrika|kağıt fabrika|seramik|cam fabrika|plastik|boya sanayi'), 'tesis', 'Fabrika'),
+    (RegExp(r'çöp|katı atık|düzenli depolama|vahşi depolama|hafriyat|döküm sahası|döküm alanı|atık depolama|'
+        r'atık bertaraf|tıbbi atık'), 'tesis', 'Çöplük / döküm alanı'),
+    (RegExp(r'arıtma'), 'tesis', 'Atık su arıtma tesisi'),
+    (RegExp(r'mezbaha|kesimhane|kombina|et entegre'), 'tesis', 'Mezbaha / kesimhane'),
+    (RegExp(r'hurda|geri dönüşüm|hurdalık|oto mezarlığı|ömrünü tamamlamış'), 'tesis', 'Hurda / geri dönüşüm'),
+    (RegExp(r'lpg dolum|tüp dolum|akaryakıt depo|yakıt depo|petrol depo|gaz depo|dolum tesis'), 'tesis', 'Akaryakıt / LPG depolama'),
+    (RegExp(r'tavuk|piliç|yumurta|kanatlı|kümes|hindi|besihane|besi (çiftlik|tesis|ahır)|hayvancılık|mandıra|'
+        r'ahırı|ağılı|çiftliği|koyunculuk|keçicilik|büyükbaş|küçükbaş|domuz|kaz çiftlik|ördek|bıldırcın'), 'tesis', 'Hayvan çiftliği'),
+    (RegExp(r'kışla|garnizon|askeri|atış (alanı|sahası)|poligon|tugay|alay komutan|tabur|mühimmat|cephanelik|'
+        r'jandarma komando|hudut'), 'tesis', 'Askeri alan'),
+    (RegExp(r'baz istasyon|gsm (anten|kule)|turkcell (baz|kule)|vodafone (baz|kule)|türk telekom (baz|kule)|'
+        r'verici|röle istasyon'), 'tesis', 'Baz istasyonu / verici'),
+    // hizmetler
+    (RegExp(r'termal|kaplıca|kaplica|ılıca|ilıca|şifalı su'), 'hizmet', 'Kaplıca / termal'),
+    (RegExp(r'veteriner|hayvan hastane'), 'hizmet', 'Veteriner'),
+    (RegExp(r'hastane|hastanesi|tıp merkez|tip merkez|medical'), 'hizmet', 'Hastane'),
+    (RegExp(r'sağlık ocağı|aile sağlığı|(^|\s)asm($|\s)|sağlık merkez|sağlık evi|poliklinik|toplum sağlığı'), 'hizmet', 'Sağlık ocağı / ASM'),
+    (RegExp(r'eczane|eczanesi'), 'hizmet', 'Eczane'),
+    (RegExp(r'üniversite|fakülte|yüksekokul|meslek yüksek'), 'hizmet', 'Üniversite'),
+    (RegExp(r'okulu|ilkokul|ortaokul|lisesi|anaokulu|ilköğretim|imam hatip|kolej'), 'hizmet', 'Okul'),
+    (RegExp(r'jandarma|karakol|emniyet|polis'), 'hizmet', 'Jandarma / polis'),
+    (RegExp(r'(^|\s)ptt($|\s)|postane'), 'hizmet', 'PTT'),
+    (RegExp(r'itfaiye'), 'hizmet', 'İtfaiye'),
+    (RegExp(r'pazar ?yeri|semt pazarı|köylü pazarı|halk pazarı|kapalı pazar|üretici pazarı'), 'hizmet', 'Pazar yeri'),
+    (RegExp(r'otogar|otobüs terminal|şehirler ?arası'), 'hizmet', 'Otobüs terminali'),
+    (RegExp(r'akaryakıt|petrol ofisi|(^|\s)opet|shell|aytemiz|(^|\s)bp($|\s)|(^|\s)po($|\s)|lukoil|total(energies)?|'
+        r'türkiye petrolleri|moil|kadoil|alpet|sunpet|go petrol|petline|termo petrol|soil'), 'hizmet', 'Akaryakıt istasyonu'),
+    (RegExp(r'market|bakkal|süpermarket|migros|(^|\s)bim($|\s)|a101|a-101|şok market|(^|\s)şok($|\s)|carrefour|'
+        r'tarım kredi|file market|hakmar|bizim toptan|metro gross|onur market|yunus market|bakkaliye'), 'hizmet', 'Market'),
+  ];
+  // sunucuya gönderilen ad deseni: kuralların hepsini kapsayan kaba arama (sınıflandırma yukarıdaki kurallarla)
+  static const _adDesen = 'termik|santral|biyogaz|biyokütle|jeotermal|güneş enerji|rüzgar|regülatör|hidroelektrik|'
+      'ocağı|maden|kalker|konkasör|kırma eleme|mıcır|agrega|linyit|beton|plent|asfalt|çimento|tuğla|kiremit|'
+      'fabrika|kimya|gübre|tabakhane|dökümhane|demir çelik|seramik|çöp|katı atık|depolama|hafriyat|döküm|bertaraf|'
+      'arıtma|mezbaha|kesimhane|kombina|hurda|geri dönüşüm|lpg|tüp dolum|dolum tesis|tavuk|piliç|yumurta|kanatlı|'
+      'kümes|hindi|besihane|hayvancılık|mandıra|çiftliği|koyunculuk|büyükbaş|küçükbaş|kışla|garnizon|askeri|'
+      'atış|poligon|tugay|alay|mühimmat|baz istasyon|verici|röle|termal|kaplıca|kaplica|ılıca|ilıca|şifalı|'
+      'veteriner|hastane|tıp merkez|sağlık|poliklinik|eczane|üniversite|fakülte|yüksekokul|okulu|ilkokul|ortaokul|'
+      'lisesi|anaokulu|imam hatip|jandarma|karakol|emniyet|ptt|postane|itfaiye|pazar|otogar|terminal|akaryakıt|'
+      'petrol|opet|shell|aytemiz|lukoil|market|bakkal|migros|bim|a101|şok|carrefour|tarım kredi|hakmar';
+
+  /// Dışarıdan (Köy Özeti) kullanım: yerin adından tür (grup, tür) ve sunucu arama deseni.
+  static (String, String)? adlaSinifla(String ad) {
+    final k = trKucuk(ad);
+    for (final (re, grup, tur) in _adKurallari) {
+      if (re.hasMatch(k)) return (grup, tur);
+    }
+    return null;
+  }
+
+  static String adDesenSunucu() => _adDesenSunucu();
+
+  /// Harita sunucusu Türkçe büyük/küçük harfi (Ç, Ş, Ğ, İ, Ö, Ü) eşleştirmez: her sözcüğün ilk harfi iki biçimde yazılır.
+  static String _adDesenSunucu() {
+    const buyuk = {'ç': 'Ç', 'ş': 'Ş', 'ğ': 'Ğ', 'ı': 'I', 'i': 'İ', 'ö': 'Ö', 'ü': 'Ü'};
+    return _adDesen.split('|').map((p) {
+      return p.split(' ').map((w) {
+        if (w.isEmpty) return w;
+        final b = buyuk[w[0]];
+        return b == null ? w : '[${w[0]}$b]${w.substring(1)}';
+      }).join(' ');
+    }).join('|');
+  }
+
   static Future<List<Map<String, dynamic>>> _onemliYerler(double lat, double lon) async {
     final a = '${lat.toStringAsFixed(6)},${lon.toStringAsFixed(6)}';
     // iki hafif sorgu, aynı anda (ada göre arama yapılmaz: sunucuyu çok yoruyor)
@@ -2977,14 +3161,17 @@ out geom($bb) qt;
     }
 
     final sonuclar = await Future.wait([
+      // 1) hizmetler: haritadaki etiketlerden
       dene(() => _overpassGetir('''
-[out:json][timeout:40];
+[out:json][timeout:50];
 (
   nwr[amenity=hospital](around:30000,$a);
-  nwr[amenity~"^(clinic|doctors)\$"](around:15000,$a);
-  nwr[healthcare=centre](around:15000,$a);
-  nwr[amenity=school](around:10000,$a);
-  nwr[shop~"^(supermarket|convenience)\$"](around:10000,$a);
+  nwr[healthcare=hospital](around:30000,$a);
+  nwr[amenity~"^(clinic|doctors|pharmacy|police|post_office|bank|veterinary|fire_station)\$"](around:15000,$a);
+  nwr[healthcare~"^(centre|clinic|doctor|pharmacy)\$"](around:15000,$a);
+  nwr[amenity~"^(school|kindergarten)\$"](around:10000,$a);
+  nwr[amenity~"^(university|college)\$"](around:30000,$a);
+  nwr[shop~"^(supermarket|convenience|general|grocery|department_store|mall|wholesale)\$"](around:10000,$a);
   nwr[amenity=marketplace](around:15000,$a);
   nwr[amenity=fuel](around:15000,$a);
   nwr[natural=hot_spring](around:30000,$a);
@@ -2993,35 +3180,62 @@ out geom($bb) qt;
   nwr[leisure~"^(spa|resort|water_park|swimming_pool|hot_spring)\$"][name~"termal|kaplıca|kaplica|ılıca|ilıca|thermal",i](around:30000,$a);
   nwr[railway~"^(station|halt)\$"](around:10000,$a);
   nwr[amenity=bus_station](around:30000,$a);
+  nwr[public_transport=station][bus=yes](around:30000,$a);
 );
 out center qt;
 ''', sn: 70)),
+      // 2) tesisler: haritadaki etiketlerden
       dene(() => _overpassGetir('''
-[out:json][timeout:40];
+[out:json][timeout:50];
 (
   nwr[landuse=quarry](around:3000,$a);
+  nwr[man_made~"^(mineshaft|adit|works|mast|tower)\$"](around:3000,$a);
+  nwr[industrial](around:3000,$a);
+  nwr[landuse=industrial][name](around:3000,$a);
   nwr[power=plant](around:20000,$a);
   node[power=generator]["generator:source"=wind](around:5000,$a);
-  nwr[landuse=landfill](around:5000,$a);
+  nwr[landuse~"^(landfill|brownfield)\$"](around:5000,$a);
+  nwr[amenity~"^(waste_disposal|recycling)\$"][recycling_type!=container](around:3000,$a);
   nwr[man_made=wastewater_plant](around:2000,$a);
   nwr[landuse=animal_keeping](around:1000,$a);
+  nwr[building~"^(cowshed|stable|sty|barn|farm_auxiliary)\$"][name](around:1000,$a);
   nwr[landuse=military](around:3000,$a);
+  nwr[military](around:3000,$a);
 );
+out center qt;
+''', sn: 70)),
+      // 3) adından: etiketi eksik ya da farklı yazılmış yerler (yol adları hariç)
+      dene(() => _overpassGetir('''
+[out:json][timeout:50];
+nwr[name~"${_adDesenSunucu()}",i][!highway][!"addr:street"](around:15000,$a);
 out center qt;
 ''', sn: 70)),
     ]);
-    final el = [...sonuclar[0], ...sonuclar[1]];
+    final el = [...sonuclar[0], ...sonuclar[1], ...sonuclar[2]];
     (String, String)? tur(Map t) {
       final am = t['amenity'], ad = trKucuk('${t['name:tr'] ?? t['name'] ?? ''}');
-      if (am == 'hospital') return ('hizmet', 'Hastane');
-      if (am == 'clinic' || am == 'doctors' || t['healthcare'] == 'centre') {
+      if (am == 'hospital' || t['healthcare'] == 'hospital') {
+        if (ad.contains('veteriner') || ad.contains('hayvan')) return ('hizmet', 'Veteriner');
+        return ('hizmet', 'Hastane');
+      }
+      if (am == 'pharmacy' || t['healthcare'] == 'pharmacy') return ('hizmet', 'Eczane');
+      if (am == 'veterinary') return ('hizmet', 'Veteriner');
+      if (am == 'police') return ('hizmet', 'Jandarma / polis');
+      if (am == 'post_office') return ('hizmet', 'PTT');
+      if (am == 'fire_station') return ('hizmet', 'İtfaiye');
+      if (am == 'bank') return ('hizmet', 'Banka');
+      if (am == 'university' || am == 'college') return ('hizmet', 'Üniversite');
+      if (am == 'clinic' || am == 'doctors' || const {'centre', 'clinic', 'doctor'}.contains(t['healthcare'])) {
         // İlçe Sağlık Müdürlüğü (ISM) gibi idari binalar muayene yeri değildir: ASM satırına yazılmaz
         final adHam = '${t['name:tr'] ?? t['name'] ?? ''}';
         if (ad.contains('müdürlü') || RegExp(r'\b(İSM|ISM)\b').hasMatch(adHam)) return null;
         return ('hizmet', 'Sağlık ocağı / ASM');
       }
-      if (am == 'school') return ('hizmet', 'Okul');
-      if (t['shop'] == 'supermarket' || t['shop'] == 'convenience') return ('hizmet', 'Market');
+      if (am == 'school' || am == 'kindergarten') return ('hizmet', 'Okul');
+      if (const {'supermarket', 'convenience', 'general', 'grocery', 'department_store', 'mall', 'wholesale'}
+          .contains(t['shop'])) {
+        return ('hizmet', 'Market');
+      }
       if (am == 'marketplace') return ('hizmet', 'Pazar yeri');
       if (am == 'fuel') return ('hizmet', 'Akaryakıt istasyonu');
       if (t['natural'] == 'hot_spring' || t['leisure'] == 'hot_spring') return ('hizmet', 'Kaplıca / termal');
@@ -3034,7 +3248,9 @@ out center qt;
         return ('hizmet', 'Kaplıca / termal');
       }
       if (t['railway'] == 'station' || t['railway'] == 'halt') return ('hizmet', 'Tren istasyonu');
-      if (am == 'bus_station') return ('hizmet', 'Otobüs terminali');
+      if (am == 'bus_station' || (t['public_transport'] == 'station' && t['bus'] == 'yes')) {
+        return ('hizmet', 'Otobüs terminali');
+      }
       if (t['highway'] == 'motorway_junction') return ('hizmet', 'Otoyol bağlantısı');
       if (t['landuse'] == 'quarry') return ('tesis', 'Maden / taş ocağı');
       if (t['power'] == 'plant') {
@@ -3064,16 +3280,33 @@ out center qt;
         if (k == 'geothermal') return ('tesis', 'Jeotermal santral');
         return ('tesis', 'Enerji santrali');
       }
-      if (t['power'] == 'generator') return ('tesis', 'Rüzgar türbini (RES)');
-      if (t['landuse'] == 'landfill') return ('tesis', 'Çöplük / döküm alanı');
+      if (t['power'] == 'generator') {
+        return t['generator:source'] == 'solar' ? ('tesis', 'Güneş enerjisi santrali (GES)') : ('tesis', 'Rüzgar türbini (RES)');
+      }
+      if (t['man_made'] == 'mineshaft' || t['man_made'] == 'adit' || t['industrial'] == 'mine') {
+        return ('tesis', 'Maden / taş ocağı');
+      }
+      if ((t['man_made'] == 'mast' || t['man_made'] == 'tower') &&
+          RegExp('communication|telecom|mobile|gsm').hasMatch('${t['tower:type'] ?? ''}${t['communication:mobile_phone'] ?? ''}${t['mast:type'] ?? ''}')) {
+        return ('tesis', 'Baz istasyonu / verici');
+      }
+      if (t['industrial'] == 'slaughterhouse') return ('tesis', 'Mezbaha / kesimhane');
+      if (t['industrial'] == 'scrap_yard' || t['amenity'] == 'recycling') return ('tesis', 'Hurda / geri dönüşüm');
+      if (t['amenity'] == 'waste_disposal') return ('tesis', 'Çöplük / döküm alanı');
+      if (t['industrial'] == 'concrete_plant' || t['industrial'] == 'asphalt_plant') return ('tesis', 'Beton / asfalt santrali');
+      if (t['military'] != null) return ('tesis', 'Askeri alan');
+      if (t['landuse'] == 'landfill' || t['landuse'] == 'brownfield') return ('tesis', 'Çöplük / döküm alanı');
       if (t['man_made'] == 'wastewater_plant') return ('tesis', 'Atık su arıtma tesisi');
       if (t['landuse'] == 'animal_keeping') return ('tesis', 'Hayvan çiftliği');
       if (t['landuse'] == 'military') return ('tesis', 'Askeri alan');
-      // ada göre (etiketi olmayanlar)
-      if (ad.contains('termal') || ad.contains('kaplıca') || ad.contains('kaplica')) return ('hizmet', 'Kaplıca / termal');
-      if (ad.contains('çiftliği') || ad.contains('besi') || ad.contains('tavukçuluk') || ad.contains('hindi')) {
-        return ('tesis', 'Hayvan çiftliği');
+      // ada göre (etiketi olmayan ya da farklı etiketlenmiş kayıtlar)
+      if (ad.isNotEmpty) {
+        for (final (re, grup, tur) in _adKurallari) {
+          if (re.hasMatch(ad)) return (grup, tur);
+        }
       }
+      // adı yoksa ve etiketi de bilinen bir tür değilse: sanayi alanı / fabrika
+      if (t['landuse'] == 'industrial' || t['industrial'] != null || t['man_made'] == 'works') return ('tesis', 'Fabrika');
       return null;
     }
 
@@ -3175,16 +3408,45 @@ out center qt;
   /// Köyün iklimi (Köy Özeti): son 10 yılın günlük ölçümlerinden ortalamalar.
   static Future<Map<String, dynamic>?> iklim(double lat, double lon) async {
     final son = DateTime.now().year - 1, ilk = son - 9;
-    final r = await http.get(Uri.parse('https://archive-api.open-meteo.com/v1/archive'
-        '?latitude=${lat.toStringAsFixed(4)}&longitude=${lon.toStringAsFixed(4)}'
-        '&start_date=$ilk-01-01&end_date=$son-12-31'
-        '&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,snowfall_sum&timezone=Europe%2FIstanbul'));
-    if (r.statusCode != 200) throw Exception('sunucu yanıtı ${r.statusCode}');
-    final d = (jsonDecode(r.body) as Map)['daily'] as Map;
-    final gun = (d['time'] as List).cast<String>();
-    final tmax = d['temperature_2m_max'] as List, tmin = d['temperature_2m_min'] as List;
-    final yag = d['precipitation_sum'] as List;
-    final kar = (d['snowfall_sum'] as List?) ?? const [];
+    List<String> gun;
+    List tmax, tmin, yag, kar;
+    var kaynak = 'Open-Meteo (ERA5)';
+    try {
+      final r = await http
+          .get(Uri.parse('https://archive-api.open-meteo.com/v1/archive'
+              '?latitude=${lat.toStringAsFixed(4)}&longitude=${lon.toStringAsFixed(4)}'
+              '&start_date=$ilk-01-01&end_date=$son-12-31'
+              '&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,snowfall_sum&timezone=Europe%2FIstanbul'))
+          .timeout(const Duration(seconds: 40));
+      if (r.statusCode != 200) throw Exception('sunucu yanıtı ${r.statusCode}');
+      final d = (jsonDecode(r.body) as Map)['daily'] as Map;
+      gun = (d['time'] as List).cast<String>();
+      tmax = d['temperature_2m_max'] as List;
+      tmin = d['temperature_2m_min'] as List;
+      yag = d['precipitation_sum'] as List;
+      kar = (d['snowfall_sum'] as List?) ?? const [];
+    } catch (_) {
+      // yedek: NASA POWER günlük verisi (sıcaklık, yağış; kar = kar olarak düşen yağış, mm su → cm kar ≈ ×1,43)
+      final r = await http
+          .get(Uri.parse('https://power.larc.nasa.gov/api/temporal/daily/point'
+              '?parameters=T2M_MAX,T2M_MIN,PRECTOTCORR,PRECSNOLAND&community=AG'
+              '&latitude=${lat.toStringAsFixed(4)}&longitude=${lon.toStringAsFixed(4)}'
+              '&start=${ilk}0101&end=${son}1231&format=JSON'))
+          .timeout(const Duration(seconds: 60));
+      if (r.statusCode != 200) throw Exception('sunucu yanıtı ${r.statusCode}');
+      final p = ((jsonDecode(r.body) as Map)['properties'] as Map)['parameter'] as Map;
+      final anahtarlar = ((p['T2M_MAX'] as Map).keys.cast<String>().toList())..sort();
+      num? v(String k, String g) {
+        final x = (p[k] as Map?)?[g];
+        return x is num && x > -900 ? x : null;
+      }
+      gun = [for (final g in anahtarlar) '${g.substring(0, 4)}-${g.substring(4, 6)}-${g.substring(6, 8)}'];
+      tmax = [for (final g in anahtarlar) v('T2M_MAX', g)];
+      tmin = [for (final g in anahtarlar) v('T2M_MIN', g)];
+      yag = [for (final g in anahtarlar) v('PRECTOTCORR', g)];
+      kar = [for (final g in anahtarlar) (v('PRECSNOLAND', g) == null ? null : v('PRECSNOLAND', g)! * 1.43)];
+      kaynak = 'NASA POWER';
+    }
     var karGun = 0, sicak35 = 0;
     double kisT = 0, yazT = 0, yagT = 0;
     var kisN = 0, yazN = 0, don = 0, yagN = 0;
@@ -3218,7 +3480,7 @@ out center qt;
       'sicak35': sicak35 / yil,
       'yagis': yagT / yil,
       'yillar': '$ilk–$son',
-      'kaynak': 'Open-Meteo (ERA5)',
+      'kaynak': kaynak,
     };
   }
 
@@ -3399,6 +3661,12 @@ out tags center qt;
     'Hayvancılık yapısı (ahır, ağıl)': 1000,
     'Çiftlik': 1000,
     'Atık su arıtma tesisi': 2000,
+    'Beton / asfalt santrali': 2000,
+    'Fabrika': 2000,
+    'Mezbaha / kesimhane': 2000,
+    'Hurda / geri dönüşüm': 1000,
+    'Akaryakıt / LPG depolama': 1000,
+    'Baz istasyonu / verici': 500,
     'Trafo merkezi': 3000,
     'Güneş enerjisi santrali (GES)': 3000,
     'Biyogaz / biyokütle santrali': 3000,
@@ -3458,12 +3726,27 @@ out tags center qt;
       ...yerler.map((m) =>
           '${(m['lon'] as double).toStringAsFixed(6)},${(m['lat'] as double).toStringAsFixed(6)}'),
     ].join(';');
-    final r = await http.get(
-        Uri.parse(
-            'https://router.project-osrm.org/table/v1/driving/$koordinat?sources=0&annotations=duration,distance'),
-        headers: {'User-Agent': 'TarlaAnaliz/1.0 (kisisel kullanim)'}).timeout(const Duration(seconds: 15));
-    if (r.statusCode != 200) throw Exception('sunucu yanıtı ${r.statusCode}');
-    final j = jsonDecode(r.body);
+    // yol süresi: iki ayrı yol tarifi sunucusu (biri yanıt vermezse diğeri)
+    Map? j;
+    Object? hata;
+    for (final adres in const [
+      'https://router.project-osrm.org/table/v1/driving/',
+      'https://routing.openstreetmap.de/routed-car/table/v1/driving/',
+    ]) {
+      try {
+        final r = await http.get(Uri.parse('$adres$koordinat?sources=0&annotations=duration,distance'),
+            headers: {'User-Agent': 'TarlaAnaliz/1.0 (kisisel kullanim)'}).timeout(const Duration(seconds: 20));
+        if (r.statusCode != 200) throw Exception('sunucu yanıtı ${r.statusCode}');
+        final x = jsonDecode(r.body);
+        if (x is Map && x['durations'] is List) {
+          j = x;
+          break;
+        }
+      } catch (e) {
+        hata = e;
+      }
+    }
+    if (j == null) throw Exception(hata ?? 'yol süresi alınamadı');
     final sure = (j['durations'] as List).first as List;
     final mesafe = (j['distances'] as List).first as List;
     for (var i = 0; i < yerler.length; i++) {
@@ -3496,6 +3779,35 @@ out tags center qt;
   static Future<(List<double?>, String)> _yukseklikler(List<LatLng> ll, String? googleAnahtar) async {
     final google = googleAnahtar != null && googleAnahtar.trim().isNotEmpty;
     if (google) {
+      try {
+        return await _yukseklikGoogle(ll, googleAnahtar);
+      } catch (_) {}
+    }
+    try {
+      return await _yukseklikAcik(ll);
+    } catch (_) {
+      return (await _yukseklikOpenMeteo(ll), 'Copernicus 90 m (Open-Meteo)');
+    }
+  }
+
+  /// Open-Meteo yükseklik servisi (yedek): 100'lük paketler.
+  static Future<List<double?>> _yukseklikOpenMeteo(List<LatLng> ll) async {
+    final z = <double?>[];
+    for (var i = 0; i < ll.length; i += 100) {
+      final p = ll.sublist(i, math.min(i + 100, ll.length));
+      final r = await http
+          .get(Uri.parse('https://api.open-meteo.com/v1/elevation'
+              '?latitude=${p.map((e) => e.latitude.toStringAsFixed(6)).join(',')}'
+              '&longitude=${p.map((e) => e.longitude.toStringAsFixed(6)).join(',')}'))
+          .timeout(const Duration(seconds: 20));
+      if (r.statusCode != 200) throw Exception('Open-Meteo yükseklik yanıtı ${r.statusCode}');
+      z.addAll(((jsonDecode(r.body) as Map)['elevation'] as List).map((e) => (e as num?)?.toDouble()));
+    }
+    return z;
+  }
+
+  static Future<(List<double?>, String)> _yukseklikGoogle(List<LatLng> ll, String? googleAnahtar) async {
+    {
       final z = <double?>[];
       for (var i = 0; i < ll.length; i += 200) {
         final parca = ll.sublist(i, math.min(i + 200, ll.length));
@@ -3514,6 +3826,9 @@ out tags center qt;
       }
       return (z, 'Google Elevation');
     }
+  }
+
+  static Future<(List<double?>, String)> _yukseklikAcik(List<LatLng> ll) async {
     Future<List<double?>> hepsi(String veri) async {
       final z = <double?>[];
       for (var i = 0; i < ll.length; i += 100) {

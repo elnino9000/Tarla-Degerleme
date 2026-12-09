@@ -98,10 +98,17 @@ class Gorunum3B {
       for (var ty = ty0; ty <= ty1; ty++) {
         isler.add(() async {
           try {
-            final r = await http
+            var r = await http
                 .get(Uri.parse(
                     'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/$z/$ty/$tx'))
-                .timeout(const Duration(seconds: 20));
+                .timeout(const Duration(seconds: 20))
+                .catchError((Object _) => http.Response('', 599));
+            if (r.statusCode != 200) {
+              // yedek uydu karosu
+              r = await http
+                  .get(Uri.parse('https://mt1.google.com/vt/lyrs=s&x=$tx&y=$ty&z=$z'))
+                  .timeout(const Duration(seconds: 20));
+            }
             if (r.statusCode != 200) return;
             final img = await _resim(r.bodyBytes);
             tuval.drawImage(img, Offset(tx * 256 - x0, ty * 256 - y0), Paint()..filterQuality = FilterQuality.medium);

@@ -54,13 +54,26 @@ class KoyOzeti {
   static const _ua = {'User-Agent': 'TarlaAnaliz/1.0 (kisisel uygulama)'};
 
   static Future<String?> _getir(String url, {int sn = 25}) async {
-    try {
-      final r = await http.get(Uri.parse(url), headers: _ua).timeout(Duration(seconds: sn));
-      if (r.statusCode != 200) return null;
-      return utf8.decode(r.bodyBytes, allowMalformed: true);
-    } catch (_) {
-      return null;
+    // geçici sunucu hatasında 2 sn sonra bir kez daha denenir (404 gibi kalıcı cevaplar tekrar sorulmaz)
+    for (var deneme = 0; deneme < 2; deneme++) {
+      try {
+        final r = await http.get(Uri.parse(url), headers: _ua).timeout(Duration(seconds: sn));
+        if (r.statusCode == 200) return utf8.decode(r.bodyBytes, allowMalformed: true);
+        if (r.statusCode < 500 && r.statusCode != 429) return null;
+      } catch (_) {}
+      if (deneme == 0) await Future.delayed(const Duration(seconds: 2));
     }
+    return null;
+  }
+
+  /// Haber araması: Google Haberler; yanıt vermez ya da boş dönerse Bing Haberler (aynı RSS biçimine çevrilir).
+  static Future<String?> _haberAra(String q) async {
+    final g = await _getir('https://news.google.com/rss/search?hl=tr&gl=TR&ceid=TR:tr&q=${Uri.encodeQueryComponent(q)}');
+    if (g != null && g.contains('<item>')) return g;
+    final b = await _getir('https://www.bing.com/news/search?q=${Uri.encodeQueryComponent(q)}&format=rss&setlang=tr&cc=TR');
+    if (b == null || !b.contains('<item>')) return g;
+    return b.replaceAll(RegExp(r'<News:Source>', caseSensitive: false), '<source>').replaceAll(
+        RegExp(r'</News:Source>', caseSensitive: false), '</source>');
   }
 
   static String _k(String s) => trKucuk(s);
@@ -425,7 +438,12 @@ class KoyOzeti {
   static const _kokenTr = [
     'muhacir', 'mübadil', 'mübadele', 'göçmen', 'yörük', 'türkmen', 'çerkez', 'çerkes', 'abaza', 'gürcü', 'boşnak',
     'arnavut', 'pomak', 'tatar', 'alevi', 'bektaşi', 'tahtacı', 'rum', 'ermeni', 'süryani', 'kürt', 'zaza', 'manav',
-    'çepni', 'laz', 'rumeli', 'balkan', 'kafkas', 'aşiret', 'oymak', 'iskân', 'iskan'
+    'çepni', 'laz', 'rumeli', 'balkan', 'kafkas', 'aşiret', 'oymak', 'iskân', 'iskan', 'avşar', 'afşar', 'karakeçili',
+    'sarıkeçili', 'kıpçak', 'oğuz', 'kayı', 'bayat', 'beydili', 'karapapak', 'terekeme', 'ahıska', 'kırım', 'dağıstan',
+    'çeçen', 'lezgi', 'oset', 'kabartay', 'kazak', 'özbek', 'uygur', 'kırgız', 'afgan', 'bulgaristan', 'yunanistan',
+    'selanik', 'makedon', 'kosova', 'sancak', 'arap', 'nusayri', 'yezidi', 'roman', 'çingene', 'kıbrıs', 'gacal',
+    'torlak', 'dobruca', 'tatarlar', 'boşnaklar', 'yörükler', 'türkmenler', 'göç etmiş', 'göç eden', 'yerleştiril',
+    'yerleşmiş', 'kurulmuş', 'kurucu', 'adını', 'aşireti', 'obası', 'cemaati', 'mezhep', 'caferi', 'şafi', 'hanefi'
   ];
   // İngilizce Vikipedi: anahtar kelime → Türkçe karşılığı (yorum değil, kelimenin karşılığı)
   static const _kokenEn = {
@@ -476,8 +494,7 @@ class KoyOzeti {
       }
     }
     // 3) Haber başlıkları: köy adı + köken kelimesi aynı başlıkta
-    final rss = await _getir('https://news.google.com/rss/search?hl=tr&gl=TR&ceid=TR:tr&q=${Uri.encodeQueryComponent(
-        '"$ad" $ilce (muhacir OR yörük OR çerkez OR pomak OR boşnak OR gürcü OR alevi OR manav OR türkmen OR mübadil)')}');
+    final rss = await _haberAra('"$ad" $ilce (muhacir OR yörük OR çerkez OR pomak OR boşnak OR gürcü OR alevi OR manav OR türkmen OR mübadil)');
     if (rss != null) {
       final koyKalibi = RegExp('(^|[^a-zçğıöşüâîû])${RegExp.escape(koyAd)}\\s?(köy|mahalle)');
       for (final m in RegExp(r'<item>([\s\S]*?)</item>').allMatches(rss)) {
@@ -907,9 +924,20 @@ out tags center qt;
   nwr[pipeline=substation][name](around:10000,$a);
   nwr[landuse=port][name](around:10000,$a);
   nwr[harbour][name](around:10000,$a);
+  nwr[man_made~"^(mineshaft|adit|works)\$"][name](around:10000,$a);
 );
 out tags center qt;
 ''', sn: 50);
+    // adından: etiketi eksik ya da farklı yazılmış tesisler (santral, ocak, fabrika, çiftlik, çöp sahası...)
+    List adla = const [];
+    try {
+      adla = await Analiz.overpassSorgu('''
+[out:json][timeout:45];
+nwr[name~"${Analiz.adDesenSunucu()}",i][!highway][!"addr:street"](around:10000,$a);
+out tags center qt;
+''', sn: 50);
+    } catch (_) {}
+    el.addAll(adla.where((e) => e is Map && Analiz.adlaSinifla('${(e['tags'] as Map?)?['name'] ?? ''}')?.$1 == 'tesis'));
     String tur(Map t) {
       if (t['power'] == 'plant') {
         final k = '${t['plant:source'] ?? t['generator:source'] ?? ''}';
@@ -935,6 +963,8 @@ out tags center qt;
       if (t['pipeline'] == 'substation' || _k('${t['name'] ?? ''}').contains('boru hatt')) return 'Boru hattı tesisi';
       if (t['landuse'] == 'quarry') return 'Maden / taş ocağı';
       if (t['landuse'] == 'port' || t['harbour'] != null || t['industrial'] == 'port') return 'Liman';
+      final adTur = Analiz.adlaSinifla('${t['name'] ?? ''}');
+      if (adTur != null && adTur.$1 == 'tesis') return adTur.$2;
       return 'Sanayi tesisi';
     }
 
@@ -1220,8 +1250,7 @@ out tags center qt;
           .where((w) => w.length >= 3 && !tur.contains(w))
           .toList();
       if (cekirdek.isEmpty) continue;
-      final x = await _getir('https://news.google.com/rss/search?hl=tr&gl=TR&ceid=TR:tr&q=${Uri.encodeQueryComponent(
-          '${cekirdek.join(' ')} baraj doluluk')}');
+      final x = await _haberAra('${cekirdek.join(' ')} baraj doluluk');
       if (x == null) continue;
       final simdi = DateTime.now();
       (DateTime, String, String, String, String)? enYeni;
@@ -1262,15 +1291,31 @@ out tags center qt;
 
   // ------------------------------------------------ haberler: yatırım, festival, afet, su
   // yatırım: sektör / tür listesi yok; her türlü yatırımı anlatan genel sözcükler
-  static final _yatirimIsaret = RegExp(r'yatırım|proje|temel(i)? at|temeli atıl|ihale|(^|\s)çed|kurulacak|kuruluyor|kurulması|'
-      r'yapılacak|yapılıyor|yapımı|inşa|hizmete gir|faaliyete|planlan|müjde|ruhsat|tesis|'
-      r'fabrika|üretime başla|kapasite artı');
+  static final _yatirimIsaret = RegExp(r'yatırım|proje|temel(i)? at|temeli atıl|temel atma|ihale|(^|\s)çed|kurulacak|kuruluyor|'
+      r'kurulması|kurulumu|kurulan|yapılacak|yapılıyor|yapımı|yapım işi|yapımına|inşa|inşaat|hizmete gir|hizmete açıl|'
+      r'faaliyete|planlan|müjde|ruhsat|izin verildi|onaylandı|onay çıktı|tesis|fabrika|üretime başla|kapasite|'
+      r'genişlet|modernizasyon|istihdam|organize sanayi|(^|\s)osb|sanayi bölge|sanayi sitesi|lojistik|depolama|'
+      r'imza atıldı|protokol|sözleşme imzala|kamulaştırma|imar planı|imar değişikliği|plan değişikliği|'
+      r'kentsel dönüşüm|toki|konut projesi|villa projesi|otel (projesi|inşaatı|yapılacak)|turizm (yatırım|merkezi|alanı)|'
+      r'santral|(^|\s)ges($|\s)|(^|\s)res($|\s)|(^|\s)hes($|\s)|güneş enerji|rüzgar enerji|maden|ocağı|'
+      r'yol çalışma|yol yapım|asfalt|köprü|tünel|baraj|gölet|sulama|kanal|liman|havalimanı|demiryolu|hızlı tren|'
+      r'otoyol|çevre yolu|duble yol|bölünmüş yol|doğal ?gaz|altyapı|kanalizasyon|içme suyu (hattı|projesi|deposu)|'
+      r'arıtma|okul (yapım|inşa)|hastane (yapım|inşa)|spor (salonu|tesisi)|millet bahçesi|sosyal tesis|'
+      r'seracılık|jeotermal sera|hayvancılık yatırım|besi (çiftliği|tesisi)|tavuk (çiftliği|kümesi)|kümes|'
+      r'soğuk hava|paketleme|zeytinyağı fabrika|un fabrika|şeker fabrika|yem fabrika|biyogaz|geri dönüşüm|'
+      r'katı atık|çöp (tesisi|sahası)|hafriyat|taş ocağı|kum ocağı|mermer ocağı|ruhsat sahası');
   // festival: tür listesi yok; etkinlik adını taşıyan genel sözcükler
-  static final _festival = RegExp(r'festival|şenli[kğ]|panayır|kermes');
+  static final _festival = RegExp(r'festival|şenli[kğ]|panayır|kermes|şölen|hasat (günü|günleri|şenli)|'
+      r'(^|\s)\w+ günleri($|\s)|güreşleri|yarışmaları|kültür ve sanat|yayla (şenliği|göçü|bayramı)|'
+      r'(kiraz|üzüm|bağ|zeytin|ceviz|kestane|elma|çilek|bal|kavun|karpuz|domates|biber|nar|incir|fındık|'
+      r'portakal|muz|lavanta|gül|lale) (bayramı|günleri|şenliği|festivali|hasadı)');
   // afet: tek kelime değil gerçek afet ifadeleri (ör. "Kaymakam Dolu" soyadı dolu yağışı sayılmaz)
-  static final _afet = RegExp(r'(^|\s)sel(de|e|den|i|in)?(\s|,|$)|sel bask|su bask|taşkın|heyelan|toprak kay|'
-      r'orman yangın|yangın çıktı|yangında|alevler|deprem|dolu yağ|dolu vurdu|doludan|dolu taneleri|'
-      r'fırtına|hortum|çığ düş|afet');
+  static final _afet = RegExp(r'(^|\s)sel(de|e|den|i|in|ler)?(\s|,|$)|sel bask|su bask|taşkın|heyelan|toprak kay|'
+      r'kaya düş|kaya parça|göçük|çökme|obruk|erozyon|orman yangın|anız yangın|örtü yangın|yangın çıktı|yangında|'
+      r'yangını söndür|alevler|alev alev|kül oldu|deprem|sarsıntı|artçı|dolu yağ|dolu vurdu|doludan|dolu taneleri|'
+      r'dolu zarar|zirai don|don vurdu|dondan|kırağı|fırtına|hortum|kasırga|tipi|kar fırtına|çığ|yıldırım düş|'
+      r'kuraklık|kuraklık zarar|sağanak|şiddetli yağış|su altında kal|ekinler zarar|mahsul zarar|tarım arazileri zarar|'
+      r'afet|felaket|afetzede|afad');
   static const _su = ['kuraklık', 'kurak', 'susuz', 'su kesinti', 'içme suyu', 'yeraltı suyu', 'kuyu', 'su sorunu', 'su sıkıntısı'];
 
   static String _duz(String s) => s
@@ -1290,7 +1335,7 @@ out tags center qt;
     final adGoster = koy.replaceAll(RegExp(r'\s*\(.*?\)'), '').replaceAll(RegExp(r'\s+(Köyü|Mahallesi)$'), '').trim();
     final yakin = (await _yakinYerler(lat, lon)).where((y) => y.$2 != koyAd).toList();
     Future<void> topla(String q) async {
-      final x = await _getir('https://news.google.com/rss/search?hl=tr&gl=TR&ceid=TR:tr&q=${Uri.encodeQueryComponent(q)}');
+      final x = await _haberAra(q);
       if (x == null) return;
       for (final m in RegExp(r'<item>([\s\S]*?)</item>').allMatches(x)) {
         final it = m.group(1)!;
@@ -1327,7 +1372,7 @@ out tags center qt;
     ]);
     final ilceHaberleri = <String>[];
     for (final q in ['"$ilce" $il', '"$ilce"']) {
-      final x = await _getir('https://news.google.com/rss/search?hl=tr&gl=TR&ceid=TR:tr&q=${Uri.encodeQueryComponent(q)}');
+      final x = await _haberAra(q);
       if (x == null) continue;
       for (final m in RegExp(r'<title>([\s\S]*?)</title>').allMatches(x).skip(1)) {
         ilceHaberleri.add(_duz(m.group(1)!));
