@@ -41,6 +41,8 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
     Su durumu Köy Özeti'nde tek satırdır: parsele en yakın adlı barajın haberdeki son doluluk oranı (kaynak ve tarihle).
     Uygulama "sulu / kurak" hükmü vermez, su haberleri listelenmez.
     Kaynak adları ekranda yazılmaz; her kutu / satır dokununca kaynağını açar (haberlerde tarih yazılır).
+    Büyük tesisler (10 km): santraller (tür ve güçle), adı kayıtlı sanayi alanları, maden ocakları, boru hattı
+    tesisleri, limanlar (OpenStreetMap) mutlaka gösterilir.
     İlçe geneli bilgi (ilçede üretim vb.) gösterilmez. Turizm: konaklama yerleri 10 km içinde en az 10 tane
     kayıtlıysa yazılır.
     Köy haberi sayılması için başlıkta köy adı "köyü / mahallesi" ile ya da ilçe / il adıyla birlikte geçmelidir

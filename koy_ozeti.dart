@@ -81,6 +81,7 @@ class KoyOzeti {
       _vikipedi(il, ilce, koy, koyAd).catchError((Object _) => <OzetKart>[]),
       _cografiIsaret(il, ilce, koyAd).catchError((Object _) => <OzetKart>[]),
       _cevre(lat, lon).catchError((Object _) => <OzetKart>[]),
+      _buyukTesisler(lat, lon).catchError((Object _) => <OzetKart>[]),
       _haberler(il, ilce, koy, koyAd).catchError((Object _) => <OzetKart>[]),
       _barajDoluluk(barajlar ?? const []).catchError((Object _) => <OzetKart>[]),
       _yemeIcme(lat, lon, googleAnahtar).catchError((Object _) => <OzetKart>[]),
@@ -94,7 +95,7 @@ class KoyOzeti {
     }
     // sıra: nüfus, köken, geçim, yatırım, turizm, meşhur yer, doğa, ürün, festival, afet, su, kişiler
     const sira = [
-      'SU DURUMU', 'NÜFUS', 'NEYLE BİLİNİR', 'KÖKENİ', 'GEÇİM', 'BÖLGEYE GELEN YATIRIM', 'TURİZM',
+      'SU DURUMU', 'NÜFUS', 'BÜYÜK TESİSLER', 'NEYLE BİLİNİR', 'KÖKENİ', 'GEÇİM', 'BÖLGEYE GELEN YATIRIM', 'TURİZM',
       'MEŞHUR YER', 'ÇEVREDEKİ DOĞA', 'MEŞHUR ÜRÜN', 'YEME İÇME', 'ULUSAL BASINDA',
       'FESTİVAL VE ŞENLİK', 'AFET', 'BURADA DOĞANLAR', 'İKLİM'
     ];
@@ -371,6 +372,84 @@ class KoyOzeti {
   }
 
   // ------------------------------------------------ OpenStreetMap: 10 km içi meşhur yer, doğa, turizm
+  /// Büyük tesisler (10 km): santraller (türü ve gücüyle), adı kayıtlı sanayi alanları, maden / taş ocakları,
+  /// boru hattı tesisleri, limanlar. Kaynak: OpenStreetMap.
+  static Future<List<OzetKart>> _buyukTesisler(double lat, double lon) async {
+    final a = '${lat.toStringAsFixed(6)},${lon.toStringAsFixed(6)}';
+    final el = await Analiz.overpassSorgu('''
+[out:json][timeout:45];
+(
+  nwr[power=plant](around:10000,$a);
+  nwr[landuse=industrial][name](around:10000,$a);
+  nwr[industrial][name](around:10000,$a);
+  nwr[landuse=quarry][name](around:10000,$a);
+  nwr[pipeline=substation][name](around:10000,$a);
+  nwr[landuse=port][name](around:10000,$a);
+  nwr[harbour][name](around:10000,$a);
+);
+out tags center qt;
+''', sn: 50);
+    String tur(Map t) {
+      if (t['power'] == 'plant') {
+        final k = '${t['plant:source'] ?? t['generator:source'] ?? ''}';
+        final ad = _k('${t['name'] ?? ''}');
+        final ana = k == 'coal' || k == 'lignite' || ad.contains('termik')
+            ? 'Termik santral${k == 'coal' ? ' (kömür)' : k == 'lignite' ? ' (linyit)' : ''}'
+            : k == 'gas' || ad.contains('doğalgaz')
+                ? 'Doğalgaz santrali'
+                : k == 'wind' || RegExp(r'(^|\s)res($|\s)').hasMatch(ad)
+                    ? 'Rüzgar santrali (RES)'
+                    : k == 'solar' || RegExp(r'(^|\s)ges($|\s)').hasMatch(ad)
+                        ? 'Güneş santrali (GES)'
+                        : k == 'hydro'
+                            ? 'Hidroelektrik santrali (HES)'
+                            : k == 'geothermal'
+                                ? 'Jeotermal santral'
+                                : const {'biogas', 'biomass', 'waste'}.contains(k)
+                                    ? 'Biyogaz / biyokütle santrali'
+                                    : 'Enerji santrali';
+        final guc = '${t['plant:output:electricity'] ?? ''}'.trim();
+        return guc.isEmpty ? ana : '$ana · $guc';
+      }
+      if (t['pipeline'] == 'substation' || _k('${t['name'] ?? ''}').contains('boru hatt')) return 'Boru hattı tesisi';
+      if (t['landuse'] == 'quarry') return 'Maden / taş ocağı';
+      if (t['landuse'] == 'port' || t['harbour'] != null || t['industrial'] == 'port') return 'Liman';
+      return 'Sanayi tesisi';
+    }
+
+    final l = <(double, String, String, String, bool)>[]; // km, ad, tür, url, santral mi
+    for (final e in el) {
+      if (e is! Map) continue;
+      final t = e['tags'] is Map ? Map<String, dynamic>.from(e['tags']) : <String, dynamic>{};
+      final c = e['center'] is Map ? e['center'] as Map : e;
+      final la = (c['lat'] as num?)?.toDouble(), lo = (c['lon'] as num?)?.toDouble();
+      if (la == null || lo == null) continue;
+      final ad = '${t['name:tr'] ?? t['name'] ?? ''}'.trim();
+      final santral = t['power'] == 'plant';
+      if (ad.isEmpty && !santral) continue;
+      l.add((Analiz.kmArasi(lat, lon, la, lo), ad, tur(t), 'https://www.openstreetmap.org/${e['type']}/${e['id']}', santral));
+    }
+    // aynı ad bir kez; santral kaydı sanayi kaydına üstün
+    l.sort((x, y) => x.$5 == y.$5 ? x.$1.compareTo(y.$1) : (x.$5 ? -1 : 1));
+    final gorulen = <String>{};
+    final secilen = <(double, String, String, String, bool)>[];
+    for (final x in l) {
+      final anahtar = x.$2.isEmpty ? '${x.$3}${x.$1.toStringAsFixed(1)}' : _k(x.$2);
+      if (!gorulen.add(anahtar)) continue;
+      secilen.add(x);
+    }
+    if (secilen.isEmpty) return [];
+    secilen.sort((x, y) => x.$1.compareTo(y.$1));
+    String kmYaz(double k) => k < 1 ? '${(k * 1000).round()} m' : '${k.toStringAsFixed(1).replaceAll('.', ',')} km';
+    return [
+      OzetKart('🏭', const Color(0xFFFF8A3D), 'BÜYÜK TESİSLER · 10 KM', 'Santraller ve sanayi',
+          satirlar: [
+            for (final x in secilen.take(10))
+              OzetSatir(x.$2.isEmpty ? x.$3.split(' · ').first : x.$2, alt: '${x.$3} · ${kmYaz(x.$1)}', url: x.$4)
+          ])
+    ];
+  }
+
   static Future<List<OzetKart>> _cevre(double lat, double lon) async {
     final a = '${lat.toStringAsFixed(6)},${lon.toStringAsFixed(6)}';
     final el = await Analiz.overpassSorgu('''
