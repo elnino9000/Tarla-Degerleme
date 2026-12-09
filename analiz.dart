@@ -1139,6 +1139,12 @@ class Analiz {
         hata: hata,
       ));
       try {
+        final komsu = await olc('yakinIlceler', _yakinIlceler(lat0, lon0, ilAd, ilceAd, m));
+        m.addAll(komsu);
+      } catch (e) {
+        teshis['yakinIlceHata'] = '$e';
+      }
+      try {
         await olc('rota', _rota(lat0, lon0, m));
       } catch (e) {
         hata('Araçla mesafe (OSRM) alınamadı, kuş uçuşu gösteriliyor: $e');
@@ -1213,27 +1219,39 @@ class Analiz {
           }
         }
       } catch (_) {}
-      // il: bütün ilçelerin toplamı değil, il merkezinin bulunduğu ilçenin nüfusu (TÜİK ilçe sayfası)
+      // il: bütün ilçelerin toplamı değil, şehir merkezini oluşturan merkez ilçelerin toplamı (TÜİK ilçe sayfaları)
       try {
         final ilM = m.where((x) => x['grup'] == 'il').toList();
-        String? merkezIlce;
-        if (ilM.isNotEmpty) {
-          final r = await http.get(
-              Uri.parse('https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=10&accept-language=tr'
-                  '&lat=${ilM.first['lat']}&lon=${ilM.first['lon']}'),
-              headers: const {'User-Agent': 'TarlaAnaliz/1.0 (kisisel)'}).timeout(const Duration(seconds: 15));
-          if (r.statusCode == 200) {
-            final ad = (jsonDecode(utf8.decode(r.bodyBytes))['address'] as Map?) ?? const {};
-            merkezIlce = (ad['county'] ?? ad['town'] ?? ad['city_district'] ?? ad['district']) as String?;
+        var adlar = _merkezIlceler[_slug(ilAd)];
+        if (adlar == null) {
+          String? merkezIlce;
+          if (ilM.isNotEmpty) {
+            final r = await http.get(
+                Uri.parse('https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=10&accept-language=tr'
+                    '&lat=${ilM.first['lat']}&lon=${ilM.first['lon']}'),
+                headers: const {'User-Agent': 'TarlaAnaliz/1.0 (kisisel)'}).timeout(const Duration(seconds: 15));
+            if (r.statusCode == 200) {
+              final ad = (jsonDecode(utf8.decode(r.bodyBytes))['address'] as Map?) ?? const {};
+              merkezIlce = (ad['county'] ?? ad['town'] ?? ad['city_district'] ?? ad['district']) as String?;
+            }
           }
+          adlar = [if (merkezIlce != null && merkezIlce.trim().isNotEmpty && _slug(merkezIlce) != 'merkez') merkezIlce];
+          if (adlar.isEmpty) adlar = ['Merkez'];
         }
-        Map<String, dynamic>? t;
-        if (merkezIlce != null && merkezIlce.trim().isNotEmpty) t = await _ilceNufusTuik(ilAd, merkezIlce);
-        t ??= await _ilceNufusTuik(ilAd, 'Merkez');
-        if (t != null) {
-          t.remove('liste');
-          t['merkezIlce'] = (merkezIlce == null || _slug(merkezIlce) == 'merkez') ? 'Merkez' : merkezIlce;
-          s['ilNufus'] = t;
+        final sonuc = await Future.wait([for (final a in adlar) _ilceNufusTuik(ilAd, a).catchError((Object _) => null)]);
+        if (sonuc.every((x) => x != null)) {
+          var top = 0;
+          var yil = 9999;
+          for (final x in sonuc) {
+            top += (x!['nufus'] as num).toInt();
+            yil = math.min(yil, int.tryParse('${x['yil']}') ?? 9999);
+          }
+          s['ilNufus'] = {
+            'nufus': top,
+            'yil': yil == 9999 ? '' : '$yil',
+            'merkezIlce': adlar.join(', '),
+            'adet': adlar.length,
+          };
         }
       } catch (_) {}
       if (s['ilceNufus'] == null) try {
@@ -2035,6 +2053,99 @@ class Analiz {
     if (yillar.isEmpty) return null;
     final son = yillar.keys.reduce(math.max);
     return {'nufus': yillar[son], 'yil': '$son', 'kaynak': 'TÜİK ADNKS (nufusune.com)', 'url': url};
+  }
+
+  /// Büyükşehirlerde şehir merkezini oluşturan merkez ilçeler (diğer illerde "Merkez" ilçe).
+  static const Map<String, List<String>> _merkezIlceler = {
+    'adana': ['Seyhan', 'Yüreğir', 'Çukurova', 'Sarıçam'],
+    'ankara': ['Altındağ', 'Çankaya', 'Etimesgut', 'Gölbaşı', 'Keçiören', 'Mamak', 'Pursaklar', 'Sincan', 'Yenimahalle'],
+    'antalya': ['Aksu', 'Döşemealtı', 'Kepez', 'Konyaaltı', 'Muratpaşa'],
+    'aydin': ['Efeler'],
+    'balikesir': ['Altıeylül', 'Karesi'],
+    'bursa': ['Osmangazi', 'Nilüfer', 'Yıldırım'],
+    'denizli': ['Merkezefendi', 'Pamukkale'],
+    'diyarbakir': ['Bağlar', 'Kayapınar', 'Sur', 'Yenişehir'],
+    'erzurum': ['Aziziye', 'Palandöken', 'Yakutiye'],
+    'eskisehir': ['Odunpazarı', 'Tepebaşı'],
+    'gaziantep': ['Şahinbey', 'Şehitkamil'],
+    'hatay': ['Antakya', 'Defne'],
+    'izmir': ['Balçova', 'Bayraklı', 'Bornova', 'Buca', 'Çiğli', 'Gaziemir', 'Güzelbahçe', 'Karabağlar', 'Karşıyaka',
+      'Konak', 'Narlıdere'],
+    'kahramanmaras': ['Dulkadiroğlu', 'Onikişubat'],
+    'kayseri': ['Kocasinan', 'Melikgazi', 'Talas'],
+    'kocaeli': ['İzmit'],
+    'konya': ['Karatay', 'Meram', 'Selçuklu'],
+    'malatya': ['Battalgazi', 'Yeşilyurt'],
+    'manisa': ['Şehzadeler', 'Yunusemre'],
+    'mardin': ['Artuklu'],
+    'mersin': ['Akdeniz', 'Mezitli', 'Toroslar', 'Yenişehir'],
+    'mugla': ['Menteşe'],
+    'ordu': ['Altınordu'],
+    'sakarya': ['Adapazarı', 'Arifiye', 'Erenler', 'Serdivan'],
+    'samsun': ['Atakum', 'Canik', 'İlkadım', 'Tekkeköy'],
+    'sanliurfa': ['Eyyübiye', 'Haliliye', 'Karaköprü'],
+    'tekirdag': ['Süleymanpaşa'],
+    'trabzon': ['Ortahisar'],
+    'van': ['Edremit', 'İpekyolu', 'Tuşba'],
+  };
+
+  /// Yakındaki önemli ilçeler: 60 km içindeki ilçe merkezlerinden nüfusu (TÜİK) en az 50.000 olanlar,
+  /// en yakın 4 tanesi. Parselin kendi ilçesi ve zaten listede olanlar alınmaz.
+  static Future<List<Map<String, dynamic>>> _yakinIlceler(
+      double lat, double lon, String ilAd, String ilceAd, List<Map<String, dynamic>> mevcut) async {
+    final el = await _overpassGetir('''
+[out:json][timeout:40];
+rel(around:60000,$lat,$lon)[boundary=administrative][admin_level=6][name];
+out tags;
+node(around:60000,$lat,$lon)[place~"^(city|town)\$"][name];
+out;
+''', sn: 45);
+    final ilceAdlari = <String>{};
+    final adaylar = <Map<String, dynamic>>[];
+    for (final e in el) {
+      if (e is! Map) continue;
+      final ad = '${(e['tags'] as Map?)?['name'] ?? ''}'.trim();
+      if (ad.isEmpty) continue;
+      if (e['type'] == 'relation') ilceAdlari.add(_slug(ad));
+    }
+    final haric = {_slug(ilceAd), _slug(ilAd), for (final x in mevcut) _slug('${x['ad']}')};
+    for (final e in el) {
+      if (e is! Map || e['type'] != 'node') continue;
+      final ad = '${(e['tags'] as Map?)?['name'] ?? ''}'.trim();
+      final sl = _slug(ad);
+      if (!ilceAdlari.contains(sl) || haric.contains(sl)) continue;
+      final la = (e['lat'] as num).toDouble(), lo = (e['lon'] as num).toDouble();
+      adaylar.add({'ad': ad, 'lat': la, 'lon': lo, 'kusM': _kmArasi(lat, lon, la, lo) * 1000});
+      haric.add(sl);
+    }
+    adaylar.sort((a, b) => (a['kusM'] as double).compareTo(b['kusM'] as double));
+    final sonuc = <Map<String, dynamic>>[];
+    for (final a in adaylar.take(8)) {
+      if (sonuc.length >= 4) break;
+      // ilçenin bağlı olduğu il (Nominatim)
+      String? il;
+      try {
+        final r = await http.get(
+            Uri.parse('https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=8&accept-language=tr'
+                '&lat=${a['lat']}&lon=${a['lon']}'),
+            headers: const {'User-Agent': 'TarlaAnaliz/1.0 (kisisel)'}).timeout(const Duration(seconds: 15));
+        if (r.statusCode == 200) {
+          final adr = (jsonDecode(utf8.decode(r.bodyBytes))['address'] as Map?) ?? const {};
+          il = (adr['province'] ?? adr['state']) as String?;
+        }
+      } catch (_) {}
+      await Future.delayed(const Duration(milliseconds: 1100));
+      if (il == null) continue;
+      il = il.replaceAll(RegExp(r'\s*(İli|ili)\s*$'), '').trim();
+      Map<String, dynamic>? n;
+      try {
+        n = await _ilceNufusTuik(il, a['ad'] as String);
+      } catch (_) {}
+      final nufus = (n?['nufus'] as num?)?.toInt();
+      if (nufus == null || nufus < 50000) continue;
+      sonuc.add({...a, 'grup': 'komsuIlce', 'il': il, 'nufus': nufus, 'nufusYil': n!['yil']});
+    }
+    return sonuc;
   }
 
   /// İlçe nüfusu: TÜİK ADNKS (nufusune.com ilçe sayfası), en güncel yıl.

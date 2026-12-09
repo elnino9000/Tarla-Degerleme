@@ -2116,16 +2116,22 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
           : grup == 'il'
               ? ((a['ilNufus'] as Map?)?['merkezIlce'] != null ? a['ilNufus'] as Map? : null)
               : null;
-  String nufusTuru(String grup) => grup == 'ilce'
-      ? 'ilçe nüfusu'
-      : grup == 'il'
-          ? (a['ilNufus'] is Map && (a['ilNufus'] as Map)['merkezIlce'] != null
-              ? '${(a['ilNufus'] as Map)['merkezIlce'] == 'Merkez' ? 'merkez ilçe' : '${(a['ilNufus'] as Map)['merkezIlce']} (merkez ilçe)'} nüfusu'
-              : 'merkez nüfusu')
-          : 'nüfus';
+  String nufusTuru(String grup) {
+    if (grup == 'ilce' || grup == 'komsuIlce') return 'ilçe nüfusu';
+    if (grup != 'il') return 'nüfus';
+    final n = a['ilNufus'] as Map?;
+    final adet = (n?['adet'] as num?)?.toInt() ?? 1;
+    if (adet > 1) return 'şehir merkezi ($adet merkez ilçe) nüfusu';
+    final ad = '${n?['merkezIlce'] ?? ''}';
+    return ad.isEmpty || ad == 'Merkez' ? 'merkez ilçe nüfusu' : '$ad (merkez ilçe) nüfusu';
+  }
   for (final m in (a['merkezler'] as List? ?? const [])) {
     final grup = '${m['grup']}';
-    final n = (grup == 'koy' && seri.length >= 2) ? null : nufusOf(grup);
+    final n = grup == 'komsuIlce'
+        ? {'nufus': m['nufus'], 'yil': m['nufusYil']}
+        : (grup == 'koy' && seri.length >= 2)
+            ? null
+            : nufusOf(grup);
     final uz = m['yolM'] != null
         ? '${mesafe(m['yolM'])} (araçla ${sure(m['dk'])})'
         : '${mesafe(m['kusM'])} kuş uçuşu';
