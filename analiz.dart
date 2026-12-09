@@ -1149,6 +1149,13 @@ class Analiz {
       } catch (e) {
         hata('Araçla mesafe (OSRM) alınamadı, kuş uçuşu gösteriliyor: $e');
       }
+      // yakın ilçe: kuş uçuşu yakın ama karayoluyla çok uzak olanlar (deniz / körfez arkası) alınmaz;
+      // yol uzaklığı ölçülemediyse de alınmaz
+      m.removeWhere((x) =>
+          x['grup'] == 'komsuIlce' &&
+          ((x['yolM'] as num?) == null ||
+              (x['yolM'] as num) > 75000 ||
+              (x['yolM'] as num) > (x['kusM'] as num) * 1.8));
       s['merkezler'] = m;
       // köy yerleşiminin başladığı yer: parselden köy merkezine doğru tapuya sor
       final koyM = m.where((x) => x['grup'] == 'koy').toList();
@@ -1235,10 +1242,14 @@ class Analiz {
               merkezIlce = (ad['county'] ?? ad['town'] ?? ad['city_district'] ?? ad['district']) as String?;
             }
           }
-          adlar = [if (merkezIlce != null && merkezIlce.trim().isNotEmpty && _slug(merkezIlce) != 'merkez') merkezIlce];
+          adlar = [if (merkezIlce != null && merkezIlce.trim().isNotEmpty && !_slug(merkezIlce).contains('merkez')) merkezIlce];
           if (adlar.isEmpty) adlar = ['Merkez'];
         }
-        final sonuc = await Future.wait([for (final a in adlar) _ilceNufusTuik(ilAd, a).catchError((Object _) => null)]);
+        var sonuc = await Future.wait([for (final a in adlar) _ilceNufusTuik(ilAd, a).catchError((Object _) => null)]);
+        if (sonuc.any((x) => x == null) && _merkezIlceler[_slug(ilAd)] == null && adlar.first != 'Merkez') {
+          adlar = ['Merkez'];
+          sonuc = [await _ilceNufusTuik(ilAd, 'Merkez').catchError((Object _) => null)];
+        }
         if (sonuc.every((x) => x != null)) {
           var top = 0;
           var yil = 9999;

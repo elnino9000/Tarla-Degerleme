@@ -762,9 +762,13 @@ class _AnaSayfaState extends State<AnaSayfa> {
   }
 
   Future<void> _ilSec() => _sec('İl', Tkgm.iller, (s) {
+        // yeni il seçilince diğer kutular temizlenir
         _il = s;
         _ilce = null;
         _mahalle = null;
+        _ada.clear();
+        _parsel.clear();
+        _fiyat.clear();
       }, sonra: _ilceSec);
 
   Future<void> _ilceSec() => _sec('İlçe', () => Tkgm.ilceler(_il!.id), (s) {
@@ -1057,10 +1061,20 @@ class SecimListesi extends StatefulWidget {
 
 class _SecimListesiState extends State<SecimListesi> {
   String _ara = '';
+  // Türkçe harf farkı aramayı engellemesin: ı/i, ş/s, ğ/g, ü/u, ö/o, ç/c, â/a aynı sayılır
+  static String _sade(String s) {
+    const d = {'ı': 'i', 'İ': 'i', 'I': 'i', 'ş': 's', 'Ş': 's', 'ğ': 'g', 'Ğ': 'g', 'ü': 'u', 'Ü': 'u',
+      'ö': 'o', 'Ö': 'o', 'ç': 'c', 'Ç': 'c', 'â': 'a', 'Â': 'a', 'î': 'i', 'û': 'u'};
+    final b = StringBuffer();
+    for (final c in s.split('')) {
+      b.write(d[c] ?? c.toLowerCase());
+    }
+    return b.toString();
+  }
   @override
   Widget build(BuildContext context) {
     final filtre = widget.liste
-        .where((e) => trKucuk(e.ad).contains(trKucuk(_ara)))
+        .where((e) => _sade(e.ad).contains(_sade(_ara)))
         .toList();
     return SafeArea(
       child: Padding(
