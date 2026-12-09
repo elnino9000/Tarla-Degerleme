@@ -634,9 +634,7 @@ class _OnemliYerlerKarti extends StatelessWidget {
                           ? Icons.factory_rounded
                           : tur.startsWith('Otoyol')
                               ? Icons.add_road_rounded
-                              : tur.startsWith('Tren')
-                                  ? Icons.train_rounded
-                                  : Icons.account_balance_rounded;
+                              : Icons.account_balance_rounded;
           renk = tur.startsWith('Turizm') ? kKehribar : kMavi;
           break;
         case 'ozel':
@@ -2168,9 +2166,7 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
               : grup == 'bolge'
                   ? ('${m['etiket']}'.startsWith('Otoyol')
                       ? Icons.add_road_rounded
-                      : '${m['etiket']}'.startsWith('Tren')
-                          ? Icons.train_rounded
-                          : '${m['etiket']}'.startsWith('Havalimanı')
+                      : '${m['etiket']}'.startsWith('Havalimanı')
                               ? Icons.flight_rounded
                               : Icons.place_rounded)
                   : Icons.location_city_rounded,

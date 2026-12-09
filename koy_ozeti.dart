@@ -93,7 +93,6 @@ class KoyOzeti {
       _kokenAra(il, ilce, koy, koyAd).catchError((Object _) => <OzetKart>[]),
       _koydeNeVar(koyLat ?? lat, koyLon ?? lon).catchError((Object _) => <OzetKart>[]),
       _arazi(koyAd, koyLat ?? lat, koyLon ?? lon).catchError((Object _) => <OzetKart>[]),
-      _isletmeler(koyLat ?? lat, koyLon ?? lon, googleAnahtar).catchError((Object _) => <OzetKart>[]),
     ]);
 
     final nufus = _nufus(koyNufus);
@@ -123,7 +122,7 @@ class KoyOzeti {
     }
     // sıra: nüfus, köken, geçim, yatırım, turizm, meşhur yer, doğa, ürün, festival, afet, su, kişiler
     const sira = [
-      'SU DURUMU', 'NÜFUS', 'KÖYÜN ARAZİSİ', 'KÖKENİ', 'KÖYDE NE VAR', 'İŞLETMELER', 'BÜYÜK TESİSLER', 'NEYLE BİLİNİR', 'GEÇİM', 'BÖLGEYE GELEN YATIRIM', 'TURİZM',
+      'SU DURUMU', 'NÜFUS', 'KÖYÜN ARAZİSİ', 'KÖKENİ', 'KÖYDE NE VAR', 'BÜYÜK TESİSLER', 'NEYLE BİLİNİR', 'GEÇİM', 'BÖLGEYE GELEN YATIRIM', 'TURİZM',
       'MEŞHUR YER', 'ÇEVREDEKİ DOĞA', 'MEŞHUR ÜRÜN', 'YEME İÇME',
       'FESTİVAL VE ŞENLİK', 'AFET', 'BURADA DOĞANLAR', 'İKLİM'
     ];
@@ -621,68 +620,6 @@ out geom;
       if (ayni(h.first, h.last) && h.length >= 4) sonuc.add(h);
     }
     return sonuc;
-  }
-
-  // ------------------------------------------------ işletmeler: köy merkezine 1,5 km (Google Haritalar kayıtları)
-  static const _isletmeTur = {
-    'Market / bakkal': ['grocery_store', 'supermarket', 'convenience_store'],
-    'Kahvehane / kafe': ['cafe', 'coffee_shop'],
-    'Lokanta': ['restaurant'],
-    'Fırın': ['bakery'],
-    'Eczane': ['pharmacy'],
-    'Akaryakıt': ['gas_station'],
-    'Oto tamir': ['car_repair'],
-    'Hırdavat': ['hardware_store'],
-    'Konaklama': ['lodging'],
-  };
-
-  static Future<List<OzetKart>> _isletmeler(double lat, double lon, String? anahtar) async {
-    if (anahtar == null || anahtar.trim().isEmpty) return [];
-    Future<(String, int)?> say(String ad, List<String> turler) async {
-      try {
-        final r = await http
-            .post(Uri.parse('https://places.googleapis.com/v1/places:searchNearby'),
-                headers: {
-                  'Content-Type': 'application/json',
-                  'X-Goog-Api-Key': anahtar.trim(),
-                  'X-Goog-FieldMask': 'places.id,places.businessStatus',
-                },
-                body: jsonEncode({
-                  'includedTypes': turler,
-                  'maxResultCount': 20,
-                  'locationRestriction': {
-                    'circle': {
-                      'center': {'latitude': lat, 'longitude': lon},
-                      'radius': 1500.0
-                    }
-                  }
-                }))
-            .timeout(const Duration(seconds: 20));
-        if (r.statusCode != 200) return null;
-        final l = (jsonDecode(utf8.decode(r.bodyBytes))['places'] as List?) ?? const [];
-        final acik = l.where((p) => p is Map && p['businessStatus'] != 'CLOSED_PERMANENTLY').length;
-        return (ad, acik);
-      } catch (_) {
-        return null;
-      }
-    }
-
-    final sonuc = (await Future.wait([for (final e in _isletmeTur.entries) say(e.key, e.value)]))
-        .whereType<(String, int)>()
-        .where((x) => x.$2 > 0)
-        .toList()
-      ..sort((a, b) => b.$2.compareTo(a.$2));
-    if (sonuc.isEmpty) return [];
-    String adet(int n) => n >= 20 ? '20+' : '$n';
-    final enCok = sonuc.first.$2;
-    final toplam = sonuc.fold<int>(0, (a, b) => a + b.$2);
-    return [
-      OzetKart('🏪', const Color(0xFFFF9F43), 'İŞLETMELER · 1,5 KM',
-          '${sonuc.any((x) => x.$2 >= 20) ? '$toplam+' : '$toplam'} kayıtlı işletme',
-          aciklama: 'Köy merkezine 1,5 km içinde',
-          url: 'https://www.google.com/maps/search/i%C5%9Fletme/@$lat,$lon,15z',
-          cubuklar: [for (final x in sonuc) (x.$1, x.$2 / enCok, adet(x.$2), null)])
-    ];
   }
 
   // ------------------------------------------------ köyde ne var: köy merkezine 1,5 km içinde (OpenStreetMap)

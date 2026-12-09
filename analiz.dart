@@ -1111,8 +1111,6 @@ class Analiz {
           tur = 'Organize sanayi';
         } else if (t['highway'] == 'motorway_junction') {
           tur = 'Otoyol bağlantısı';
-        } else if (t['railway'] == 'station') {
-          tur = 'Tren istasyonu';
         } else if (t['tourism'] != null || t['historic'] != null) {
           tur = 'Tarihi / turistik yer';
         }
@@ -1946,7 +1944,6 @@ class Analiz {
       'Liman / feribot': 1,
       'Organize sanayi': 1,
       'Otoyol bağlantısı': 1,
-      'Tren istasyonu': 1,
     };
     final sayac = <String, int>{};
     for (final o in ozel) {
@@ -2496,8 +2493,6 @@ nwr[landuse=industrial][name~"Organize|OSB",i](around:60000,$a);
 out tags center qt;
 node[highway=motorway_junction](around:60000,$a);
 out qt;
-nwr[railway=station][station!=subway][!"disused:railway"](around:80000,$a);
-out center qt;
 ''';
   }
 
