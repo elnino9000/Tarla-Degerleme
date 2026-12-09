@@ -518,7 +518,6 @@ class Analiz {
     'https://overpass-api.de/api/interpreter',
     'https://overpass.kumi.systems/api/interpreter',
     'https://overpass.private.coffee/api/interpreter',
-    'https://overpass.osm.jp/api/interpreter',
   ];
   static const _asfaltTur = {
     'motorway', 'trunk', 'primary', 'secondary', 'tertiary',
@@ -2713,6 +2712,67 @@ out qt;
     }
   }
 
+  /// Harita (Overpass) sunucularının hepsi yanıt vermezse yedek: Photon adres arama servisinde parselin çevresinde
+  /// adıyla arama. Sonuçlar Overpass kaydı biçimine çevrilir (etiket + konum); en çok [km] uzaklıktakiler alınır.
+  static Future<List> photonYakin(List<String> kelimeler, double lat, double lon, double km) async {
+    final sonuc = <Map<String, dynamic>>[];
+    final gorulen = <String>{};
+    for (var i = 0; i < kelimeler.length; i += 4) {
+      await Future.wait([
+        for (final k in kelimeler.skip(i).take(4))
+          () async {
+            try {
+              final r = await http
+                  .get(
+                      Uri.https('photon.komoot.io', '/api/', {
+                        'q': k,
+                        'lat': '$lat',
+                        'lon': '$lon',
+                        'limit': '30',
+                        'location_bias_scale': '0.1',
+                        'zoom': '12',
+                      }),
+                      headers: const {'User-Agent': 'TarlaAnaliz/1.0 (kisisel)'})
+                  .timeout(const Duration(seconds: 20));
+              if (r.statusCode != 200) return;
+              for (final f in ((jsonDecode(utf8.decode(r.bodyBytes))['features'] as List?) ?? const [])) {
+                if (f is! Map) continue;
+                final c = f['geometry']?['coordinates'];
+                final p = f['properties'] as Map? ?? const {};
+                if (c is! List || c.length < 2) continue;
+                final la = (c[1] as num).toDouble(), lo = (c[0] as num).toDouble();
+                if (_kmArasi(lat, lon, la, lo) > km) continue;
+                final kimlik = '${p['osm_type']}${p['osm_id']}';
+                if (!gorulen.add(kimlik)) continue;
+                sonuc.add({
+                  'type': p['osm_type'] == 'N' ? 'node' : (p['osm_type'] == 'W' ? 'way' : 'relation'),
+                  'id': p['osm_id'],
+                  'lat': la,
+                  'lon': lo,
+                  'tags': {
+                    if (p['name'] != null) 'name': p['name'],
+                    if (p['osm_key'] != null && p['osm_value'] != null) '${p['osm_key']}': p['osm_value'],
+                  },
+                });
+              }
+            } catch (_) {}
+          }()
+      ]);
+    }
+    return sonuc;
+  }
+
+  /// Yedek aramada kullanılan Türkçe arama sözcükleri (hizmetler ve tesisler).
+  static const photonHizmetTesis = [
+    'hastane', 'devlet hastanesi', 'sağlık ocağı', 'aile sağlığı merkezi', 'eczane', 'okul', 'ilkokul', 'ortaokul',
+    'lise', 'anaokulu', 'üniversite', 'market', 'bakkal', 'migros', 'bim', 'a101', 'şok', 'pazar yeri', 'petrol',
+    'akaryakıt', 'opet', 'shell', 'termal', 'kaplıca', 'ılıca', 'otogar', 'terminal', 'tren istasyonu', 'jandarma',
+    'karakol', 'ptt', 'veteriner', 'itfaiye', 'taş ocağı', 'maden', 'kum ocağı', 'santral', 'termik santral', 'ges',
+    'res', 'hes', 'biyogaz', 'fabrika', 'çimento', 'hazır beton', 'asfalt plent', 'organize sanayi', 'çöp',
+    'katı atık', 'arıtma', 'mezbaha', 'tavuk çiftliği', 'besi çiftliği', 'hayvan çiftliği', 'kümes', 'askeri',
+    'kışla', 'hurda', 'lpg', 'baz istasyonu', 'trafo',
+  ];
+
   static Future<List> overpassSorgu(String sorgu, {int sn = 15}) => _overpassGetir(sorgu, sn: sn);
   static double kmArasi(double a1, double o1, double a2, double o2) => _kmArasi(a1, o1, a2, o2);
 
@@ -3147,6 +3207,7 @@ out geom($bb) qt;
     final a = '${lat.toStringAsFixed(6)},${lon.toStringAsFixed(6)}';
     // iki hafif sorgu, aynı anda (ada göre arama yapılmaz: sunucuyu çok yoruyor)
     // harita sunucusu yoğunken bu sorgular 1 dakikayı bulabiliyor: süre dolarsa bir kez daha denenir
+    var basarisiz = 0;
     Future<List> dene(Future<List> Function() f) async {
       try {
         return await f();
@@ -3155,6 +3216,7 @@ out geom($bb) qt;
         try {
           return await f();
         } catch (_) {
+          basarisiz++;
           return <dynamic>[];
         }
       }
@@ -3212,6 +3274,12 @@ out center qt;
 ''', sn: 70)),
     ]);
     final el = [...sonuclar[0], ...sonuclar[1], ...sonuclar[2]];
+    // harita sunucularının hepsi yanıt vermediyse: yedek arama (adıyla, 30 km)
+    if (basarisiz >= 2) {
+      try {
+        el.addAll(await photonYakin(photonHizmetTesis, lat, lon, 30));
+      } catch (_) {}
+    }
     (String, String)? tur(Map t) {
       final am = t['amenity'], ad = trKucuk('${t['name:tr'] ?? t['name'] ?? ''}');
       if (am == 'hospital' || t['healthcare'] == 'hospital') {

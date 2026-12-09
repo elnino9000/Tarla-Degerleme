@@ -855,7 +855,7 @@ out geom;
   nwr[leisure~"^(park|playground|pitch|sports_centre)\$"](around:1500,$a);
 );
 out tags center qt;
-''', sn: 35);
+''', sn: 35).catchError((Object _) => Analiz.photonYakin(const ['okul', 'cami', 'sağlık ocağı', 'eczane', 'kahvehane', 'kahve', 'market', 'bakkal', 'fırın', 'kasap', 'ptt', 'muhtarlık', 'plaj', 'iskele', 'park', 'lokanta', 'akaryakıt'], lat, lon, 1.5));
     String? tur(Map t) {
       final am = t['amenity'];
       if (am == 'school') return 'Okul';
@@ -927,7 +927,11 @@ out tags center qt;
   nwr[man_made~"^(mineshaft|adit|works)\$"][name](around:10000,$a);
 );
 out tags center qt;
-''', sn: 50);
+''', sn: 50).catchError((Object _) async => [
+          // yedek aramada yalnızca adı tesis olanlar (hastane, market vb. bu karta girmez)
+          for (final e in await Analiz.photonYakin(Analiz.photonHizmetTesis, lat, lon, 10))
+            if (Analiz.adlaSinifla('${(e['tags'] as Map?)?['name'] ?? ''}')?.$1 == 'tesis') e
+        ]);
     // adından: etiketi eksik ya da farklı yazılmış tesisler (santral, ocak, fabrika, çiftlik, çöp sahası...)
     List adla = const [];
     try {
