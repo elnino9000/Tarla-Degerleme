@@ -27,7 +27,6 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'analiz.dart';
 import 'gorunum3b.dart';
-import 'konum3b.dart';
 import 'koy_ozeti.dart';
 
 void main() {
@@ -4373,21 +4372,6 @@ Widget _afisSatir(Bilgi b) => Padding(
       if (nufusVar && nSeri.length >= 2) _afisNufus(nSeri, sira: nufusSirasiYazi(a)),
       if (konum.isNotEmpty) ...[
         _afisBaslik('Konum ve uzaklıklar'),
-        if (onSorgula != null && konumNoktalari(k, a).isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(top: 6, bottom: 10),
-            child: KonumUydu(
-              merkez: () {
-                final tum = halkalar(k.veri['geometry']).expand((r) => r).toList();
-                return LatLng(tum.map((e) => e.latitude).reduce((x, y) => x + y) / tum.length,
-                    tum.map((e) => e.longitude).reduce((x, y) => x + y) / tum.length);
-              }(),
-              halka: halkalar(k.veri['geometry']),
-              yerler: [
-                for (final n in konumNoktalari(k, a)) KonumYeri(n.ad, n.alt, n.renk, LatLng(n.lat, n.lon), n.km)
-              ],
-            ),
-          ),
         if (konumHaritasi(k, a) case final w?) w,
         _afisKonum(konum, onSil: onSil),
       ],
