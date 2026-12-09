@@ -8,6 +8,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -34,8 +35,9 @@ class OzetKart {
   final String? aciklama, kaynak, url;
   final List<OzetSatir> satirlar;
   final Map? iklim; // doluysa iklim kutusu olarak çizilir
+  final List<(String, double, String, Color?)> cubuklar; // (etiket, oran 0..1, değer, renk)
   OzetKart(this.emoji, this.renk, this.etiket, this.baslik,
-      {this.aciklama, this.kaynak, this.url, this.satirlar = const [], this.iklim});
+      {this.aciklama, this.kaynak, this.url, this.satirlar = const [], this.iklim, this.cubuklar = const []});
 }
 
 class KoyOzeti {
@@ -90,6 +92,8 @@ class KoyOzeti {
       _iklimKarti(koy, lat, lon).catchError((Object _) => <OzetKart>[]),
       _kokenAra(il, ilce, koy, koyAd).catchError((Object _) => <OzetKart>[]),
       _koydeNeVar(koyLat ?? lat, koyLon ?? lon).catchError((Object _) => <OzetKart>[]),
+      _arazi(koyAd, koyLat ?? lat, koyLon ?? lon).catchError((Object _) => <OzetKart>[]),
+      _isletmeler(koyLat ?? lat, koyLon ?? lon, googleAnahtar).catchError((Object _) => <OzetKart>[]),
     ]);
 
     final nufus = _nufus(koyNufus);
@@ -106,6 +110,7 @@ class KoyOzeti {
           kartlar[i] = OzetKart(o.emoji, o.renk, o.etiket, o.baslik,
               aciklama: o.aciklama ?? k.aciklama,
               kaynak: o.kaynak,
+              cubuklar: o.cubuklar.isNotEmpty ? o.cubuklar : k.cubuklar,
               url: o.url ?? k.url,
               satirlar: [
                 ...o.satirlar,
@@ -118,7 +123,7 @@ class KoyOzeti {
     }
     // sıra: nüfus, köken, geçim, yatırım, turizm, meşhur yer, doğa, ürün, festival, afet, su, kişiler
     const sira = [
-      'SU DURUMU', 'NÜFUS', 'KÖKENİ', 'KÖYDE NE VAR', 'BÜYÜK TESİSLER', 'NEYLE BİLİNİR', 'GEÇİM', 'BÖLGEYE GELEN YATIRIM', 'TURİZM',
+      'SU DURUMU', 'NÜFUS', 'KÖYÜN ARAZİSİ', 'KÖKENİ', 'KÖYDE NE VAR', 'İŞLETMELER', 'BÜYÜK TESİSLER', 'NEYLE BİLİNİR', 'GEÇİM', 'BÖLGEYE GELEN YATIRIM', 'TURİZM',
       'MEŞHUR YER', 'ÇEVREDEKİ DOĞA', 'MEŞHUR ÜRÜN', 'YEME İÇME',
       'FESTİVAL VE ŞENLİK', 'AFET', 'BURADA DOĞANLAR', 'İKLİM'
     ];
@@ -138,7 +143,8 @@ class KoyOzeti {
     final s = n?['seri'];
     if (n?['okuma'] != 3 || s is! Map || s.length < 2) return null;
     final yillar = s.keys.map((k) => int.tryParse('$k')).whereType<int>().toList()..sort();
-    final ilkY = yillar.length > 5 ? yillar[yillar.length - 5] : yillar.first;
+    final son10 = yillar.length > 11 ? yillar.sublist(yillar.length - 11) : yillar;
+    final ilkY = son10.first;
     final sonY = yillar.last;
     final ilk = (s['$ilkY'] as num).toInt(), son = (s['$sonY'] as num).toInt();
     if (ilk <= 0) return null;
@@ -152,6 +158,13 @@ class KoyOzeti {
       artis ? 'Nüfus artıyor' : (son < ilk ? 'Nüfus azalıyor' : 'Nüfus değişmiyor'),
       aciklama: '$ilkY: ${_sayi(ilk)} → $sonY: ${_sayi(son)} kişi (${artis ? '+' : (son < ilk ? '−' : '')}%$yuzde)',
       kaynak: 'TÜİK · Adrese Dayalı Nüfus Kayıt Sistemi',
+      cubuklar: () {
+        final enCok = son10.map((y) => (s['$y'] as num).toInt()).reduce(math.max);
+        return [
+          for (final y in son10)
+            ('$y', enCok <= 0 ? 0.0 : (s['$y'] as num) / enCok, _sayi((s['$y'] as num).toInt()), null)
+        ];
+      }(),
       url: 'https://biruni.tuik.gov.tr/medas/?kn=95&locale=tr',
     );
   }
@@ -475,6 +488,201 @@ class KoyOzeti {
     }
     if (satirlar.isEmpty) return [];
     return [OzetKart('🧬', const Color(0xFFB57BFF), 'KÖKENİ VE KÜLTÜRÜ', 'Kaynaklarda köyün kökeni', satirlar: satirlar)];
+  }
+
+  // ------------------------------------------------ köyün arazisi: uydu arazi örtüsü haritası (10 m, yıllık)
+  // Alan: köyün haritadaki idari sınırı; yoksa köy merkezinin 2 km çevresi (başlıkta açıkça yazılır).
+  static const _arazi10m = 'https://ic.imagery1.arcgis.com/arcgis/rest/services/Sentinel2_10m_LandCover/ImageServer';
+  static const _araziSinif = {
+    5: ('Ekili tarım alanı', Color(0xFFE3B341)),
+    2: ('Ağaçlık alan', Color(0xFF1FA34A)),
+    11: ('Çayır / çalılık', Color(0xFF9DB35A)),
+    7: ('Yapılı alan', Color(0xFFFF6B6B)),
+    8: ('Çıplak toprak / kaya', Color(0xFFB08A6A)),
+    1: ('Su', Color(0xFF3DB2FF)),
+    4: ('Sulak alan', Color(0xFF3DD6F5)),
+    9: ('Kar / buz', Color(0xFFE8F0FF)),
+  };
+
+  static Future<List<OzetKart>> _arazi(String koyAd, double lat, double lon) async {
+    // 1) köyün idari sınırı
+    List<List<List<double>>>? halkalar;
+    try {
+      final el = await Analiz.overpassSorgu("""
+[out:json][timeout:30];
+is_in(${lat.toStringAsFixed(6)},${lon.toStringAsFixed(6)})->.a;
+rel(pivot.a)[boundary=administrative][admin_level~"^(8|9|10)\$"];
+out geom;
+""", sn: 35);
+      for (final e in el) {
+        if (e is! Map || e['type'] != 'relation') continue;
+        final t = (e['tags'] as Map?) ?? const {};
+        if (_k(adSade('${t['name'] ?? ''}')) != _k(koyAd)) continue;
+        final parcalar = <List<List<double>>>[];
+        for (final m in (e['members'] as List? ?? const [])) {
+          if (m is! Map || m['type'] != 'way' || (m['role'] ?? 'outer') == 'inner') continue;
+          final g = [
+            for (final p in (m['geometry'] as List? ?? const []))
+              if (p is Map) [(p['lon'] as num).toDouble(), (p['lat'] as num).toDouble()]
+          ];
+          if (g.length >= 2) parcalar.add(g);
+        }
+        final h = _halkala(parcalar);
+        if (h.isNotEmpty) {
+          halkalar = h;
+          break;
+        }
+      }
+    } catch (_) {}
+    final sinirli = halkalar != null;
+    if (halkalar == null) {
+      final dLat = 2 / 111.32, dLon = 2 / (111.32 * math.cos(lat * math.pi / 180));
+      halkalar = [
+        [
+          for (var i = 0; i <= 48; i++)
+            [lon + dLon * math.cos(i * math.pi / 24), lat + dLat * math.sin(i * math.pi / 24)]
+        ]
+      ];
+    }
+    // çok noktalı sınırlar seyreltilir (istek boyu)
+    halkalar = [
+      for (final h in halkalar)
+        if (h.length > 600) [for (var i = 0; i < h.length; i += (h.length / 600).ceil()) h[i], h.first] else h
+    ];
+    // 2) en güncel yıl
+    int? yil;
+    final q = await _getir('$_arazi10m/query?where=1%3D1&outFields=Year&returnGeometry=false'
+        '&orderByFields=Year+DESC&resultRecordCount=1&f=json');
+    if (q != null) {
+      yil = ((jsonDecode(q)['features'] as List?)?.firstOrNull?['attributes']?['Year'] as num?)?.toInt();
+    }
+    // 3) piksel sayımı
+    final r = await http.post(Uri.parse('$_arazi10m/computeHistograms'), headers: _ua, body: {
+      'f': 'json',
+      'geometry': jsonEncode({'rings': halkalar, 'spatialReference': {'wkid': 4326}}),
+      'geometryType': 'esriGeometryPolygon',
+      'pixelSize': jsonEncode({'x': 10, 'y': 10, 'spatialReference': {'wkid': 3857}}),
+      if (yil != null) 'mosaicRule': jsonEncode({'where': 'Year=$yil'}),
+    }).timeout(const Duration(seconds: 40));
+    if (r.statusCode != 200) return [];
+    final h = (jsonDecode(utf8.decode(r.bodyBytes))['histograms'] as List?)?.firstOrNull;
+    final sayim = [for (final v in (h?['counts'] as List? ?? const [])) (v as num).toInt()];
+    if (sayim.length < 12) return [];
+    final toplam = [for (final k in _araziSinif.keys) sayim[k]].fold<int>(0, (a, b) => a + b);
+    if (toplam < 100) return [];
+    // Web Mercator'da 10 birimlik piksel, bu enlemde (10·cos φ) m kenarlı kare
+    final pikselM2 = math.pow(10 * math.cos(lat * math.pi / 180), 2).toDouble();
+    String donum(int adet) => _sayi((adet * pikselM2 / 1000).round());
+    final siniflar = _araziSinif.entries.where((e) => sayim[e.key] > 0).toList()
+      ..sort((a, b) => sayim[b.key].compareTo(sayim[a.key]));
+    String yuzde(int adet) {
+      final y = adet * 100 / toplam;
+      return y < 1 ? '%${y.toStringAsFixed(1).replaceAll('.', ',')}' : '%${y.round()}';
+    }
+    final ilk = siniflar.first;
+    return [
+      OzetKart('🗺️', const Color(0xFFE3B341), sinirli ? 'KÖYÜN ARAZİSİ' : 'KÖYÜN ARAZİSİ · KÖY MERKEZİNİN 2 KM ÇEVRESİ',
+          '${yuzde(sayim[ilk.key])} ${ilk.value.$1.toLowerCase()}',
+          aciklama: '${sinirli ? 'Köy sınırı içinde' : 'Köy merkezinin 2 km çevresinde'} '
+              '${donum(toplam)} dönüm${yil == null ? '' : ' · $yil uydu görüntüsü'}',
+          url: 'https://livingatlas.arcgis.com/landcoverexplorer/#mapCenter=${lon.toStringAsFixed(5)}%2C'
+              '${lat.toStringAsFixed(5)}%2C14&mode=step${yil == null ? '' : '&year=$yil'}',
+          cubuklar: [
+            for (final e in siniflar)
+              (e.value.$1, sayim[e.key] / sayim[ilk.key], '${yuzde(sayim[e.key])} · ${donum(sayim[e.key])} da', e.value.$2)
+          ])
+    ];
+  }
+
+  /// Sınır parçalarını uç uca ekleyip kapalı halkalar kurar.
+  static List<List<List<double>>> _halkala(List<List<List<double>>> parcalar) {
+    bool ayni(List<double> a, List<double> b) => (a[0] - b[0]).abs() < 1e-7 && (a[1] - b[1]).abs() < 1e-7;
+    final kalan = [...parcalar];
+    final sonuc = <List<List<double>>>[];
+    while (kalan.isNotEmpty) {
+      final h = [...kalan.removeAt(0)];
+      var degisti = true;
+      while (!ayni(h.first, h.last) && degisti) {
+        degisti = false;
+        for (var i = 0; i < kalan.length; i++) {
+          final p = kalan[i];
+          if (ayni(h.last, p.first)) {
+            h.addAll(p.skip(1));
+          } else if (ayni(h.last, p.last)) {
+            h.addAll(p.reversed.skip(1));
+          } else {
+            continue;
+          }
+          kalan.removeAt(i);
+          degisti = true;
+          break;
+        }
+      }
+      if (ayni(h.first, h.last) && h.length >= 4) sonuc.add(h);
+    }
+    return sonuc;
+  }
+
+  // ------------------------------------------------ işletmeler: köy merkezine 1,5 km (Google Haritalar kayıtları)
+  static const _isletmeTur = {
+    'Market / bakkal': ['grocery_store', 'supermarket', 'convenience_store'],
+    'Kahvehane / kafe': ['cafe', 'coffee_shop'],
+    'Lokanta': ['restaurant'],
+    'Fırın': ['bakery'],
+    'Eczane': ['pharmacy'],
+    'Akaryakıt': ['gas_station'],
+    'Oto tamir': ['car_repair'],
+    'Hırdavat': ['hardware_store'],
+    'Konaklama': ['lodging'],
+  };
+
+  static Future<List<OzetKart>> _isletmeler(double lat, double lon, String? anahtar) async {
+    if (anahtar == null || anahtar.trim().isEmpty) return [];
+    Future<(String, int)?> say(String ad, List<String> turler) async {
+      try {
+        final r = await http
+            .post(Uri.parse('https://places.googleapis.com/v1/places:searchNearby'),
+                headers: {
+                  'Content-Type': 'application/json',
+                  'X-Goog-Api-Key': anahtar.trim(),
+                  'X-Goog-FieldMask': 'places.id,places.businessStatus',
+                },
+                body: jsonEncode({
+                  'includedTypes': turler,
+                  'maxResultCount': 20,
+                  'locationRestriction': {
+                    'circle': {
+                      'center': {'latitude': lat, 'longitude': lon},
+                      'radius': 1500.0
+                    }
+                  }
+                }))
+            .timeout(const Duration(seconds: 20));
+        if (r.statusCode != 200) return null;
+        final l = (jsonDecode(utf8.decode(r.bodyBytes))['places'] as List?) ?? const [];
+        final acik = l.where((p) => p is Map && p['businessStatus'] != 'CLOSED_PERMANENTLY').length;
+        return (ad, acik);
+      } catch (_) {
+        return null;
+      }
+    }
+
+    final sonuc = (await Future.wait([for (final e in _isletmeTur.entries) say(e.key, e.value)]))
+        .whereType<(String, int)>()
+        .where((x) => x.$2 > 0)
+        .toList()
+      ..sort((a, b) => b.$2.compareTo(a.$2));
+    if (sonuc.isEmpty) return [];
+    String adet(int n) => n >= 20 ? '20+' : '$n';
+    final enCok = sonuc.first.$2;
+    final toplam = sonuc.fold<int>(0, (a, b) => a + b.$2);
+    return [
+      OzetKart('🏪', const Color(0xFFFF9F43), 'İŞLETMELER · 1,5 KM',
+          '${sonuc.any((x) => x.$2 >= 20) ? '$toplam+' : '$toplam'} kayıtlı işletme',
+          aciklama: 'Köy merkezine 1,5 km içinde',
+          url: 'https://www.google.com/maps/search/i%C5%9Fletme/@$lat,$lon,15z',
+          cubuklar: [for (final x in sonuc) (x.$1, x.$2 / enCok, adet(x.$2), null)])
+    ];
   }
 
   // ------------------------------------------------ köyde ne var: köy merkezine 1,5 km içinde (OpenStreetMap)
@@ -1433,6 +1641,47 @@ class _KoyOzetiSayfasiState extends State<KoyOzetiSayfasi> {
             padding: const EdgeInsets.only(top: 9),
             child: Text(k.aciklama!,
                 style: const TextStyle(color: Color(0xFFDDE2FF), fontSize: 14, fontWeight: FontWeight.w700, height: 1.35)),
+          ),
+        if (k.cubuklar.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: Column(children: [
+              for (final c in k.cubuklar)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 3),
+                  child: Row(children: [
+                    SizedBox(
+                        width: 118,
+                        child: Text(c.$1,
+                            style: const TextStyle(color: Color(0xFFDDE2FF), fontSize: 13, fontWeight: FontWeight.w800))),
+                    Expanded(
+                      child: Container(
+                        height: 12,
+                        decoration: BoxDecoration(
+                            color: const Color(0x14FFFFFF), borderRadius: BorderRadius.circular(6)),
+                        alignment: Alignment.centerLeft,
+                        child: FractionallySizedBox(
+                          widthFactor: c.$2.clamp(0.02, 1.0),
+                          child: Container(
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(6),
+                              gradient: LinearGradient(colors: [
+                                c.$4 ?? k.renk,
+                                Color.lerp(c.$4 ?? k.renk, Colors.white, 0.25)!,
+                              ]),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    SizedBox(
+                        width: 92,
+                        child: Text(c.$3,
+                            textAlign: TextAlign.right,
+                            style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w900))),
+                  ]),
+                ),
+            ]),
           ),
         for (final s in k.satirlar)
           InkWell(

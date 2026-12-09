@@ -15,6 +15,7 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
    Uygulamada ve afişte kaynak adı, "kaynak:" yazısı, açıklama / bilgi mesajı yazılmaz (kullanıcı isteği).
    İl için bütün ilçelerin toplam nüfusu yazılmaz; şehir merkezini oluşturan merkez ilçelerin toplamı yazılır
    (büyükşehirlerde sabit merkez ilçe listesi, diğerlerinde "Merkez" ilçe).
+   Konum listesinde en yakın otoyol çıkışı ve tren istasyonu da yol uzaklığıyla yazılır.
    Yakındaki önemli ilçeler: 60 km içinde, nüfusu en az 50.000 olan en yakın 4 ilçe merkezi uzaklık ve süreyle yazılır.
    Konum ve uzaklıklar şema harita olmadan, yakından uzağa sıralı satırlarla; hizmetler de tek sütun sıralı.
 5. Tapuda niteliği arsa, ev/bina/kargir/ahşap/konut, depo, ahır, ağıl olan parseller kullanıcının kararıyla
@@ -43,7 +44,10 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
     Kaynak adları ekranda yazılmaz; her kutu / satır dokununca kaynağını açar (haberlerde tarih yazılır).
     Köken: köyün kendi maddesi + Türkçe Vikipedi'de köy adını köken kelimesiyle aynı cümlede anan sayfalar +
     İngilizce Vikipedi köy maddesi (kelime karşılığı ve cümlesi) + başlığında köy ve köken kelimesi geçen haberler.
-    Köyde ne var (köy merkezine 1,5 km, OpenStreetMap). Afet yalnızca gerçek afet ifadeleriyle; ulusal basın bölümü yok.
+    Köyde ne var (köy merkezine 1,5 km, OpenStreetMap).
+    Köyün arazisi: köyün idari sınırı (yoksa köy merkezinin 2 km çevresi, başlıkta yazılır) içinde uydu arazi
+    örtüsü haritasının (10 m, en güncel yıl) sınıf yüzdeleri ve dönümü. Nüfus: son 10 yıl yıl yıl (TÜİK).
+    İşletmeler: köy merkezine 1,5 km içinde Google Haritalar'da kayıtlı açık işletme sayıları (20'de durur: "20+"). Afet yalnızca gerçek afet ifadeleriyle; ulusal basın bölümü yok.
     Meşhur yer: aynı yerin parçaları tek satırda; doğada adı olan sıradan tepe / pınar / koy gösterilmez.
     Büyük tesisler (10 km): santraller (tür ve güçle), adı kayıtlı sanayi alanları, maden ocakları, boru hattı
     tesisleri, limanlar (OpenStreetMap) mutlaka gösterilir.

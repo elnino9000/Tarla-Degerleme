@@ -1095,6 +1095,10 @@ class Analiz {
         if (p == null) continue;
         var ad = (t['name:tr'] ?? t['name'] ?? '').toString();
         if (ad.isEmpty && t['natural'] == 'beach') ad = 'Plaj (adı haritada yok)';
+        if (t['highway'] == 'motorway_junction') {
+          final ref = '${t['ref'] ?? ''}'.trim();
+          ad = ad.isEmpty ? (ref.isEmpty ? 'Otoyol çıkışı' : 'Otoyol çıkışı $ref') : '$ad otoyol çıkışı';
+        }
         if (ad.isEmpty) continue;
         String? tur;
         if (t['natural'] == 'beach') {
@@ -1105,6 +1109,10 @@ class Analiz {
           tur = 'Liman / feribot';
         } else if (t['landuse'] == 'industrial') {
           tur = 'Organize sanayi';
+        } else if (t['highway'] == 'motorway_junction') {
+          tur = 'Otoyol bağlantısı';
+        } else if (t['railway'] == 'station') {
+          tur = 'Tren istasyonu';
         } else if (t['tourism'] != null || t['historic'] != null) {
           tur = 'Tarihi / turistik yer';
         }
@@ -1937,6 +1945,8 @@ class Analiz {
       'Havalimanı': 1,
       'Liman / feribot': 1,
       'Organize sanayi': 1,
+      'Otoyol bağlantısı': 1,
+      'Tren istasyonu': 1,
     };
     final sayac = <String, int>{};
     for (final o in ozel) {
@@ -2252,9 +2262,9 @@ out;
       'kaynak': 'TÜİK ADNKS (nufusune.com)',
       'url': url,
       'okuma': 3, // satır satır tablo okuma (eski okumalar gösterilmez)
-      // son 6 yıl (tabloda 5 yıl + ilk yılın değişimi için bir önceki)
+      // son 11 yıl (Köy Özeti 10 yıllık değişim; parsel tablosu son 5 yılı kullanır)
       'seri': {
-        for (final y in (yillar.keys.toList()..sort()).reversed.take(6)) '$y': yillar[y],
+        for (final y in (yillar.keys.toList()..sort()).reversed.take(11)) '$y': yillar[y],
       },
     };
   }
@@ -2484,6 +2494,10 @@ nwr[amenity=ferry_terminal](around:60000,$a);
 out tags center qt;
 nwr[landuse=industrial][name~"Organize|OSB",i](around:60000,$a);
 out tags center qt;
+node[highway=motorway_junction](around:60000,$a);
+out qt;
+nwr[railway=station][station!=subway][!"disused:railway"](around:80000,$a);
+out center qt;
 ''';
   }
 
