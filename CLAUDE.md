@@ -52,7 +52,8 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
     Burada doğanlar: Wikidata doğum yeri + "<köy> köyünde doğdu" diyen ve ilçe / ili anan Vikipedi kişi maddeleri.
     Köyde ne var (köy merkezine 1,5 km, OpenStreetMap).
     Köyün arazisi: köyün idari sınırı (yoksa köy merkezinin 2 km çevresi, başlıkta yazılır) içinde uydu arazi
-    örtüsü haritasının (10 m, en güncel yıl) sınıf yüzdeleri ve dönümü. Nüfus: son 10 yıl yıl yıl (TÜİK).
+    örtüsü haritasının (10 m, en güncel yıl) karadaki sınıf yüzdeleri (su / deniz hesaba girmez; dönüm yazılmaz;
+    tek şerit + açık adlı satırlar; %1 altı "Diğer"). Nüfus: son 10 yıl yıl yıl (TÜİK).
     Meşhur yer: aynı yerin parçaları tek satırda; doğada adı olan sıradan tepe / pınar / koy gösterilmez.
     Büyük tesisler (10 km): santraller (tür ve güçle), adı kayıtlı sanayi alanları, maden ocakları, boru hattı
     tesisleri, limanlar (OpenStreetMap) mutlaka gösterilir.

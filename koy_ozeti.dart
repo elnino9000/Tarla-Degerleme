@@ -36,8 +36,15 @@ class OzetKart {
   final List<OzetSatir> satirlar;
   final Map? iklim; // doluysa iklim kutusu olarak çizilir
   final List<(String, double, String, Color?)> cubuklar; // (etiket, oran 0..1, değer, renk)
+  final bool serit; // true: çubuklar tek şeritte (dağılım) + renk noktalı satırlar
   OzetKart(this.emoji, this.renk, this.etiket, this.baslik,
-      {this.aciklama, this.kaynak, this.url, this.satirlar = const [], this.iklim, this.cubuklar = const []});
+      {this.aciklama,
+      this.kaynak,
+      this.url,
+      this.satirlar = const [],
+      this.iklim,
+      this.cubuklar = const [],
+      this.serit = false});
 }
 
 class KoyOzeti {
@@ -111,6 +118,7 @@ class KoyOzeti {
               aciklama: o.aciklama ?? k.aciklama,
               kaynak: o.kaynak,
               cubuklar: o.cubuklar.isNotEmpty ? o.cubuklar : k.cubuklar,
+              serit: o.serit || k.serit,
               url: o.url ?? k.url,
               satirlar: [
                 ...o.satirlar,
@@ -745,15 +753,15 @@ hakkında nerede bilgi bilgiler özellikleri nasıl gidilir haberleri
   // ------------------------------------------------ köyün arazisi: uydu arazi örtüsü haritası (10 m, yıllık)
   // Alan: köyün haritadaki idari sınırı; yoksa köy merkezinin 2 km çevresi (başlıkta açıkça yazılır).
   static const _arazi10m = 'https://ic.imagery1.arcgis.com/arcgis/rest/services/Sentinel2_10m_LandCover/ImageServer';
+  // (ekranda yazan ad, başlıkta kısa ad, renk); su / deniz hesaba girmez: oranlar karanın dağılımıdır
   static const _araziSinif = {
-    5: ('Ekili tarım alanı', Color(0xFFE3B341)),
-    2: ('Ağaçlık alan', Color(0xFF1FA34A)),
-    11: ('Çayır / çalılık', Color(0xFF9DB35A)),
-    7: ('Yapılı alan', Color(0xFFFF6B6B)),
-    8: ('Çıplak toprak / kaya', Color(0xFFB08A6A)),
-    1: ('Su', Color(0xFF3DB2FF)),
-    4: ('Sulak alan', Color(0xFF3DD6F5)),
-    9: ('Kar / buz', Color(0xFFE8F0FF)),
+    5: ('Tarla', 'tarla', Color(0xFFE3B341)),
+    2: ('Ağaçlık (orman, zeytinlik, meyve bahçesi)', 'ağaçlık', Color(0xFF1FA34A)),
+    11: ('Çayır, mera, çalılık', 'çayır ve mera', Color(0xFF9DB35A)),
+    7: ('Yerleşim ve yollar', 'yerleşim', Color(0xFFFF6B6B)),
+    8: ('Kayalık, çıplak toprak', 'kayalık', Color(0xFFB08A6A)),
+    4: ('Sulak alan, saz', 'sulak alan', Color(0xFF3DD6F5)),
+    9: ('Kar, buz', 'kar', Color(0xFFE8F0FF)),
   };
 
   static Future<List<OzetKart>> _arazi(String koyAd, double lat, double lon) async {
@@ -822,26 +830,26 @@ out geom;
     if (sayim.length < 12) return [];
     final toplam = [for (final k in _araziSinif.keys) sayim[k]].fold<int>(0, (a, b) => a + b);
     if (toplam < 100) return [];
-    // Web Mercator'da 10 birimlik piksel, bu enlemde (10·cos φ) m kenarlı kare
-    final pikselM2 = math.pow(10 * math.cos(lat * math.pi / 180), 2).toDouble();
-    String donum(int adet) => _sayi((adet * pikselM2 / 1000).round());
     final siniflar = _araziSinif.entries.where((e) => sayim[e.key] > 0).toList()
       ..sort((a, b) => sayim[b.key].compareTo(sayim[a.key]));
+    final buyukler = siniflar.where((e) => sayim[e.key] * 100 / toplam >= 1).toList();
+    final kalan = siniflar.where((e) => sayim[e.key] * 100 / toplam < 1).fold<int>(0, (a, e) => a + sayim[e.key]);
     String yuzde(int adet) {
       final y = adet * 100 / toplam;
       return y < 1 ? '%${y.toStringAsFixed(1).replaceAll('.', ',')}' : '%${y.round()}';
     }
-    final ilk = siniflar.first;
+    final ilk = buyukler.first;
+    final ilkOran = sayim[ilk.key] / toplam;
     return [
-      OzetKart('🗺️', const Color(0xFFE3B341), sinirli ? 'KÖYÜN ARAZİSİ' : 'KÖYÜN ARAZİSİ · KÖY MERKEZİNİN 2 KM ÇEVRESİ',
-          '${yuzde(sayim[ilk.key])} ${ilk.value.$1.toLowerCase()}',
-          aciklama: '${sinirli ? 'Köy sınırı içinde' : 'Köy merkezinin 2 km çevresinde'} '
-              '${donum(toplam)} dönüm${yil == null ? '' : ' · $yil uydu görüntüsü'}',
+      OzetKart('🗺️', const Color(0xFFE3B341),
+          'KÖYÜN ARAZİSİ${sinirli ? '' : ' · 2 KM ÇEVRE'}${yil == null ? '' : ' · $yil'}',
+          ilkOran >= 0.5 ? 'Arazinin çoğu ${ilk.value.$2}' : 'En geniş alan: ${ilk.value.$2}',
           url: 'https://livingatlas.arcgis.com/landcoverexplorer/#mapCenter=${lon.toStringAsFixed(5)}%2C'
               '${lat.toStringAsFixed(5)}%2C14&mode=step${yil == null ? '' : '&year=$yil'}',
+          serit: true,
           cubuklar: [
-            for (final e in siniflar)
-              (e.value.$1, sayim[e.key] / sayim[ilk.key], '${yuzde(sayim[e.key])} · ${donum(sayim[e.key])} da', e.value.$2)
+            for (final e in buyukler) (e.value.$1, sayim[e.key] / toplam, yuzde(sayim[e.key]), e.value.$3),
+            if (kalan > 0) ('Diğer', kalan / toplam, yuzde(kalan), const Color(0xFF6F78A8)),
           ])
     ];
   }
@@ -1847,7 +1855,49 @@ class _KoyOzetiSayfasiState extends State<KoyOzetiSayfasi> {
             child: Text(k.aciklama!,
                 style: const TextStyle(color: Color(0xFFDDE2FF), fontSize: 14, fontWeight: FontWeight.w700, height: 1.35)),
           ),
-        if (k.cubuklar.isNotEmpty)
+        if (k.serit && k.cubuklar.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 14),
+            child: Column(children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(9),
+                child: SizedBox(
+                  height: 18,
+                  child: Row(children: [
+                    for (final c in k.cubuklar)
+                      Expanded(
+                        flex: math.max(1, (c.$2 * 1000).round()),
+                        child: Container(
+                          margin: const EdgeInsets.only(right: 2),
+                          color: c.$4 ?? k.renk,
+                        ),
+                      ),
+                  ]),
+                ),
+              ),
+              const SizedBox(height: 10),
+              for (final c in k.cubuklar)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 5),
+                  child: Row(children: [
+                    Container(
+                      width: 14,
+                      height: 14,
+                      decoration: BoxDecoration(color: c.$4 ?? k.renk, borderRadius: BorderRadius.circular(5)),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                        child: Text(c.$1,
+                            style: const TextStyle(
+                                color: Colors.white, fontSize: 15, fontWeight: FontWeight.w800, height: 1.2))),
+                    const SizedBox(width: 10),
+                    Text(c.$3,
+                        style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w900)),
+                  ]),
+                ),
+            ]),
+          ),
+        if (!k.serit && k.cubuklar.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(top: 10),
             child: Column(children: [
