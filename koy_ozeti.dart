@@ -67,6 +67,8 @@ class KoyOzeti {
     Map? koyNufus,
     List<Map>? barajlar,
     String? googleAnahtar,
+    double? koyLat,
+    double? koyLon,
     void Function(String)? durum,
   }) async {
     final anahtar = '$il|$ilce|$koy';
@@ -86,17 +88,38 @@ class KoyOzeti {
       _barajDoluluk(barajlar ?? const []).catchError((Object _) => <OzetKart>[]),
       _yemeIcme(lat, lon, googleAnahtar).catchError((Object _) => <OzetKart>[]),
       _iklimKarti(koy, lat, lon).catchError((Object _) => <OzetKart>[]),
+      _kokenAra(il, ilce, koy, koyAd).catchError((Object _) => <OzetKart>[]),
+      _koydeNeVar(koyLat ?? lat, koyLon ?? lon).catchError((Object _) => <OzetKart>[]),
     ]);
 
     final nufus = _nufus(koyNufus);
     if (nufus != null) kartlar.add(nufus);
+    // aynı başlıklı kartlar (ör. köken: köyün kendi maddesi + diğer kaynaklar) tek kartta birleşir
     for (final l in sonuclar) {
-      kartlar.addAll(l);
+      for (final k in l) {
+        final i = kartlar.indexWhere((x) => x.etiket == k.etiket && x.iklim == null && k.iklim == null);
+        if (i < 0) {
+          kartlar.add(k);
+        } else {
+          final o = kartlar[i];
+          final gorulen = {for (final x in o.satirlar) x.metin};
+          kartlar[i] = OzetKart(o.emoji, o.renk, o.etiket, o.baslik,
+              aciklama: o.aciklama ?? k.aciklama,
+              kaynak: o.kaynak,
+              url: o.url ?? k.url,
+              satirlar: [
+                ...o.satirlar,
+                if (o.aciklama == null && o.satirlar.isEmpty && k.aciklama != null) ...[],
+                for (final x in k.satirlar)
+                  if (!gorulen.contains(x.metin)) x
+              ]);
+        }
+      }
     }
     // sıra: nüfus, köken, geçim, yatırım, turizm, meşhur yer, doğa, ürün, festival, afet, su, kişiler
     const sira = [
-      'SU DURUMU', 'NÜFUS', 'BÜYÜK TESİSLER', 'NEYLE BİLİNİR', 'KÖKENİ', 'GEÇİM', 'BÖLGEYE GELEN YATIRIM', 'TURİZM',
-      'MEŞHUR YER', 'ÇEVREDEKİ DOĞA', 'MEŞHUR ÜRÜN', 'YEME İÇME', 'ULUSAL BASINDA',
+      'SU DURUMU', 'NÜFUS', 'KÖKENİ', 'KÖYDE NE VAR', 'BÜYÜK TESİSLER', 'NEYLE BİLİNİR', 'GEÇİM', 'BÖLGEYE GELEN YATIRIM', 'TURİZM',
+      'MEŞHUR YER', 'ÇEVREDEKİ DOĞA', 'MEŞHUR ÜRÜN', 'YEME İÇME',
       'FESTİVAL VE ŞENLİK', 'AFET', 'BURADA DOĞANLAR', 'İKLİM'
     ];
     kartlar.sort((a, b) {
@@ -372,6 +395,157 @@ class KoyOzeti {
   }
 
   // ------------------------------------------------ OpenStreetMap: 10 km içi meşhur yer, doğa, turizm
+  // ------------------------------------------------ köken: köyün kendi maddesi dışındaki kaynaklar
+  static const _kokenTr = [
+    'muhacir', 'mübadil', 'mübadele', 'göçmen', 'yörük', 'türkmen', 'çerkez', 'çerkes', 'abaza', 'gürcü', 'boşnak',
+    'arnavut', 'pomak', 'tatar', 'alevi', 'bektaşi', 'tahtacı', 'rum', 'ermeni', 'süryani', 'kürt', 'zaza', 'manav',
+    'çepni', 'laz', 'rumeli', 'balkan', 'kafkas', 'aşiret', 'oymak', 'iskân', 'iskan'
+  ];
+  // İngilizce Vikipedi: anahtar kelime → Türkçe karşılığı (yorum değil, kelimenin karşılığı)
+  static const _kokenEn = {
+    'turkmen': 'Türkmen', 'yörük': 'Yörük', 'yoruk': 'Yörük', 'circassian': 'Çerkes', 'abkhaz': 'Abaza',
+    'georgian': 'Gürcü', 'bosniak': 'Boşnak', 'albanian': 'Arnavut', 'pomak': 'Pomak', 'tatar': 'Tatar',
+    'alevi': 'Alevi', 'kurd': 'Kürt', 'zaza': 'Zaza', 'laz': 'Laz', 'muhacir': 'muhacir',
+    'population exchange': 'mübadil', 'immigrants': 'göçmen', 'manav': 'Manav', 'çepni': 'Çepni', 'chepni': 'Çepni',
+    'armenian': 'Ermeni', 'greek': 'Rum', 'assyrian': 'Süryani', 'balkan': 'Balkan göçmeni',
+  };
+
+  static Future<List<OzetKart>> _kokenAra(String il, String ilce, String koy, String koyAd) async {
+    final ad = koy.replaceAll(RegExp(r'\s*\(.*?\)'), '').replaceAll(RegExp(r'\s+(Köyü|Mahallesi)$'), '').trim();
+    final satirlar = <OzetSatir>[];
+    // 1) Türkçe Vikipedi: köy adını ve bir köken kelimesini aynı cümlede anan sayfalar (ilçe maddesi, listeler)
+    final ara = await _getir('https://tr.wikipedia.org/w/api.php?action=query&list=search&format=json&srlimit=6'
+        '&srsearch=${Uri.encodeQueryComponent('"$ad" $ilce (${_kokenTr.take(16).join(' OR ')})')}');
+    final basliklar = [
+      for (final e in ((ara == null ? null : jsonDecode(ara)['query']?['search'] as List?) ?? const [])) '${e['title']}'
+    ];
+    for (final b in basliklar.take(4)) {
+      final x = await _getir('https://tr.wikipedia.org/w/api.php?action=query&prop=extracts&explaintext=1&format=json'
+          '&titles=${Uri.encodeQueryComponent(b)}');
+      final sayfa = (x == null ? null : jsonDecode(x)['query']?['pages'] as Map?)?.values.firstOrNull;
+      final metin = '${sayfa?['extract'] ?? ''}';
+      for (final c in metin.split(RegExp(r'(?<=[.!?])\s+|\n+'))) {
+        final k = _k(c);
+        if (c.length > 400 || !_kelime(k, koyAd) || !_kokenTr.any((w) => _kelime(k, w))) continue;
+        satirlar.add(OzetSatir('«${c.trim()}»',
+            alt: b, url: 'https://tr.wikipedia.org/wiki/${Uri.encodeComponent(b.replaceAll(' ', '_'))}'));
+        if (satirlar.length >= 3) break;
+      }
+      if (satirlar.length >= 3) break;
+    }
+    // 2) İngilizce Vikipedi: köyün kendi maddesi ("X, İlçe")
+    final en = await _getir('https://en.wikipedia.org/w/api.php?action=query&prop=extracts&explaintext=1&format=json'
+        '&redirects=1&titles=${Uri.encodeQueryComponent('$ad, $ilce')}');
+    final enSayfa = (en == null ? null : jsonDecode(en)['query']?['pages'] as Map?)?.values.firstOrNull;
+    final enMetin = '${enSayfa?['extract'] ?? ''}';
+    if (enMetin.isNotEmpty && _k(enMetin).contains(_k(ilce))) {
+      for (final c in enMetin.split(RegExp(r'(?<=[.!?])\s+|\n+'))) {
+        final k = c.toLowerCase();
+        final bul = _kokenEn.entries.where((e) => k.contains(e.key)).map((e) => e.value).toSet();
+        if (bul.isEmpty) continue;
+        satirlar.add(OzetSatir(bul.join(', '),
+            alt: '«${c.trim()}»',
+            url: 'https://en.wikipedia.org/wiki/${Uri.encodeComponent('$ad, $ilce'.replaceAll(' ', '_'))}'));
+        break;
+      }
+    }
+    // 3) Haber başlıkları: köy adı + köken kelimesi aynı başlıkta
+    final rss = await _getir('https://news.google.com/rss/search?hl=tr&gl=TR&ceid=TR:tr&q=${Uri.encodeQueryComponent(
+        '"$ad" $ilce (muhacir OR yörük OR çerkez OR pomak OR boşnak OR gürcü OR alevi OR manav OR türkmen OR mübadil)')}');
+    if (rss != null) {
+      final koyKalibi = RegExp('(^|[^a-zçğıöşüâîû])${RegExp.escape(koyAd)}\\s?(köy|mahalle)');
+      for (final m in RegExp(r'<item>([\s\S]*?)</item>').allMatches(rss)) {
+        final it = m.group(1)!;
+        String al(String e) => _duz(RegExp('<$e[^>]*>([\\s\\S]*?)</$e>').firstMatch(it)?.group(1) ?? '');
+        var baslik = al('title');
+        final kaynak = al('source');
+        if (kaynak.isNotEmpty && baslik.endsWith(' - $kaynak')) baslik = baslik.substring(0, baslik.length - kaynak.length - 3);
+        final b = ' ${_k(baslik)} ';
+        if (!koyKalibi.hasMatch(b) || !_kokenTr.any((w) => _kelime(b, w))) continue;
+        DateTime? t;
+        try {
+          t = HttpDate.parse(al('pubDate'));
+        } catch (_) {}
+        satirlar.add(OzetSatir(baslik,
+            alt: t == null ? null : '${t.day.toString().padLeft(2, '0')}.${t.month.toString().padLeft(2, '0')}.${t.year}',
+            url: al('link'),
+            etiket: 'Haber'));
+        if (satirlar.length >= 6) break;
+      }
+    }
+    if (satirlar.isEmpty) return [];
+    return [OzetKart('🧬', const Color(0xFFB57BFF), 'KÖKENİ VE KÜLTÜRÜ', 'Kaynaklarda köyün kökeni', satirlar: satirlar)];
+  }
+
+  // ------------------------------------------------ köyde ne var: köy merkezine 1,5 km içinde (OpenStreetMap)
+  static Future<List<OzetKart>> _koydeNeVar(double lat, double lon) async {
+    final a = '${lat.toStringAsFixed(6)},${lon.toStringAsFixed(6)}';
+    final el = await Analiz.overpassSorgu('''
+[out:json][timeout:30];
+(
+  nwr[amenity~"^(school|kindergarten|place_of_worship|clinic|doctors|pharmacy|cafe|restaurant|post_office|townhall|bank|atm|fuel)\$"](around:1500,$a);
+  nwr[healthcare](around:1500,$a);
+  nwr[shop~"^(supermarket|convenience|general|bakery|butcher|greengrocer)\$"](around:1500,$a);
+  nwr[natural=beach](around:1500,$a);
+  nwr[man_made=pier](around:1500,$a);
+  nwr[leisure~"^(park|playground|pitch|sports_centre)\$"](around:1500,$a);
+);
+out tags center qt;
+''', sn: 35);
+    String? tur(Map t) {
+      final am = t['amenity'];
+      if (am == 'school') return 'Okul';
+      if (am == 'kindergarten') return 'Anaokulu';
+      if (am == 'place_of_worship') {
+        final r = t['religion'];
+        return r == 'christian' ? 'Kilise' : r == 'jewish' ? 'Sinagog' : 'Cami';
+      }
+      if (am == 'clinic' || am == 'doctors' || t['healthcare'] != null) return 'Sağlık evi / ocağı';
+      if (am == 'pharmacy') return 'Eczane';
+      if (am == 'cafe') return 'Kahvehane';
+      if (am == 'restaurant') return 'Lokanta';
+      if (am == 'post_office') return 'PTT';
+      if (am == 'townhall') return 'Muhtarlık';
+      if (am == 'bank' || am == 'atm') return 'Banka / ATM';
+      if (am == 'fuel') return 'Akaryakıt';
+      final sh = t['shop'];
+      if (sh == 'bakery') return 'Fırın';
+      if (sh == 'butcher') return 'Kasap';
+      if (sh != null) return 'Market / bakkal';
+      if (t['natural'] == 'beach') return 'Plaj';
+      if (t['man_made'] == 'pier') return 'İskele';
+      final le = t['leisure'];
+      if (le == 'playground') return 'Çocuk parkı';
+      if (le == 'park') return 'Park';
+      if (le == 'pitch' || le == 'sports_centre') return 'Spor sahası';
+      return null;
+    }
+
+    final enYakin = <String, (double, int, String)>{}; // tür → (km, adet, url)
+    for (final e in el) {
+      if (e is! Map) continue;
+      final t = e['tags'] is Map ? Map<String, dynamic>.from(e['tags']) : <String, dynamic>{};
+      final c = e['center'] is Map ? e['center'] as Map : e;
+      final la = (c['lat'] as num?)?.toDouble(), lo = (c['lon'] as num?)?.toDouble();
+      final g = tur(t);
+      if (g == null || la == null || lo == null) continue;
+      final km = Analiz.kmArasi(lat, lon, la, lo);
+      final o = enYakin[g];
+      final url = 'https://www.openstreetmap.org/${e['type']}/${e['id']}';
+      enYakin[g] = o == null ? (km, 1, url) : (km < o.$1 ? km : o.$1, o.$2 + 1, km < o.$1 ? url : o.$3);
+    }
+    if (enYakin.isEmpty) return [];
+    final l = enYakin.entries.toList()..sort((p, q) => p.value.$1.compareTo(q.value.$1));
+    String kmYaz(double k) => k < 1 ? '${(k * 1000).round()} m' : '${k.toStringAsFixed(1).replaceAll('.', ',')} km';
+    return [
+      OzetKart('🏘️', const Color(0xFF2EE6A6), 'KÖYDE NE VAR · 1,5 KM', l.map((e) => e.key).take(4).join(', '),
+          satirlar: [
+            for (final e in l)
+              OzetSatir(e.key, alt: '${e.value.$2 > 1 ? '${e.value.$2} tane · ' : ''}köy merkezine ${kmYaz(e.value.$1)}', url: e.value.$3)
+          ])
+    ];
+  }
+
   /// Büyük tesisler (10 km): santraller (türü ve gücüyle), adı kayıtlı sanayi alanları, maden / taş ocakları,
   /// boru hattı tesisleri, limanlar. Kaynak: OpenStreetMap.
   static Future<List<OzetKart>> _buyukTesisler(double lat, double lon) async {
@@ -512,7 +686,7 @@ out tags center qt;
       final dogal = t['natural'] != null || t['boundary'] != null || t['leisure'] == 'nature_reserve';
       // "meşhur" ölçüsü: kendi Vikipedi / Wikidata kaydı olan yer. Doğada da tepe ve pınar ancak kaydı varsa.
       if (!dogal && !meshur) continue;
-      if (dogal && !meshur && const {'peak', 'spring', 'bay'}.contains(t['natural'])) continue;
+      if (dogal && const {'peak', 'spring', 'bay', 'ridge', 'hill'}.contains(t['natural'])) continue;
       const turAdi = {
         'archaeological_site': 'Ören yeri', 'castle': 'Kale', 'ruins': 'Kalıntı', 'monument': 'Anıt',
         'fort': 'Kale', 'tomb': 'Türbe / mezar', 'church': 'Kilise', 'monastery': 'Manastır',
@@ -528,8 +702,38 @@ out tags center qt;
     }
     String kmYaz(double k) => k < 1 ? '${(k * 1000).round()} m' : '${k.toStringAsFixed(1).replaceAll('.', ',')} km';
     List<OzetSatir> sec(String grup) {
-      final l = yerler.entries.where((x) => x.value.$4 == grup).toList()
+      var l = yerler.entries.where((x) => x.value.$4 == grup).toList()
         ..sort((p, q) => p.value.$1.compareTo(q.value.$1));
+      if (grup == 'yer') {
+        // "Roman Baths (Parion)", "Parion, Theatre" gibi parçalar "Parion" satırında toplanır
+        final parcalar = <String, List<String>>{};
+        final ana = <MapEntry<String, (double, String, String?, String)>>[];
+        final kisa = [...l]..sort((p, q) => p.key.length.compareTo(q.key.length));
+        for (final x in kisa) {
+          final ust = ana.where((a) => a.key.length >= 4 && _k(x.key).contains(_k(a.key))).firstOrNull;
+          if (ust == null) {
+            ana.add(x);
+          } else {
+            final parca = x.key
+                .replaceAll(RegExp(RegExp.escape(ust.key), caseSensitive: false), '')
+                .replaceAll(RegExp(r'[(),\-–]'), ' ')
+                .replaceAll(RegExp(r'\s+'), ' ')
+                .trim();
+            if (parca.isNotEmpty) (parcalar[ust.key] ??= []).add(parca);
+          }
+        }
+        ana.sort((p, q) => p.value.$1.compareTo(q.value.$1));
+        return <OzetSatir>[
+          for (final x in ana.take(6))
+            OzetSatir(x.key,
+                alt: [
+                  x.value.$2,
+                  kmYaz(x.value.$1),
+                  if (parcalar[x.key] != null) parcalar[x.key]!.join(', '),
+                ].join(' · '),
+                url: x.value.$3)
+        ];
+      }
       return <OzetSatir>[
         for (final x in l.take(6))
           OzetSatir(x.key,
@@ -781,7 +985,10 @@ out tags center qt;
   static final _ulusal = RegExp(r'hürriyet|milliyet|sabah|sözcü|cumhuriyet|ntv|cnn türk|habertürk|anadolu ajansı|'
       r'^aa$|dha|demirören|iha|i̇ha|ihlas|trt|bbc|karar|yeni şafak|t24|haberler\.com|star|takvim|posta|evrensel|birgün|dünya');
   static const _festival = ['festival', 'şenlik', 'panayır', 'güreş', 'kermes', 'hasat'];
-  static const _afet = ['sel ', 'sel,', 'taşkın', 'heyelan', 'yangın', 'deprem', 'dolu ', 'fırtına', 'hortum'];
+  // afet: tek kelime değil gerçek afet ifadeleri (ör. "Kaymakam Dolu" soyadı dolu yağışı sayılmaz)
+  static final _afet = RegExp(r'(^|\s)sel(de|e|den|i|in)?(\s|,|$)|sel bask|su bask|taşkın|heyelan|toprak kay|'
+      r'orman yangın|yangın çıktı|yangında|alevler|deprem|dolu yağ|dolu vurdu|doludan|dolu taneleri|'
+      r'fırtına|hortum|çığ düş|afet');
   static const _su = ['kuraklık', 'kurak', 'susuz', 'su kesinti', 'içme suyu', 'yeraltı suyu', 'kuyu', 'su sorunu', 'su sıkıntısı'];
 
   static String _duz(String s) => s
@@ -839,7 +1046,7 @@ out tags center qt;
       if (t != null && simdi.difference(t).inDays > 365 * 8) continue;
       if (_festival.any(b.contains)) {
         fest.add(h);
-      } else if (_afet.any(b.contains)) {
+      } else if (_afet.hasMatch(b) && !b.contains('tatbikat')) {
         afet.add(h);
       } else if (_su.any(b.contains)) {
         continue; // su haberleri listelenmez; su durumu tek satırda (baraj doluluğu)
@@ -855,7 +1062,6 @@ out tags center qt;
           }
         }
         // köyün adının ulusal basında geçtiği diğer haberler (iyi ya da kötü, olduğu gibi)
-        if (!oldu && _ulusal.hasMatch(_k(h['kaynak'] as String))) ulusal.add(h);
       }
     }
     int yeniOnce(Map a, Map b) =>
@@ -953,6 +1159,8 @@ class _KoyOzetiSayfasiState extends State<KoyOzetiSayfasi> {
         lon: widget.lon,
         koyNufus: widget.koyNufus,
         barajlar: widget.barajlar,
+        koyLat: widget.koyMerkezi?.latitude,
+        koyLon: widget.koyMerkezi?.longitude,
         durum: (d) {
           if (mounted) setState(() => _durum = d);
         });

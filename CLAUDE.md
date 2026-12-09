@@ -41,6 +41,10 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
     Su durumu Köy Özeti'nde tek satırdır: parsele en yakın adlı barajın haberdeki son doluluk oranı (kaynak ve tarihle).
     Uygulama "sulu / kurak" hükmü vermez, su haberleri listelenmez.
     Kaynak adları ekranda yazılmaz; her kutu / satır dokununca kaynağını açar (haberlerde tarih yazılır).
+    Köken: köyün kendi maddesi + Türkçe Vikipedi'de köy adını köken kelimesiyle aynı cümlede anan sayfalar +
+    İngilizce Vikipedi köy maddesi (kelime karşılığı ve cümlesi) + başlığında köy ve köken kelimesi geçen haberler.
+    Köyde ne var (köy merkezine 1,5 km, OpenStreetMap). Afet yalnızca gerçek afet ifadeleriyle; ulusal basın bölümü yok.
+    Meşhur yer: aynı yerin parçaları tek satırda; doğada adı olan sıradan tepe / pınar / koy gösterilmez.
     Büyük tesisler (10 km): santraller (tür ve güçle), adı kayıtlı sanayi alanları, maden ocakları, boru hattı
     tesisleri, limanlar (OpenStreetMap) mutlaka gösterilir.
     İlçe geneli bilgi (ilçede üretim vb.) gösterilmez. Turizm: konaklama yerleri 10 km içinde en az 10 tane
