@@ -37,6 +37,7 @@ class OzetKart {
   final Map? iklim; // doluysa iklim kutusu olarak çizilir
   final List<(String, double, String, Color?)> cubuklar; // (etiket, oran 0..1, değer, renk)
   final bool serit; // true: çubuklar tek şeritte (dağılım) + renk noktalı satırlar
+  final List<int> egri; // küçük gidişat çizgisi (ör. nüfus)
   OzetKart(this.emoji, this.renk, this.etiket, this.baslik,
       {this.aciklama,
       this.kaynak,
@@ -44,7 +45,8 @@ class OzetKart {
       this.satirlar = const [],
       this.iklim,
       this.cubuklar = const [],
-      this.serit = false});
+      this.serit = false,
+      this.egri = const []});
 }
 
 class KoyOzeti {
@@ -119,6 +121,7 @@ class KoyOzeti {
               kaynak: o.kaynak,
               cubuklar: o.cubuklar.isNotEmpty ? o.cubuklar : k.cubuklar,
               serit: o.serit || k.serit,
+              egri: o.egri.isNotEmpty ? o.egri : k.egri,
               url: o.url ?? k.url,
               satirlar: [
                 ...o.satirlar,
@@ -147,32 +150,49 @@ class KoyOzeti {
   }
 
   // ------------------------------------------------ nüfus (TÜİK, parsel analizinden)
+  /// Nüfus özeti (kullanıcı isteği): son 10 yılın değişimi sabit eşiklerle tek başlıkta; son 3 yıl farklı
+  /// gidiyorsa ayrıca yazılır. Yıl yıl liste yok, yalnızca küçük bir gidişat çizgisi.
+  static String _gidis(double f, {bool kisa = false}) {
+    if (f >= 10) return kisa ? 'artıyor' : 'Nüfus artıyor';
+    if (f >= 3) return kisa ? 'hafif artıyor' : 'Nüfus hafif artıyor';
+    if (f > -3) return kisa ? 'yerinde sayıyor' : 'Nüfus yerinde sayıyor';
+    if (f > -10) return kisa ? 'hafif azalıyor' : 'Nüfus hafif azalıyor';
+    if (f > -25) return kisa ? 'azalıyor' : 'Nüfus azalıyor';
+    return kisa ? 'hızla azalıyor' : 'Nüfus hızla azalıyor';
+  }
+
   static OzetKart? _nufus(Map? n) {
     final s = n?['seri'];
     if (n?['okuma'] != 3 || s is! Map || s.length < 2) return null;
     final yillar = s.keys.map((k) => int.tryParse('$k')).whereType<int>().toList()..sort();
     final son10 = yillar.length > 11 ? yillar.sublist(yillar.length - 11) : yillar;
-    final ilkY = son10.first;
-    final sonY = yillar.last;
-    final ilk = (s['$ilkY'] as num).toInt(), son = (s['$sonY'] as num).toInt();
+    int d(int y) => (s['$y'] as num).toInt();
+    final ilkY = son10.first, sonY = son10.last;
+    final ilk = d(ilkY), son = d(sonY);
     if (ilk <= 0) return null;
     final f = (son - ilk) * 100 / ilk;
-    final artis = son > ilk;
-    final yuzde = f.abs() < 1 ? f.abs().toStringAsFixed(1).replaceAll('.', ',') : f.abs().round().toString();
+    String yz(double x) => x.abs() < 1 ? x.abs().toStringAsFixed(1).replaceAll('.', ',') : x.abs().round().toString();
+    final isaret = son > ilk ? '+' : (son < ilk ? '−' : '');
+    final baslik = _gidis(f);
+    // son 3 yıl genel gidişten farklıysa
+    String? yakin;
+    if (son10.length >= 6) {
+      final y3 = son10[son10.length - 4];
+      if (d(y3) > 0) {
+        final f3 = (son - d(y3)) * 100 / d(y3);
+        final g3 = _gidis(f3 * 10 / 3, kisa: true); // 3 yılı 10 yıllık ölçeğe çevirerek aynı eşikler
+        if (g3 != _gidis(f, kisa: true)) yakin = 'Son 3 yılda $g3 (${d(y3)} → $son)';
+      }
+    }
+    final artis = f >= 3, azalis = f <= -3;
     return OzetKart(
-      artis ? '📈' : (son < ilk ? '📉' : '➖'),
-      artis ? const Color(0xFF2EE6A6) : (son < ilk ? const Color(0xFFFF7A85) : const Color(0xFFA3AAD6)),
-      'NÜFUS · GÖÇ ALIYOR MU?',
-      artis ? 'Nüfus artıyor' : (son < ilk ? 'Nüfus azalıyor' : 'Nüfus değişmiyor'),
-      aciklama: '$ilkY: ${_sayi(ilk)} → $sonY: ${_sayi(son)} kişi (${artis ? '+' : (son < ilk ? '−' : '')}%$yuzde)',
+      artis ? '📈' : (azalis ? '📉' : '➖'),
+      artis ? const Color(0xFF2EE6A6) : (azalis ? const Color(0xFFFF7A85) : const Color(0xFFA3AAD6)),
+      'NÜFUS · SON ${sonY - ilkY} YIL',
+      baslik,
+      aciklama: '$ilkY: ${_sayi(ilk)} → $sonY: ${_sayi(son)} kişi ($isaret%${yz(f)})${yakin == null ? '' : '\n$yakin'}',
       kaynak: 'TÜİK · Adrese Dayalı Nüfus Kayıt Sistemi',
-      cubuklar: () {
-        final enCok = son10.map((y) => (s['$y'] as num).toInt()).reduce(math.max);
-        return [
-          for (final y in son10)
-            ('$y', enCok <= 0 ? 0.0 : (s['$y'] as num) / enCok, _sayi((s['$y'] as num).toInt()), null)
-        ];
-      }(),
+      egri: [for (final y in son10) d(y)],
       url: 'https://biruni.tuik.gov.tr/medas/?kn=95&locale=tr',
     );
   }
@@ -1855,6 +1875,11 @@ class _KoyOzetiSayfasiState extends State<KoyOzetiSayfasi> {
             child: Text(k.aciklama!,
                 style: const TextStyle(color: Color(0xFFDDE2FF), fontSize: 14, fontWeight: FontWeight.w700, height: 1.35)),
           ),
+        if (k.egri.length >= 2)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: SizedBox(height: 46, width: double.infinity, child: CustomPaint(painter: _EgriRessam(k.egri, k.renk))),
+          ),
         if (k.serit && k.cubuklar.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(top: 14),
@@ -1985,4 +2010,45 @@ class _KoyOzetiSayfasiState extends State<KoyOzetiSayfasi> {
         ? govde
         : GestureDetector(onTap: () => _ac(k.url), child: govde);
   }
+}
+
+/// Küçük gidişat çizgisi: değerler kendi en az / en çok aralığında çizilir, altı hafif dolgulu.
+class _EgriRessam extends CustomPainter {
+  final List<int> d;
+  final Color renk;
+  _EgriRessam(this.d, this.renk);
+  @override
+  void paint(Canvas c, Size z) {
+    final enAz = d.reduce(math.min).toDouble(), enCok = d.reduce(math.max).toDouble();
+    final ara = enCok - enAz == 0 ? 1.0 : enCok - enAz;
+    Offset p(int i) => Offset(i * z.width / (d.length - 1), 6 + (1 - (d[i] - enAz) / ara) * (z.height - 12));
+    final yol = Path()..moveTo(p(0).dx, p(0).dy);
+    for (var i = 1; i < d.length; i++) {
+      yol.lineTo(p(i).dx, p(i).dy);
+    }
+    final dolgu = Path.from(yol)
+      ..lineTo(z.width, z.height)
+      ..lineTo(0, z.height)
+      ..close();
+    c.drawPath(
+        dolgu,
+        Paint()
+          ..shader = LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [renk.withValues(alpha: 0.35), renk.withValues(alpha: 0.0)])
+              .createShader(Offset.zero & z));
+    c.drawPath(
+        yol,
+        Paint()
+          ..color = renk
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 3
+          ..strokeJoin = StrokeJoin.round
+          ..strokeCap = StrokeCap.round);
+    c.drawCircle(p(d.length - 1), 4.5, Paint()..color = renk);
+  }
+
+  @override
+  bool shouldRepaint(covariant _EgriRessam o) => o.d != d || o.renk != renk;
 }

@@ -5,6 +5,9 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
 1. **Uygulama asla öngöremez, tahmin yürütemez.** Eğim ve iklim dışında hiçbir veriyi kendince yorumlayamaz.
    İklim (kullanıcı isteği): Köy Özeti'nde son 10 yılın ölçümü sabit eşiklerle tek cümlede özetlenir
    (kış, kar, yaz, yağış); dayandığı rakamlar aynı kutuda yazılır. Parsel ekranında ve afişte iklim yoktur.
+   Nüfus (kullanıcı isteği): Köy Özeti'nde son 10 yılın değişimi sabit eşiklerle tek başlıkta (artıyor / hafif artıyor /
+   yerinde sayıyor / hafif azalıyor / azalıyor / hızla azalıyor), son 3 yıl farklıysa ayrıca; yıl yıl liste yok.
+   Köy düzeyinde göç / ölüm verisi yayımlanmadığı için "göç veriyor" gibi sebep yazılmaz.
 2. **Çevrede ev ya da yapı görünmesi imar olduğu anlamına gelmez.** Evler kaçak yapı olabilir.
    "Köy içi", "köy civarı", "imarlı" gibi hükümler resmi kaynakla teyit edilmeden yazılmaz.
 3. **Sorgulanmamış, teyit edilmemiş hiçbir bilgi gösterilmez.** Bir bilgi çekilemediyse ya da bulunamadıysa
@@ -53,7 +56,7 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
     Köyde ne var (köy merkezine 1,5 km, OpenStreetMap).
     Köyün arazisi: köyün idari sınırı (yoksa köy merkezinin 2 km çevresi, başlıkta yazılır) içinde uydu arazi
     örtüsü haritasının (10 m, en güncel yıl) karadaki sınıf yüzdeleri (su / deniz hesaba girmez; dönüm yazılmaz;
-    tek şerit + açık adlı satırlar; %1 altı "Diğer"). Nüfus: son 10 yıl yıl yıl (TÜİK).
+    tek şerit + açık adlı satırlar; %1 altı "Diğer").
     Meşhur yer: aynı yerin parçaları tek satırda; doğada adı olan sıradan tepe / pınar / koy gösterilmez.
     Büyük tesisler (10 km): santraller (tür ve güçle), adı kayıtlı sanayi alanları, maden ocakları, boru hattı
     tesisleri, limanlar (OpenStreetMap) mutlaka gösterilir.
