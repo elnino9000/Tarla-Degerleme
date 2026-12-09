@@ -1275,6 +1275,13 @@ class Analiz {
         s['ilceNufus'] = await _nufus(
             ilce.isNotEmpty ? ilce.first['wikidata'] as String? : null, ilceAd, ilAd);
       } catch (_) {}
+      // resmi çevre düzeni planı: parselin noktasındaki plan kararı (sit ise sit satırında da)
+      try {
+        final plan = await olc('cevreDuzeniPlani', _cevreDuzeniPlani(ilAd, lat0, lon0));
+        if (plan.isNotEmpty) s['plan'] = plan;
+      } catch (e) {
+        teshis['planHata'] = '$e';
+      }
       yayinla();
     }();
 
@@ -1964,6 +1971,114 @@ class Analiz {
   }
 
   /// Köy/ilçe nüfusu: Wikidata (TÜİK kaynaklı nüfus kayıtları), yılıyla.
+  // ------------------------------------------------ Çevre Düzeni Planı (Bakanlığın açık plan servisi)
+  // Parselin orta noktasındaki plan kararı (tarım arazisi, orman, yerleşme, sit vb.) olduğu gibi alınır.
+  // Servis 29 planlama bölgesini kapsar; ili kapsamayan ya da cevap vermeyen durumda satır hiç gösterilmez.
+  static const _cdpServis = {
+    'adiyaman': 'asd', 'sanliurfa': 'asd', 'diyarbakir': 'asd', 'amasya': 'amasya',
+    'antalya': 'abi', 'burdur': 'abi', 'isparta': 'abi', 'ardahan': 'akia', 'kars': 'akia', 'igdir': 'akia',
+    'agri': 'akia', 'aydin': 'amd', 'mugla': 'amd', 'denizli': 'amd', 'balikesir': 'cb', 'canakkale': 'cb',
+    'bartin': 'zbk', 'zonguldak': 'zbk', 'karabuk': 'zbk', 'bilecik': 'bilecik', 'bolu': 'bolu',
+    'erzurum': 'eeb', 'erzincan': 'eeb', 'bayburt': 'eeb', 'izmir': 'im', 'manisa': 'im', 'kirikkale': 'kirikkale',
+    'kirsehir': 'knna', 'nigde': 'knna', 'nevsehir': 'knna', 'aksaray': 'knna', 'kilis': 'kilis',
+    'konya': 'kk', 'karaman': 'kk', 'malatya': 'mebt', 'elazig': 'mebt', 'bingol': 'mebt', 'tunceli': 'mebt',
+    'mardin': 'mbssh', 'batman': 'mbssh', 'siirt': 'mbssh', 'sirnak': 'mbssh', 'hakkari': 'mbssh',
+    'mersin': 'ma', 'adana': 'ma', 'mus': 'mbv', 'bitlis': 'mbv', 'van': 'mbv', 'ordu': 'otrgga',
+    'trabzon': 'otrgga', 'rize': 'otrgga', 'gumushane': 'otrgga', 'giresun': 'otrgga', 'artvin': 'otrgga',
+    'osmaniye': 'osmaniye', 'samsun': 'sct', 'corum': 'sct', 'tokat': 'sct', 'sinop': 'skc', 'kastamonu': 'skc',
+    'cankiri': 'skc', 'tekirdag': 'ergene', 'kirklareli': 'ergene', 'edirne': 'ergene', 'usak': 'usak',
+    'yalova': 'yalova', 'yozgat': 'ysk', 'sivas': 'ysk', 'kayseri': 'ysk',
+  };
+
+  static Future<List<Map<String, dynamic>>> _cevreDuzeniPlani(String ilAd, double lat, double lon) async {
+    final kod = _cdpServis[_slug(ilAd).replaceAll('-', '')];
+    if (kod == null) return const [];
+    final adres = 'https://tucbs-public-api.csb.gov.tr/csb_cdp_${kod}_wms';
+    const ua = {'User-Agent': 'TarlaAnaliz/1.0 (kisisel kullanim)'};
+    final cap = await http
+        .get(Uri.parse('$adres?service=WMS&request=GetCapabilities&version=1.1.1'), headers: ua)
+        .timeout(const Duration(seconds: 25));
+    if (cap.statusCode != 200) return const [];
+    final x = utf8.decode(cap.bodyBytes, allowMalformed: true);
+    // sorgulanabilir katmanlar: ad → başlık
+    final katmanlar = <String, String>{};
+    for (final m in RegExp(r'<Layer[^>]*queryable="1"[^>]*>\s*<Name>([^<]+)</Name>\s*<Title>([^<]*)</Title>').allMatches(x)) {
+      katmanlar[m.group(1)!.trim()] = _xmlDuz(m.group(2)!.trim());
+    }
+    if (katmanlar.isEmpty) {
+      for (final m in RegExp(r'<Name>([^<]+)</Name>\s*<Title>([^<]*)</Title>').allMatches(x).skip(1)) {
+        katmanlar[m.group(1)!.trim()] = _xmlDuz(m.group(2)!.trim());
+      }
+    }
+    if (katmanlar.isEmpty) return const [];
+    final bicimler = RegExp(r'<GetFeatureInfo>([\s\S]*?)</GetFeatureInfo>').firstMatch(x)?.group(1) ?? '';
+    final d = 0.0004;
+    final adlar = katmanlar.keys.join(',');
+    final sonuc = <Map<String, dynamic>>[];
+    final gorulen = <String>{};
+    for (final bicim in ['text/xml', 'application/vnd.ogc.gml', 'text/plain', 'text/html']) {
+      if (bicimler.isNotEmpty && !bicimler.contains(bicim)) continue;
+      final u = Uri.parse(adres).replace(queryParameters: {
+        'service': 'WMS', 'version': '1.1.1', 'request': 'GetFeatureInfo', 'layers': adlar, 'query_layers': adlar,
+        'styles': '', 'srs': 'EPSG:4326', 'bbox': '${lon - d},${lat - d},${lon + d},${lat + d}',
+        'width': '101', 'height': '101', 'x': '50', 'y': '50', 'info_format': bicim, 'feature_count': '20',
+        'format': 'image/png',
+      });
+      final r = await http.get(u, headers: ua).timeout(const Duration(seconds: 25));
+      if (r.statusCode != 200) continue;
+      final t = utf8.decode(r.bodyBytes, allowMalformed: true);
+      // alan adı → değer çiftleri (Esri: <FIELDS a="b"/>, GML: <x:alan>değer</x:alan>, düz metin: alan = değer)
+      final ciftler = <(String, String, String)>[]; // (katman başlığı, alan, değer)
+      var katman = '';
+      for (final m in RegExp(r'<(?:FeatureInfoCollection|esri_wms:FeatureInfoCollection)[^>]*layername="([^"]*)"|'
+              r'<FIELDS\s([^>]*)/?>|'
+              r'<(?:\w+:)?FieldName>([^<]*)</(?:\w+:)?FieldName>\s*<(?:\w+:)?FieldValue>([^<]*)</(?:\w+:)?FieldValue>|'
+              r'<(?:\w+:)?(\w+)>([^<>]{2,120})</(?:\w+:)?\5>|^\s*([\wÇĞİÖŞÜçğıöşü_]+)\s*=\s*(.+)$',
+              multiLine: true)
+          .allMatches(t)) {
+        if (m.group(3) != null) {
+          ciftler.add((katman, m.group(3)!.trim(), _xmlDuz(m.group(4)!.trim())));
+          continue;
+        }
+        if (m.group(5) != null && RegExp(r'^Field(Name|Value)$').hasMatch(m.group(5)!)) continue;
+        if (m.group(1) != null) {
+          katman = katmanlar[m.group(1)!] ?? m.group(1)!;
+        } else if (m.group(2) != null) {
+          for (final a in RegExp(r'([\w]+)="([^"]*)"').allMatches(m.group(2)!)) {
+            ciftler.add((katman, a.group(1)!, _xmlDuz(a.group(2)!)));
+          }
+        } else if (m.group(5) != null) {
+          ciftler.add((katman, m.group(5)!, _xmlDuz(m.group(6)!.trim())));
+        } else if (m.group(7) != null) {
+          ciftler.add((katman, m.group(7)!, m.group(8)!.trim()));
+        }
+      }
+      for (final c in ciftler) {
+        final alan = trKucuk(c.$2), deger = c.$3.trim();
+        // kimlik, sayı, tarih, geometri alanları ve boş değerler plan kararı değildir
+        if (RegExp(r'objectid|^fid$|^id$|shape|geom|alan$|area|length|uzunluk|tarih|date|globalid|kod$|code').hasMatch(alan)) continue;
+        if (deger.isEmpty || deger.toLowerCase() == 'null' || !RegExp(r'[A-Za-zÇĞİÖŞÜçğıöşü]{3}').hasMatch(deger)) continue;
+        if (deger.length > 120) continue;
+        if (!gorulen.add(trKucuk(deger))) continue;
+        sonuc.add({
+          'katman': c.$1,
+          'deger': deger,
+          'sit': RegExp(r'(^|[^a-zçğıöşü])sit($|[^a-zçğıöşü])|koruma alan|arkeolojik|doğal sit|kentsel sit').hasMatch(trKucuk('${c.$1} $deger')),
+        });
+      }
+      if (sonuc.isNotEmpty) break;
+    }
+    return sonuc.take(6).toList();
+  }
+
+  static String _xmlDuz(String s) => s
+      .replaceAll('&amp;', '&')
+      .replaceAll('&quot;', '"')
+      .replaceAll('&apos;', "'")
+      .replaceAll('&lt;', '<')
+      .replaceAll('&gt;', '>')
+      .replaceAllMapped(RegExp(r'&#(\d+);'), (m) => String.fromCharCode(int.parse(m.group(1)!)));
+
   static String _slug(String s) {
     const harf = {
       'ç': 'c', 'ğ': 'g', 'ı': 'i', 'i̇': 'i', 'ö': 'o', 'ş': 's', 'ü': 'u', 'â': 'a', 'î': 'i', 'û': 'u',

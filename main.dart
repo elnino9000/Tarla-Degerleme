@@ -1487,7 +1487,8 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 48),
         children: [
-          _Harita(rings: rings, yukseklik: 280, ekler: a == null ? const [] : _katmanlar(a)),
+          // komşu parseller aşağıdaki listede (numaralı haritasıyla) zaten var; üst haritada yalnızca parsel
+          _Harita(rings: rings, yukseklik: 280, ekler: const []),
           bosluk,
           HavadanGorunum(
             halka: rings,
@@ -1808,8 +1809,6 @@ class _SitKarti extends StatelessWidget {
                 (x['ad'] ?? '').toString().isEmpty ? '${x['tur']}' : '${x['ad']} · ${x['tur']}',
                 style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: kKirmizi)),
           ),
-        const Text('Haritada parsel bu sınırın içinde görünüyor. e-Plan\'dan ve tapu beyanlarından doğrula.',
-            style: TextStyle(fontSize: 13, color: kSoluk, fontWeight: FontWeight.w700)),
       ]),
     );
   }
@@ -2021,6 +2020,14 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
     l.add(Bilgi('', Icons.account_balance_rounded, kKirmizi, 'SİT / KORUMA ALANI',
         ad.isEmpty ? '${x['tur']}' : '$ad · ${x['tur']}',
         degerRenk: kKirmizi));
+  }
+  // resmi çevre düzeni planı: parselin bulunduğu yerdeki plan kararı, olduğu gibi
+  for (final x in (a['plan'] as List? ?? const [])) {
+    if (x is! Map) continue;
+    final sit = x['sit'] == true;
+    l.add(Bilgi('', sit ? Icons.account_balance_rounded : Icons.map_rounded, sit ? kKirmizi : kMavi,
+        sit ? 'SİT / KORUMA ALANI · ÇEVRE DÜZENİ PLANI' : 'ÇEVRE DÜZENİ PLANI', '${x['deger']}',
+        degerRenk: sit ? kKirmizi : Colors.white));
   }
 
   // parsel

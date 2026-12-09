@@ -19,6 +19,8 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
    İl için bütün ilçelerin toplam nüfusu yazılmaz; şehir merkezini oluşturan merkez ilçelerin toplamı yazılır
    (büyükşehirlerde sabit merkez ilçe listesi, diğerlerinde "Merkez" ilçe).
    Konum listesinde en yakın otoyol çıkışı da yol uzaklığıyla yazılır (tren istasyonu yazılmaz).
+   Çevre düzeni planı (Bakanlığın açık plan servisi, 29 planlama bölgesi): parselin noktasındaki plan kararı
+   olduğu gibi yazılır; içinde sit / koruma geçiyorsa "SİT / KORUMA ALANI" olarak kırmızı gösterilir.
    Yakındaki önemli ilçeler: 60 km içinde, nüfusu en az 50.000 olan en yakın 4 ilçe merkezi uzaklık ve süreyle yazılır.
    Konum ve uzaklıklar şema harita olmadan, yakından uzağa sıralı satırlarla; hizmetler de tek sütun sıralı.
 5. Tapuda niteliği arsa, ev/bina/kargir/ahşap/konut, depo, ahır, ağıl olan parseller kullanıcının kararıyla
@@ -52,7 +54,14 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
     (aynı haberin kopyaları tek sayılır; en az 3 haber, 2 yayın, 2 ayrı yıl; ilçenin genel haberlerinden en az 3 kat
     sık), haber sayısı ve son başlıkla. Başlık başka bir ili anıyorsa aynı adlı başka köyün haberidir, alınmaz. Vikipedi'de (köy maddesi + köy adını anan diğer maddeler) "bilinir / ünlü / üretilir / geçim" gibi her konuya
     uyan kalıplar aranır, cümle aynen yazılır. Kooperatif: başlıkta geçen "<köy> … Kooperatifi" adı.
-    Burada doğanlar: Wikidata doğum yeri + "<köy> köyünde doğdu" diyen ve ilçe / ili anan Vikipedi kişi maddeleri.
+    Köy hakkında: yalnızca köyün kendi Vikipedi maddesinden en çok 2 cümle (il / ilçe maddesinden cümle alınmaz).
+    Burada doğanlar ve yeme içme bölümleri yoktur (kullanıcı isteği).
+    Yatırım: SEKTÖR LİSTESİ YOK; köy ve 10 km içindeki köy / mahallelerin genel yatırım sözcükleri geçen haberleri.
+    Resmi proje duyuruları ve sit tescilleri: ilin çevre il müdürlüğü duyuru listesinde köy ya da 10 km içindeki
+    köy / mahalle adıyla geçenler (her tür proje; aşaması: başvuru / halk toplantısı / onay / olumsuz / sonlandı).
+    Festival: tür listesi yok; başlıktaki "<ad> festivali / şenliği / panayırı / kermesi" adı, aynı ad tek satır.
+    Çevredeki bahçeler (3 km, OpenStreetMap): haritada işli bahçe / bağ / ürün kayıtlarının tür yüzdeleri
+    (tür listesiyle sınırlanmaz; en az 50 dönüm işli alan yoksa gösterilmez).
     Köyde ne var (köy merkezine 1,5 km, OpenStreetMap).
     Köyün arazisi: köyün idari sınırı (yoksa köy merkezinin 2 km çevresi, başlıkta yazılır) içinde uydu arazi
     örtüsü haritasının (10 m, en güncel yıl) karadaki sınıf yüzdeleri (su / deniz hesaba girmez; dönüm yazılmaz;
@@ -64,5 +73,6 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
     kayıtlıysa yazılır.
     Köy haberi sayılması için başlıkta köy adı "köyü / mahallesi" ile ya da ilçe / il adıyla birlikte geçmelidir
     (aynı adı soyadı olarak taşıyan kişilerin haberleri alınmaz).
-12. **3B görünüm varsayılan olarak gerçek ölçüdedir** (abartı eğimi olduğundan dik gösterir). Eğim kesitleri gerçek
+12. **3B görünüm yalnızca gerçek ölçüdedir** (abartı seçeneği yok; abartı eğimi olduğundan dik gösterir).
+    Parsel sayfasının üst haritasında komşu parseller çizilmez (aşağıdaki numaralı listede zaten var). Eğim kesitleri gerçek
     oranda çizilir; Paylaş tuşu 3B görünümü ve insanlı eğim kesitini tek görselde paylaşır.

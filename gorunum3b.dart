@@ -449,7 +449,7 @@ class _HavadanGorunumState extends State<HavadanGorunum> {
   bool _hazirlaniyor = false;
   double _yon = 0;
   double _egim = 30;
-  double _abarti = 1; // varsayılan gerçek ölçü: abartı eğimi olduğundan dik gösterir
+  static const double _abarti = 1; // yalnızca gerçek ölçü: abartı eğimi olduğundan dik gösterir
   final _sinir = GlobalKey();
   final _kesitSinir = GlobalKey();
 
@@ -560,6 +560,7 @@ class _HavadanGorunumState extends State<HavadanGorunum> {
               aspectRatio: 4 / 5,
               child: Stack(fit: StackFit.expand, children: [
                 CustomPaint(painter: Ressam3B(s, _yon, widget.etiket, egimDer: _egim, abarti: _abarti)),
+                if (s.parselFark != null)
                 Positioned(
                   left: 12,
                   top: 12,
@@ -567,10 +568,7 @@ class _HavadanGorunumState extends State<HavadanGorunum> {
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                     decoration: BoxDecoration(color: const Color(0x99000000), borderRadius: BorderRadius.circular(10)),
                     child: Text(
-                        [
-                          if (s.parselFark != null) 'Parsel içi yükseklik farkı ≈ ${s.parselFark!.round()} m',
-                          _abarti == 1 ? 'Yükseklik gerçek ölçüde' : 'Yükseklik ${_abarti == 1.5 ? '1,5' : _abarti.round()} kat abartılı',
-                        ].join('\n'),
+                        'Parsel içi yükseklik farkı ≈ ${s.parselFark!.round()} m',
                         style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w800)),
                   ),
                 ),
@@ -603,15 +601,6 @@ class _HavadanGorunumState extends State<HavadanGorunum> {
       ),
       const SizedBox(height: 6),
       Row(children: [
-        for (final a in const [1.0, 1.5, 3.0])
-          Padding(
-            padding: const EdgeInsets.only(right: 6),
-            child: ChoiceChip(
-              label: Text(a == 1 ? 'Gerçek' : '${a == 1.5 ? '1,5' : a.round()}x', style: const TextStyle(fontWeight: FontWeight.w900)),
-              selected: _abarti == a,
-              onSelected: (_) => setState(() => _abarti = a),
-            ),
-          ),
         const Spacer(),
         FilledButton.icon(
           style: FilledButton.styleFrom(backgroundColor: const Color(0xFF3D6BFF)),
