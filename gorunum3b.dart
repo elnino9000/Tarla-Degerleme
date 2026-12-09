@@ -429,6 +429,7 @@ class HavadanGorunum extends StatefulWidget {
   final bool egimTahmini;
   final double? fark; // parselin en yüksek ve en alçak noktası arasındaki yükseklik farkı (m)
   final double? uzunluk; // bu iki nokta arasındaki yatay mesafe (m)
+  final VoidCallback? onAcildi; // 3B görünüm açılınca (üstteki harita gizlensin diye)
   const HavadanGorunum(
       {super.key,
       required this.halka,
@@ -438,7 +439,8 @@ class HavadanGorunum extends StatefulWidget {
       this.baki,
       this.egimTahmini = false,
       this.fark,
-      this.uzunluk});
+      this.uzunluk,
+      this.onAcildi});
   @override
   State<HavadanGorunum> createState() => _HavadanGorunumState();
 }
@@ -462,7 +464,10 @@ class _HavadanGorunumState extends State<HavadanGorunum> {
       final s = await Gorunum3B.hazirla(widget.halka, durum: (d) {
         if (mounted) setState(() => _durum = d);
       });
-      if (mounted) setState(() => _s = s);
+      if (mounted) {
+        setState(() => _s = s);
+        widget.onAcildi?.call();
+      }
     } catch (e) {
       if (mounted) setState(() => _hata = 'Görünüm hazırlanamadı: $e');
     } finally {

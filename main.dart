@@ -1157,6 +1157,7 @@ class SonucSayfasi extends StatefulWidget {
 }
 
 class _SonucSayfasiState extends State<SonucSayfasi> {
+  bool _ucBAcik = false; // havadan 3B görünüm açıldı mı (açıkken üstteki harita gizli)
   /// Detay kartları iki sütun halinde yan yana (sekme yok).
   List<Widget> _sekmeliKartlar(Map<String, dynamic> a, Map<String, dynamic> p) {
     final kartlar = analizSekmeleri(a, onEkle: _yerEkle, onSil: _yerSil).map((s) => s.$4).toList();
@@ -1487,10 +1488,15 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 48),
         children: [
-          // komşu parseller aşağıdaki listede (numaralı haritasıyla) zaten var; üst haritada yalnızca parsel
-          _Harita(rings: rings, yukseklik: 280, ekler: const []),
-          bosluk,
+          // komşu parseller aşağıdaki listede (numaralı haritasıyla) zaten var; üst haritada yalnızca parsel.
+          // 3B görünüm açılınca aynı görüntü iki kez görünmesin diye üst harita gizlenir.
+          if (_ucBAcik) const SizedBox.shrink() else _Harita(rings: rings, yukseklik: 280, ekler: const []),
+          if (_ucBAcik) const SizedBox.shrink() else bosluk,
           HavadanGorunum(
+            key: const ValueKey('havadan3b'),
+            onAcildi: () {
+              if (mounted) setState(() => _ucBAcik = true);
+            },
             halka: rings,
             etiket: adaParselYazi(k.ada, k.parsel),
             baslik: '${k.alan == null ? '' : '${sayi(k.alan!)} m² · '}${k.mahalle}',

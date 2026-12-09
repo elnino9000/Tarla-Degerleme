@@ -74,5 +74,5 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
     Köy haberi sayılması için başlıkta köy adı "köyü / mahallesi" ile ya da ilçe / il adıyla birlikte geçmelidir
     (aynı adı soyadı olarak taşıyan kişilerin haberleri alınmaz).
 12. **3B görünüm yalnızca gerçek ölçüdedir** (abartı seçeneği yok; abartı eğimi olduğundan dik gösterir).
-    Parsel sayfasının üst haritasında komşu parseller çizilmez (aşağıdaki numaralı listede zaten var). Eğim kesitleri gerçek
+    Parsel sayfasının üst haritasında komşu parseller çizilmez; 3B görünüm açılınca üst harita gizlenir (aynı görüntü iki kez olmaz). Eğim kesitleri gerçek
     oranda çizilir; Paylaş tuşu 3B görünümü ve insanlı eğim kesitini tek görselde paylaşır.
