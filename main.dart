@@ -5226,7 +5226,12 @@ List<KonumNoktasi> konumNoktalari(Kayit k, Map a) {
                 ? const Color(0xFFFF7A85)
                 : const Color(0xFFB57BFF);
     l.add(KonumNoktasi('${m['ad']}',
-        m['yolM'] != null ? '${mesafe(m['yolM'])} · ${sure(m['dk'])}' : '${mesafe(m['kusM'])} kuş uçuşu', renk, kus / 1000, t,
+        m['yolM'] != null
+            ? '${mesafe(m['kusM'] ?? m['yolM'])} kuş uçuşu\nyolla ${mesafe(m['yolM'])} · ${sure(m['dk'])}'
+            : '${mesafe(m['kusM'])} kuş uçuşu',
+        renk,
+        kus / 1000,
+        t,
         sayiOku(m['lat'])!, sayiOku(m['lon'])!));
   }
   final gd = a['golDeniz'] as Map?;
@@ -5283,8 +5288,10 @@ class _KonumRessami extends CustomPainter {
               .createShader(Offset.zero & s));
     final cx = s.width / 2, cy = s.height / 2;
     final rMax = math.min(s.width, s.height) / 2 - 26;
-    final enUzak = l.map((e) => e.km).reduce(math.max);
-    double r(double km) => rMax * (0.16 + 0.84 * math.log(1 + km) / math.log(1 + math.max(enUzak, 1)));
+    // Gerçek ölçek (doğrusal): çerçeve, 25 km içindeki en uzak yere göre. Daha uzaktakiler kenarda, yönlerinde.
+    final yakinlar = l.where((e) => e.km <= 25).map((e) => e.km);
+    final cerceve = math.max(yakinlar.isEmpty ? l.map((e) => e.km).reduce(math.min) : yakinlar.reduce(math.max), 1.0) * 1.08;
+    double r(double km) => km > cerceve ? rMax : math.max(km / cerceve * rMax, 16);
     final kutular = <Rect>[Rect.fromCenter(center: Offset(cx, cy + 14), width: 54, height: 34)];
     final noktalar = <(Offset, KonumNoktasi)>[];
     for (final n in l) {
@@ -5302,7 +5309,18 @@ class _KonumRessami extends CustomPainter {
       ..lineTo(s.width - 14, 24)
       ..close();
     c.drawPath(ok, Paint()..color = const Color(0x99FFFFFF));
+    // kenara konan uzak yerler: çerçevenin dışında olduğunu gösteren halka
+    c.drawCircle(Offset(cx, cy), rMax, Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1
+      ..color = const Color(0x22FFFFFF));
     for (final (p, n) in noktalar) {
+      if (n.km > cerceve) {
+        c.drawCircle(p, 9, Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2
+          ..color = n.renk);
+      }
       c.drawCircle(p, 6.5, Paint()..color = n.renk);
       c.drawCircle(p, 6.5, Paint()
         ..style = PaintingStyle.stroke
@@ -5315,6 +5333,20 @@ class _KonumRessami extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeWidth = 3
       ..color = const Color(0xFF0E1830));
+    {
+      const adim = [0.5, 1.0, 2.0, 5.0, 10.0, 20.0];
+      final km = adim.lastWhere((a) => a / cerceve * rMax <= s.width * 0.3, orElse: () => 0.5);
+      final w = km / cerceve * rMax;
+      final y0 = s.height - 14.0;
+      final cz = Paint()
+        ..color = const Color(0xCCFFFFFF)
+        ..strokeWidth = 2;
+      c.drawLine(Offset(14, y0), Offset(14 + w, y0), cz);
+      c.drawLine(Offset(14, y0 - 5), Offset(14, y0 + 1), cz);
+      c.drawLine(Offset(14 + w, y0 - 5), Offset(14 + w, y0 + 1), cz);
+      final o = _tp('${km < 1 ? '500 m' : '${km.round()} km'}', 10.5, const Color(0xCCFFFFFF), FontWeight.w900);
+      o.paint(c, Offset(14 + w + 6, y0 - o.height / 2 - 2));
+    }
     final tt = _tp('TARLA', 10.5, const Color(0xFFFFE14D), FontWeight.w900);
     tt.paint(c, Offset(cx - tt.width / 2, cy + 11));
     // etiketler: noktanın çevresinde 8 yönde, yakından uzağa denenir; hiçbir yazıya ve noktaya değmeyen ilk yer.
