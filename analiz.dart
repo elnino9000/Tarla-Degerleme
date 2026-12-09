@@ -1862,7 +1862,7 @@ class Analiz {
       for (final m in yerler) {
         if (!turler.contains(m['place'])) continue;
         if ((m['kusM'] as double) > enFazla) continue;
-        if (adSade(m['ad'] as String) == hedef || _slug(adSade(m['ad'] as String)) == _slug(hedef)) return m;
+        if (_ayniAd(m['ad'] as String, hedef)) return m;
       }
       return null;
     }
@@ -1894,8 +1894,7 @@ class Analiz {
       final n = await adresle(q, 40000);
       // adres servisi başka bir yeri verirse kullanma: adı eşleşmeli
       if (n != null &&
-          (_slug(adSade('${n['ad']}')) == _slug(adSade(mahalleAd)) ||
-              (ikinciAd != null && _slug(adSade('${n['ad']}')) == _slug(ikinciAd)))) {
+          (_ayniAd('${n['ad']}', mahalleAd) || (ikinciAd != null && _ayniAd('${n['ad']}', ikinciAd)))) {
         koy = n;
       }
     }
@@ -1910,7 +1909,7 @@ class Analiz {
       final n = await adresle(sorgu, enFazla);
       // il / bölge sınırının ortası bir yerleşim merkezi değildir
       if (n != null && const {'province', 'state', 'region', 'county'}.contains(n['adresTipi'])) return null;
-      return n != null && _slug(adSade('${n['ad']}')) == _slug(adSade(ad)) ? n : null;
+      return n != null && _ayniAd('${n['ad']}', ad) ? n : null;
     }
 
     // haritadan ada göre ayrıca sor (genel bölge sorgusu yanıt vermediyse)
@@ -2106,6 +2105,10 @@ class Analiz {
       .replaceAll('&lt;', '<')
       .replaceAll('&gt;', '>')
       .replaceAllMapped(RegExp(r'&#(\d+);'), (m) => String.fromCharCode(int.parse(m.group(1)!)));
+
+  /// İki yer adı aynı mı: büyük/küçük harf, Türkçe harf, boşluk / tire ve "köyü / mahallesi" eki farkı sayılmaz.
+  static bool _ayniAd(String a, String b) =>
+      _slug(adSade(a)).replaceAll('-', '') == _slug(adSade(b)).replaceAll('-', '');
 
   static String _slug(String s) {
     const harf = {
@@ -2383,8 +2386,12 @@ out;
         .timeout(const Duration(seconds: 15));
     if (liste.statusCode != 200) return null;
     final lHtml = utf8.decode(liste.bodyBytes, allowMalformed: true);
-    final adRe = RegExp.escape(adS);
-    final m = RegExp('(\\d+-[a-z0-9-]*?-$adRe-(koy|mahallesi)-nufusu)').firstMatch(lHtml);
+    // ad yazımı farkı (boşluk / tire: "Yeni Köy" - "yenikoy") tolere edilir
+    RegExpMatch? m;
+    for (final aday in {adS, adS.replaceAll('-', '')}) {
+      m = RegExp('(\\d+-[a-z0-9-]*?-${RegExp.escape(aday)}-(koy|mahallesi)-nufusu)').firstMatch(lHtml);
+      if (m != null) break;
+    }
     if (m == null) return null;
     final url = 'https://www.nufusune.com/${m.group(1)}';
     final sayfa = await http.get(Uri.parse(url), headers: ua).timeout(const Duration(seconds: 15));

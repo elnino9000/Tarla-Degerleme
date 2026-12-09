@@ -85,3 +85,9 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
     Uydu karosu: Esri → Google. Sayfa isteklerinde geçici sunucu hatası bir kez daha denenir.
 14. **Arama tek etikete / tek kelimeye bağlı kalmaz.** Hizmet ve tesisler hem haritadaki etiketlerden hem de yerin
     ADINDAN (Türkçe yazılışlar, marka adları, yüzlerce ifade) aranır; termal otel gibi farklı kaydedilmiş yerler de bulunur.
+15. **Eksik kalan analiz kendini tamamlar.** Analiz sırasında bir kaynak yanıt vermediyse (harita, hizmetler, göl / deniz,
+    projeler, merkezler) parsel açılınca bu kaynaklar tapu kotası harcamadan yeniden sorulur ve mevcut sonuçla
+    birleştirilir (tapudan gelen bilgiler korunur). Köy Özeti az kartla dönerse sonuç saklanmaz, yeniden sorulur.
+    Harita sorguları sunucuya verilen süre kadar beklenir (ana sorgu 55 sn). Yer adları karşılaştırılırken boşluk,
+    tire, Türkçe harf ve "köyü / mahallesi" eki farkı sayılmaz. Karşılaştırma tablosunda bilgisi olmayan hücre "—",
+    hiçbir parselde bilgisi olmayan satır gösterilmez.
