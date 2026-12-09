@@ -17,6 +17,8 @@ import 'dart:math' as math;
 import 'dart:io';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:http/http.dart' as http;
+
+import 'vektor.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:latlong2/latlong.dart';
 
@@ -671,7 +673,11 @@ class Analiz {
 
     // ---- aynı anda başlayan işler
     // sorgular sunucuya 40 sn süre veriyor: uygulama da cevabı en az o kadar bekler (önceden 15 sn'de kesiliyordu)
-    final fOsm = olc('harita', _overpassGetir(_sorgu(lat0, lon0), sn: 55));
+    // harita sunucuları hiç yanıt vermezse yedek: OpenFreeMap vektör karoları (aynı OpenStreetMap verisi)
+    final fOsm = olc('harita', _overpassGetir(_sorgu(lat0, lon0), sn: 55).catchError((Object e) async {
+      teshis['haritaYedek'] = 'vektör karo: $e';
+      return <dynamic>[...await VektorKaro.ogeler(lat0, lon0)];
+    }));
     final fBolge = olc('bolge', _overpassGetir(_bolgeSorgu(lat0, lon0), sn: 55));
     final fEgim = olc('egim', _egim(y, parsel, googleAnahtar));
     final fTkgm = olc('tkgmKenarCevre',
@@ -2803,7 +2809,7 @@ out qt;
     // ikinci sunucunun cevabı beklenir (bazı yedek sunucular eksik veriyle boş dönebiliyor). İkisi de olmazsa yedek
     // sunucular sırayla denenir; hepsi olmazsa 3 sn sonra bir tur daha.
     Object? son;
-    for (var tur = 0; tur < 2; tur++) {
+    for (var tur = 0; tur < 3; tur++) {
       final tamam = Completer<List>();
       var kalan = 2;
       List? bos;
@@ -2851,7 +2857,8 @@ out qt;
         }
       }
       if (ilkBos != null) return ilkBos;
-      if (tur == 0) await Future.delayed(const Duration(seconds: 3));
+      // sunucular yoğun: artan aralıklarla tekrar (kullanıcı uzun beklemeyi kabul ediyor, eksiksiz sonuç öncelikli)
+      if (tur < 2) await Future.delayed(Duration(seconds: tur == 0 ? 5 : 15));
     }
     throw Exception(son ?? 'harita sunucularının hiçbiri yanıt vermedi');
   }
