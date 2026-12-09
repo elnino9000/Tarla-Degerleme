@@ -14,6 +14,8 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
    o satır uygulamada da afişte de hiç gösterilmez (boş, "bilgi yok", "bulunamadı", "alınamadı" satırı olmaz).
    İstisnalar: Tapu Kadastro sorgu limiti dolduğunda verilerin eksik olduğunu söyleyen uyarı ve
    "Ön bakış" uyarısı (yeni parsel önce tapu çevre sorgusu yapılmadan açılır; "Tam analiz yap" ile tamamlanır).
+   Ön bakış tapuya yalnızca en yakın haritadaki yolların üstünü sorar (en çok 3 sorgu): kadastro yolu mesafesi için.
+   Tam analiz bütçesi 45 sorgu: kenarlar en çok 16 parça, çevre halkası 60 m, köye doğru ölçüm en çok 12 sorgu.
 4. **Veriler kaynağından geldiği gibi gösterilir**; kendi kuralımızla elenmez, yanlışsa kaynak sorgulanır.
    Uygulamada ve afişte kaynak adı, "kaynak:" yazısı, açıklama / bilgi mesajı yazılmaz (kullanıcı isteği).
    İl için bütün ilçelerin toplam nüfusu yazılmaz; şehir merkezini oluşturan merkez ilçelerin toplamı yazılır

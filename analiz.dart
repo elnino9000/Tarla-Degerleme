@@ -256,8 +256,11 @@ class TkgmNokta {
   /// Ön bakış: parselin kendisi dışında Tapu Kadastro'ya hiç soru gönderilmez (günlük hak harcanmaz).
   static bool onBakis = false;
 
+  /// Ön bakışta yalnızca en yakın yolların kadastro durumu için kullanılabilecek sorgu hakkı.
+  static int onBakisHak = 0;
+
   /// Bir analizde Tapu Kadastro'ya gidebilecek en çok nokta sorgusu (önbellekten gelenler sayılmaz).
-  static const int butce = 70;
+  static const int butce = 45;
 
   // nokta sonuçları yalnızca o analiz süresince bellekte tutulur (aynı analizde aynı nokta iki kez sorulmaz);
   // cihazda saklanmaz, her analiz taze sorgu yapar. Eski sürümün sakladığı dosya silinir.
@@ -371,7 +374,10 @@ class TkgmNokta {
       await onceki;
       try {
         if (durdu) return YoklamaSonucu(Yoklama.bilinmiyor, const {}, 0, 'durduruldu');
-        if (onBakis) return YoklamaSonucu(Yoklama.bilinmiyor, const {}, 0, 'ön bakış');
+        if (onBakis) {
+          if (et != 'yol' || onBakisHak <= 0) return YoklamaSonucu(Yoklama.bilinmiyor, const {}, 0, 'ön bakış');
+          onBakisHak--;
+        }
         await _onbellekYukle();
         final k = _anahtar(p);
         final o = _onbellek![k];
@@ -634,6 +640,7 @@ class Analiz {
 
     TkgmNokta.sifirla();
     TkgmNokta.onBakis = onBakis;
+    TkgmNokta.onBakisHak = onBakis ? 3 : 0;
     if (onBakis) s['onBakis'] = true;
     final saat = Stopwatch()..start();
     final sureler = <String, int>{};
@@ -1167,12 +1174,14 @@ class Analiz {
       final koyM = m.where((x) => x['grup'] == 'koy').toList();
       if (koyM.isNotEmpty) {
         try {
-          s['koyYerlesim'] = await olc(
+          final ky = await olc(
               'koyHatti',
               runZoned(
                   () => _koyHatti(y, parsel, kendisi, yollar,
                       LatLng(koyM.first['lat'] as double, koyM.first['lon'] as double)),
                   zoneValues: {#tkgmAsama: 'koyHatti'}));
+          // ölçülemediyse ya da bulunamadıysa satır hiç gösterilmez
+          if (const {'icinde', 'yapi', 'kadastrosuz'}.contains(ky['tur'])) s['koyYerlesim'] = ky;
         } catch (e) {
           teshis['koyHattiHata'] = '$e';
         }
@@ -1362,7 +1371,8 @@ class Analiz {
       if (!yolAnahtar.add('${yolTuru(yol.tags)}|$ad|${(yol.m / 30).round()}')) continue;
       final ll = y.geri(yol.yakin);
       final r = await TkgmNokta.sor(ll);
-      if (r.durum == Yoklama.parsel) tkgmCalisti = true;
+      // "burada parsel yok" de kesin bir tapu cevabıdır (ön bakışta tek cevap bu olabilir)
+      if (r.durum != Yoklama.bilinmiyor) tkgmCalisti = true;
       final kad = kendisi(r)
           ? null
           : (r.durum == Yoklama.bos ? true : (r.durum == Yoklama.parsel ? false : null));
@@ -1639,9 +1649,10 @@ class Analiz {
       }
     }
     // Her kenar 10–15 m'lik parçalara bölünür; her parçanın ortasının hemen dışı tapuya sorulur.
-    // Böylece yolun kenarın hangi kısmına baktığı ölçülür (en çok 28 sorgu).
+    // Böylece yolun kenarın hangi kısmına baktığı ölçülür (en çok 16 parça; komşu parselin içine düşen
+    // noktalar önceki cevaptan bilinir, tapuya tekrar sorulmaz).
     final cevre = kenarAdaylari.fold<double>(0, (t, e) => t + e.$1);
-    final adim = math.max(12.0, cevre / 28);
+    final adim = math.max(15.0, cevre / 16);
     final parcalar = <(double, XY, XY)>[];
     for (final (l, orta, n) in kenarAdaylari) {
       final yon0 = XY(-n.y, n.x);
@@ -1706,7 +1717,7 @@ class Analiz {
       final r = k.sonuc;
       if (r != null) komsuEkle(r);
     }
-    for (final ek in [60.0, 160.0]) {
+    for (final ek in [60.0]) {
       for (var i = 0; i < 8; i++) {
         final aci = i * math.pi / 4;
         final p = XY(math.sin(aci), math.cos(aci)) * (yaricap + ek);
@@ -1744,9 +1755,11 @@ class Analiz {
     final noktalar = <Map<String, dynamic>>[];
     var ardBos = 0;
     XY? ilkBos;
-    for (var d = 15.0; d <= uzunluk; d += 25) {
+    for (var d = 15.0; d <= uzunluk; d += 35) {
       final p = bas + yon * d;
       if (parselIcinde(p, parsel)) continue;
+      // köye doğru ölçüm en çok 12 gerçek tapu sorgusu harcar (bilinen parselin içine düşenler sayılmaz)
+      if ((TkgmNokta.asamaSayac['koyHatti'] ?? 0) >= 12) return {'tur': 'bilinmiyor', 'noktalar': noktalar};
       final ll = y.geri(p);
       final r = await TkgmNokta.sor(ll);
       var yolUstu = false;
