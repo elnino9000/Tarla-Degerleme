@@ -1199,6 +1199,69 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
       _calistir(onBakis: true);
     } else if (a['bitti'] != true || (a['tkgmEksik'] == true && !TkgmNokta.limitDoldu)) {
       _calistir(onBakis: a['onBakis'] == true);
+    } else if (_kaynakEksik(a)) {
+      _eksikleriTamamla();
+    }
+  }
+
+  /// Analiz bitti ama bir kaynak o sırada yanıt vermemiş mi (harita, hizmetler, göl / deniz, projeler, merkezler)
+  static bool _kaynakEksik(Map a) =>
+      a['osmTamam'] == false ||
+      a['onemliYerler'] == null ||
+      (a['golDeniz'] is Map && (a['golDeniz'] as Map)['hata'] == true) ||
+      (a['deger'] is Map && (a['deger'] as Map)['hata'] == true) ||
+      (a['merkezler'] as List? ?? const []).isEmpty;
+
+  /// Eksik kalan kaynakları tapu kotası harcamadan yeniden sorar (ön bakış kipinde) ve mevcut sonuçla birleştirir:
+  /// tapudan gelen bilgiler (kenarlar, komşular, yol cephesi...) korunur, yalnızca eksik olanlar doldurulur.
+  Future<void> _eksikleriTamamla() async {
+    final eski = Map<String, dynamic>.from(k.analiz!);
+    setState(() {
+      _calisiyor = true;
+      _durum = 'Eksik kalan bilgiler yeniden soruluyor...';
+    });
+    try {
+      final yeni = await Analiz.calistir(
+        rings: halkalar(k.veri['geometry']),
+        ilAd: k.il,
+        ilceAd: k.ilce,
+        mahalleAd: k.mahalle,
+        ada: k.ada,
+        parselNo: k.parsel,
+        googleAnahtar: await Ayarlar.googleAnahtar(),
+        onBakis: true,
+        durum: (d) {
+          if (mounted) setState(() => _durum = d);
+        },
+      );
+      if (TkgmNokta.durdu) return;
+      const tapudan = {
+        'komsular', 'kenarlar', 'erisim', 'yapiParselleri', 'koyYerlesim', 'tkgmCalisti', 'yollar', 'yapilar',
+        'onBakis', 'tkgmEksik', 'teshis', 'sureler', 'zaman', 'surum', 'bitti', 'hatalar',
+      };
+      bool bos(dynamic v) =>
+          v == null || (v is List && v.isEmpty) || (v is Map && (v.isEmpty || v['hata'] == true));
+      final birlesik = {...eski};
+      for (final e in yeni.entries) {
+        if (tapudan.contains(e.key)) continue;
+        if (bos(eski[e.key]) && !bos(e.value)) birlesik[e.key] = e.value;
+      }
+      if (yeni['osmTamam'] == true) birlesik['osmTamam'] = true;
+      // tapu cevabı olmayan (önceki analizde harita yoktu) yol bilgisi: yeni haritadan
+      if (bos(eski['yollar']) && !bos(yeni['yollar'])) birlesik['yollar'] = yeni['yollar'];
+      if ((eski['erisim'] as Map?)?['asfalt'] == null && (yeni['erisim'] as Map?)?['asfalt'] != null) {
+        birlesik['erisim'] = {...?(eski['erisim'] as Map?), 'asfalt': (yeni['erisim'] as Map)['asfalt']};
+      }
+      k.analiz = birlesik;
+      await Gecmis.kaydet(k, basaAl: false);
+    } catch (_) {
+    } finally {
+      if (mounted) {
+        setState(() {
+          _calisiyor = false;
+          _durum = null;
+        });
+      }
     }
   }
 
@@ -2122,13 +2185,10 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
   }
   for (final y in (a['yollar'] as List? ?? const []).take(3)) {
     final kad = y['kadastro'];
-    final durum = kad == true
-        ? 'kadastro yolu'
-        : kad == false
-            ? 'başka parselin içinden geçiyor'
-            : 'tapu durumu bilinmiyor';
-    l.add(Bilgi(ub, Icons.route_rounded, kad == true ? kYesil : (kad == false ? kKehribar : kSoluk),
-        '${y['tur']}${'${y['ad'] ?? ''}'.isEmpty ? '' : ' (${y['ad']})'}', '${mesafe(y['m'])} · $durum'));
+    // tapu durumu sorulamadıysa (ön bakış / tapu yanıt vermedi) yalnızca mesafe yazılır
+    final durum = kad == true ? ' · kadastro yolu' : (kad == false ? ' · başka parselin içinden geçiyor' : '');
+    l.add(Bilgi(ub, Icons.route_rounded, kad == true ? kYesil : (kad == false ? kKehribar : kMavi),
+        '${y['tur']}${'${y['ad'] ?? ''}'.isEmpty ? '' : ' (${y['ad']})'}', '${mesafe(y['m'])}$durum'));
   }
 
   // nüfus tablosu yeri
@@ -2289,6 +2349,20 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
   // projeler
   const prb = 'Yakındaki projeler ve tesisler';
   final d = a['deger'] as Map?;
+  // parselin çevresindeki inşaat alanları, yapımı süren baraj / gölet, planlanan sanayi / konut alanları,
+  // planlanan ya da yapımı süren yollar (500 m'dekiler yukarıda ulaşımda yazılı)
+  final buyukProjeAdlari = {
+    for (final x in (d?['projeler'] as List? ?? const [])) if (x is Map && '${x['ad'] ?? ''}'.isNotEmpty) trKucuk('${x['ad']}')
+  };
+  for (final w in (a['projeler'] as List? ?? const [])) {
+    if (w is! Map) continue;
+    if (w['yol'] == true && (sayiOku(w['m']) ?? 0) <= 500) continue;
+    final ad = '${w['ad'] ?? ''}';
+    if (ad.isNotEmpty && buyukProjeAdlari.contains(trKucuk(ad))) continue;
+    final durum = '${w['durum'] ?? ''}';
+    l.add(Bilgi(prb, Icons.construction_rounded, durum == 'Planlı' ? kKehribar : kYesil,
+        '${w['tur']}${ad.isEmpty ? '' : ' ($ad)'}', '${mesafe(w['m'])}${durum.isEmpty ? '' : ' · ${trKucuk(durum)}'}'));
+  }
   for (final x in [...(d?['projeler'] as List? ?? const []), ...(d?['tesisler'] as List? ?? const [])]) {
     final durum = '${x['durum']}';
     final renk = durum == 'Yapımda' ? kYesil : (durum == 'Planlı' ? kKehribar : kMavi);
@@ -2760,10 +2834,8 @@ String koyYerlesimYazisi(Map? k) {
       return '${mesafe(k['m'])} · tapuda ${tapuYazisi(k['nitelik'])} (${adaParselMetni(k['adaParsel'])})';
     case 'kadastrosuz':
       return '${mesafe(k['m'])} · kadastrosu yapılmamış köy alanı başlıyor';
-    case 'bilinmiyor':
-      return 'Tapu Kadastro yanıt vermedi, ölçülemedi';
   }
-  return 'Köye doğru ${mesafe(k['arananM'])} içinde yapı kaydı bulunamadı';
+  return '—';
 }
 
 String suYazisi(Map w) {
@@ -2774,9 +2846,8 @@ String suYazisi(Map w) {
 
 String altyapiOzet(Map? a, String grup, bool bitti) {
   if (a == null || (a['altyapi'] == null && !bitti)) return 'hesaplanıyor...';
-  if (osmYok(a)) return 'Harita verisi alınamadı';
   final l = (a['altyapi'] as List? ?? const []).where((w) => w['grup'] == grup).toList();
-  if (l.isEmpty) return 'Haritada yakında kayıtlı yok (bu, olmadığı anlamına gelmez)';
+  if (l.isEmpty) return '—';
   final w = l.first as Map;
   return '${mesafe(w['m'])} · ${w['tur']}';
 }
@@ -3640,9 +3711,8 @@ String _anaYolKisa(Map? a) {
 
 String _asfaltKisa(Map? a) {
   if (a == null) return '—';
-  if (osmYok(a)) return 'alınamadı';
   final asf = (a['erisim'] as Map?)?['asfalt'] as Map?;
-  if (asf == null) return '8 km içinde yok';
+  if (asf == null) return '—';
   return '${mesafe(asf['m'])} · ${asf['tur']}';
 }
 
@@ -3651,19 +3721,18 @@ String _egimKisa(Map? a) {
   if (g == null) return '—';
   final y = sayiOku(g['yuzde']);
   if (y == null) return '—';
-  if (g['yeterli'] == false) return 'Ölçülemez (parsel dar)';
+  if (g['yeterli'] == false) return '—';
   return 'yaklaşık %${y.round()} · ${egimSinifi(y)}';
 }
 
 String _dereKisa(Map? a) {
   if (a == null) return '—';
-  if (osmYok(a)) return 'alınamadı';
   final l = (a['sular'] as List? ?? const []);
-  return l.isEmpty ? '3 km içinde kayıtlı yok' : suYazisi(l.first as Map);
+  return l.isEmpty ? '—' : suYazisi(l.first as Map);
 }
 
 String _nufusKisa(Map? n) {
-  if (n == null) return 'bilgi yok';
+  if (n == null) return '—';
   final yil = (n['yil'] ?? '').toString();
   return '${sayi(n['nufus'] as num)}${yil.isEmpty ? '' : ' ($yil)'}';
 }
@@ -4509,13 +4578,19 @@ class _KarsilastirmaSayfasiState extends State<KarsilastirmaSayfasi> {
   @override
   Widget build(BuildContext context) {
     final secilenler = [for (var i = 0; i < widget.kayitlar.length; i++) if (_secili.contains(i)) widget.kayitlar[i]];
-    final sitVar = secilenler.any((k) => (k.analiz?['sit'] as List? ?? const []).isNotEmpty);
-    final satirlar = <(IconData, Color, String, String Function(Kayit))>[
-      if (sitVar)
-        (Icons.account_balance_rounded, kKirmizi, 'Sit / koruma', (k) {
-          final l = (k.analiz?['sit'] as List? ?? const []);
-          return l.isEmpty ? '' : 'İÇİNDE: ${l.first['tur']}';
-        }),
+    String sitYazi(Kayit k) {
+      final l = (k.analiz?['sit'] as List? ?? const []);
+      if (l.isNotEmpty) return 'İÇİNDE: ${l.first['tur']}';
+      final p = [for (final x in (k.analiz?['plan'] as List? ?? const [])) if (x is Map && x['sit'] == true) x];
+      return p.isEmpty ? '—' : '${p.first['deger']}';
+    }
+
+    final tumSatirlar = <(IconData, Color, String, String Function(Kayit))>[
+      (Icons.account_balance_rounded, kKirmizi, 'Sit / koruma', sitYazi),
+      (Icons.map_rounded, kMavi, 'Çevre düzeni planı', (k) {
+        final p = [for (final x in (k.analiz?['plan'] as List? ?? const [])) if (x is Map && x['sit'] != true) x];
+        return p.isEmpty ? '—' : '${p.first['deger']}';
+      }),
       (Icons.straighten_rounded, kYesil, 'Alan', (k) => k.alan == null ? '—' : '${sayi(k.alan!)} m²'),
       (Icons.grass_rounded, kYesil, 'Nitelik', (k) => _nitelik(k) ?? '—'),
       (Icons.alt_route_rounded, kMavi, 'Ana yol', (k) => _anaYolKisa(k.analiz)),
@@ -4530,6 +4605,11 @@ class _KarsilastirmaSayfasiState extends State<KarsilastirmaSayfasi> {
       (Icons.water_rounded, kMavi, 'Dere / çay', (k) => _dereKisa(k.analiz)),
       (Icons.electric_bolt_rounded, kKehribar, 'Elektrik', (k) => k.analiz == null ? '—' : altyapiOzet(k.analiz, 'elektrik', true)),
       (Icons.water_drop_rounded, kMavi, 'Su', (k) => k.analiz == null ? '—' : altyapiOzet(k.analiz, 'su', true)),
+    ];
+    // hiçbir parselde bilgisi olmayan satır gösterilmez
+    final satirlar = [
+      for (final s in tumSatirlar)
+        if (secilenler.any((k) => s.$4(k) != '—' && s.$4(k).isNotEmpty)) s
     ];
     const sutun = 190.0;
     return Scaffold(
@@ -4588,9 +4668,7 @@ class _KarsilastirmaSayfasiState extends State<KarsilastirmaSayfasi> {
                                 style: const TextStyle(
                                     color: Colors.white, fontWeight: FontWeight.w900, fontSize: 16)),
                             Text(k.ilce, style: const TextStyle(color: kSoluk, fontWeight: FontWeight.w700)),
-                            if (k.analiz == null)
-                              const Text('Analiz yok: parseli açıp analiz et',
-                                  style: TextStyle(color: kKehribar, fontWeight: FontWeight.w800, fontSize: 12)),
+
                           ]),
                         ),
                       ),
@@ -4629,9 +4707,6 @@ class _KarsilastirmaSayfasiState extends State<KarsilastirmaSayfasi> {
                 ]),
               ),
             ),
-          const SizedBox(height: 10),
-          const Text('Her hücre ilgili parselin kendi analizinden gelir; "—" o bilgi yok demektir.',
-              style: TextStyle(color: kSoluk, fontWeight: FontWeight.w600, fontSize: 13)),
         ],
       ),
     );
@@ -5150,7 +5225,7 @@ class _GecmisSatiri extends StatelessWidget {
 String denizYazisi(Map gd) {
   final km = sayiOku(gd['denizKm']) ?? 0;
   if (gd['denizYaklasik'] != true) return '${_kmYaz(km)} kuş uçuşu';
-  if (km < 3) return "3 km'den yakın · kuş uçuşu (yaklaşık; kesin ölçüm için yenile)";
+  if (km < 3) return "3 km'den yakın · kuş uçuşu";
   return 'yaklaşık ${km.round()} km kuş uçuşu';
 }
 

@@ -231,7 +231,11 @@ class YoklamaSonucu {
 }
 
 class TkgmNokta {
-  static const _adres = 'https://cbsapi.tkgm.gov.tr/megsiswebapi.v3.1/api/parsel/';
+  // iki tapu sunucusu: ilki yanıt vermezse ikincisi
+  static const _adresler = [
+    'https://cbsapi.tkgm.gov.tr/megsiswebapi.v3.1/api/parsel/',
+    'https://cbsservis.tkgm.gov.tr/megsiswebapi.v3/api/parsel/',
+  ];
   static const _basliklar = {
     'Accept': 'application/json, text/plain, */*',
     'Origin': 'https://parselsorgu.tkgm.gov.tr',
@@ -242,6 +246,7 @@ class TkgmNokta {
   static DateTime _son = DateTime.fromMillisecondsSinceEpoch(0);
   static Future<void> _kuyruk = Future.value();
   static int _ardArdaYanitsiz = 0;
+  static DateTime _yanitsizZaman = DateTime.fromMillisecondsSinceEpoch(0);
   static int sorguSayisi = 0;
 
   /// Hangi adımın kaç tapu sorgusu harcadığı (yalnızca teşhis/ölçüm içindir, uygulamada gösterilmez).
@@ -416,9 +421,16 @@ class TkgmNokta {
 
   static Future<YoklamaSonucu> _sor(LatLng p) async {
     // sunucu art arda 3 kez yanıt vermediyse beklemeden geç
-    if (_ardArdaYanitsiz >= 3) return YoklamaSonucu(Yoklama.bilinmiyor, const {}, 0, 'atlandı');
+    // sunucu art arda 3 kez yanıt vermediyse 20 sn dinlenir, sonra yeniden dener (analizin geri kalanı boşa gitmesin)
+    if (_ardArdaYanitsiz >= 3) {
+      if (DateTime.now().difference(_yanitsizZaman) < const Duration(seconds: 20)) {
+        return YoklamaSonucu(Yoklama.bilinmiyor, const {}, 0, 'atlandı');
+      }
+      _ardArdaYanitsiz = 2;
+    }
     final sonuc = await _sorGercek(p);
     _ardArdaYanitsiz = sonuc.durum == Yoklama.bilinmiyor ? _ardArdaYanitsiz + 1 : 0;
+    if (_ardArdaYanitsiz >= 3) _yanitsizZaman = DateTime.now();
     return sonuc;
   }
 
@@ -435,9 +447,9 @@ class TkgmNokta {
         final r = await http
             .get(
                 Uri.parse(
-                    '$_adres${p.latitude.toStringAsFixed(7)}/${p.longitude.toStringAsFixed(7)}/'),
+                    '${_adresler[deneme % 2]}${p.latitude.toStringAsFixed(7)}/${p.longitude.toStringAsFixed(7)}/'),
                 headers: _basliklar)
-            .timeout(const Duration(seconds: 8));
+            .timeout(const Duration(seconds: 12));
         kod = r.statusCode;
         final govde = utf8.decode(r.bodyBytes, allowMalformed: true);
         not = govde.length > 120 ? govde.substring(0, 120) : govde;
@@ -543,7 +555,7 @@ class Analiz {
     if (_kaplamali.contains(yuzey)) return 'Asfalt / beton yol';
     if (hw == 'track') return 'Toprak / tarla yolu';
     if (hw == 'unclassified' || hw == 'residential' || hw == 'living_street') {
-      return 'Köy yolu (kaplaması bilinmiyor)';
+      return 'Köy yolu';
     }
     return 'Toprak / stabilize yol';
   }
@@ -658,8 +670,9 @@ class Analiz {
     durum?.call('Veriler aynı anda alınıyor: harita, Tapu Kadastro, eğim...');
 
     // ---- aynı anda başlayan işler
-    final fOsm = olc('harita', _overpassGetir(_sorgu(lat0, lon0)));
-    final fBolge = olc('bolge', _overpassGetir(_bolgeSorgu(lat0, lon0)));
+    // sorgular sunucuya 40 sn süre veriyor: uygulama da cevabı en az o kadar bekler (önceden 15 sn'de kesiliyordu)
+    final fOsm = olc('harita', _overpassGetir(_sorgu(lat0, lon0), sn: 55));
+    final fBolge = olc('bolge', _overpassGetir(_bolgeSorgu(lat0, lon0), sn: 55));
     final fEgim = olc('egim', _egim(y, parsel, googleAnahtar));
     final fTkgm = olc('tkgmKenarCevre',
         runZoned(() => _tkgmCevre(y, parsel, kendisi, teshis), zoneValues: {#tkgmAsama: 'kenarCevre'}));
@@ -847,7 +860,7 @@ class Analiz {
                         ? 'Petrol boru hattı'
                         : mad.contains('sewage')
                             ? 'Kanalizasyon hattı'
-                            : 'Boru hattı (cinsi belirtilmemiş)';
+                            : 'Boru hattı';
             altEkle(mad.contains('gas') ? 'gaz' : mad.contains('water') || mad.contains('sewage') ? 'su' : 'diger',
                 tur, d, t);
           }
@@ -1102,7 +1115,7 @@ class Analiz {
         final p = _nokta(ham, y);
         if (p == null) continue;
         var ad = (t['name:tr'] ?? t['name'] ?? '').toString();
-        if (ad.isEmpty && t['natural'] == 'beach') ad = 'Plaj (adı haritada yok)';
+        if (ad.isEmpty && t['natural'] == 'beach') ad = 'Plaj';
         if (t['highway'] == 'motorway_junction') {
           final ref = '${t['ref'] ?? ''}'.trim();
           ad = ad.isEmpty ? (ref.isEmpty ? 'Otoyol çıkışı' : 'Otoyol çıkışı $ref') : '$ad otoyol çıkışı';
@@ -3281,6 +3294,8 @@ out center qt;
       try {
         el.addAll(await photonYakin(photonHizmetTesis, lat, lon, 30));
       } catch (_) {}
+      // hiçbir kaynak cevap vermediyse "boş" değil "alınamadı" sayılır (sonra yeniden sorulur)
+      if (el.isEmpty) throw Exception('hizmet ve tesis kaynakları yanıt vermedi');
     }
     (String, String)? tur(Map t) {
       final am = t['amenity'], ad = trKucuk('${t['name:tr'] ?? t['name'] ?? ''}');

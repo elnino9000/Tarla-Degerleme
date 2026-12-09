@@ -158,7 +158,8 @@ class KoyOzeti {
       }
       return i(a).compareTo(i(b));
     });
-    _onbellek[anahtar] = (DateTime.now(), kartlar);
+    // kaynakların çoğu yanıt vermediyse (az kart) sonuç saklanmaz: sayfa yeniden açılınca tekrar sorulur
+    if (kartlar.length >= 6) _onbellek[anahtar] = (DateTime.now(), kartlar);
     return kartlar;
   }
 

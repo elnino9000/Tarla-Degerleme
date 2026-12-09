@@ -171,8 +171,8 @@ class Gorunum3B {
       zY = tumZ.sublist(nU * nU);
       kaynak = k;
     } catch (_) {
-      duz = true;
-      kaynak = 'yükseklik verisi alınamadı, düz gösteriliyor';
+      // yükseklik gelmeden arazi düz çizilirse yanıltır: görünüm hiç gösterilmez, tuşa tekrar basılabilir
+      throw 'yükseklik verisi gelmedi, tekrar dokun';
     }
     return Sahne3B(
       Katman3B(dokular[0].$1, nU, uzakYari, zU, dokular[0].$2),
