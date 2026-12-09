@@ -1213,9 +1213,28 @@ class Analiz {
           }
         }
       } catch (_) {}
+      // il: bütün ilçelerin toplamı değil, il merkezinin bulunduğu ilçenin nüfusu (TÜİK ilçe sayfası)
       try {
-        final t = await _ilNufusTuik(ilAd);
-        if (t != null) s['ilNufus'] = t;
+        final ilM = m.where((x) => x['grup'] == 'il').toList();
+        String? merkezIlce;
+        if (ilM.isNotEmpty) {
+          final r = await http.get(
+              Uri.parse('https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=10&accept-language=tr'
+                  '&lat=${ilM.first['lat']}&lon=${ilM.first['lon']}'),
+              headers: const {'User-Agent': 'TarlaAnaliz/1.0 (kisisel)'}).timeout(const Duration(seconds: 15));
+          if (r.statusCode == 200) {
+            final ad = (jsonDecode(utf8.decode(r.bodyBytes))['address'] as Map?) ?? const {};
+            merkezIlce = (ad['county'] ?? ad['town'] ?? ad['city_district'] ?? ad['district']) as String?;
+          }
+        }
+        Map<String, dynamic>? t;
+        if (merkezIlce != null && merkezIlce.trim().isNotEmpty) t = await _ilceNufusTuik(ilAd, merkezIlce);
+        t ??= await _ilceNufusTuik(ilAd, 'Merkez');
+        if (t != null) {
+          t.remove('liste');
+          t['merkezIlce'] = (merkezIlce == null || _slug(merkezIlce) == 'merkez') ? 'Merkez' : merkezIlce;
+          s['ilNufus'] = t;
+        }
       } catch (_) {}
       if (s['ilceNufus'] == null) try {
         s['ilceNufus'] = await _nufus(

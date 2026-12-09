@@ -11,8 +11,10 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
    o satır uygulamada da afişte de hiç gösterilmez (boş, "bilgi yok", "bulunamadı", "alınamadı" satırı olmaz).
    İstisnalar: Tapu Kadastro sorgu limiti dolduğunda verilerin eksik olduğunu söyleyen uyarı ve
    "Ön bakış" uyarısı (yeni parsel önce tapu çevre sorgusu yapılmadan açılır; "Tam analiz yap" ile tamamlanır).
-4. **Veriler kaynağından geldiği gibi gösterilir** ve kaynağı belirtilir; kendi kuralımızla elenmez,
-   yanlışsa kaynak sorgulanır.
+4. **Veriler kaynağından geldiği gibi gösterilir**; kendi kuralımızla elenmez, yanlışsa kaynak sorgulanır.
+   Uygulamada ve afişte kaynak adı, "kaynak:" yazısı, açıklama / bilgi mesajı yazılmaz (kullanıcı isteği).
+   İl için bütün ilçelerin toplam nüfusu yazılmaz; il merkezinin bulunduğu ilçenin nüfusu yazılır.
+   Konum ve uzaklıklar şema harita olmadan, yakından uzağa sıralı satırlarla; hizmetler de tek sütun sıralı.
 5. Tapuda niteliği arsa, ev/bina/kargir/ahşap/konut, depo, ahır, ağıl olan parseller kullanıcının kararıyla
    "İmar izinli yerler" listesinde gösterilir (kaynak: tapu kaydı, mesafe ve ada/parsel ile).
    Bu liste, sorgulanan parselin kendisi için imar / köy içi hükmü vermez.

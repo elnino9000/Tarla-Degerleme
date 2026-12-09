@@ -12,7 +12,6 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
-import 'package:flutter_map/flutter_map.dart';
 import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart' show LatLng;
 import 'package:path_provider/path_provider.dart';
@@ -146,6 +145,51 @@ class KoyOzeti {
   // ------------------------------------------------ köyün fotoğrafı: köyün kendi Wikidata kaydındaki resim (P18)
   // Doğru köy olduğundan emin olmak için: Vikipedi maddesi köy adıyla başlar ve ilçeyi anar; Wikidata kaydının
   // "bulunduğu yer" (P131) ilçenin (merkez ilçede ilin) adını taşır. Biri tutmazsa fotoğraf gösterilmez.
+  /// Köyün gerçek fotoğrafı (Google Haritalar'daki köy kaydının fotoğrafı). Doğru köy olduğundan emin olmak için:
+  /// kaydın türü yerleşim olmalı, adı köy adıyla başlamalı ve köy merkezine 6 km'den yakın olmalı.
+  static Future<String?> googleKoyFotografi(
+      String il, String ilce, String koy, double lat, double lon, String? anahtar) async {
+    if (anahtar == null || anahtar.trim().isEmpty) return null;
+    try {
+      final koyAd = adSade(koy);
+      final r = await http
+          .post(Uri.parse('https://places.googleapis.com/v1/places:searchText'),
+              headers: {
+                'Content-Type': 'application/json',
+                'X-Goog-Api-Key': anahtar.trim(),
+                'X-Goog-FieldMask': 'places.displayName,places.types,places.location,places.photos',
+              },
+              body: jsonEncode({
+                'textQuery': '${koy.replaceAll(RegExp(r'\s*\(.*?\)'), '')}, $ilce, $il',
+                'languageCode': 'tr',
+                'locationBias': {
+                  'circle': {
+                    'center': {'latitude': lat, 'longitude': lon},
+                    'radius': 15000.0
+                  }
+                }
+              }))
+          .timeout(const Duration(seconds: 20));
+      if (r.statusCode != 200) return null;
+      const yerlesim = {
+        'locality', 'sublocality', 'sublocality_level_1', 'sublocality_level_2', 'neighborhood',
+        'administrative_area_level_4', 'administrative_area_level_5', 'political'
+      };
+      for (final p in ((jsonDecode(utf8.decode(r.bodyBytes))['places'] as List?) ?? const [])) {
+        final tur = ((p['types'] as List?) ?? const []).map((e) => '$e').toSet();
+        if (tur.intersection(yerlesim).isEmpty) continue;
+        final ad = _k('${p['displayName']?['text'] ?? ''}');
+        if (!ad.startsWith(koyAd)) continue;
+        final la = (p['location']?['latitude'] as num?)?.toDouble(), lo = (p['location']?['longitude'] as num?)?.toDouble();
+        if (la == null || lo == null || Analiz.kmArasi(la, lo, lat, lon) > 6) continue;
+        final fotolar = (p['photos'] as List?) ?? const [];
+        if (fotolar.isEmpty) continue;
+        return 'https://places.googleapis.com/v1/${fotolar.first['name']}/media?maxWidthPx=1400&key=${anahtar.trim()}';
+      }
+    } catch (_) {}
+    return null;
+  }
+
   static final Map<String, (String, String)?> _fotoOnbellek = {};
   static Future<(String, String)?> koyFotografi(String il, String ilce, String koy) async {
     final anahtar = '$il|$ilce|$koy';
@@ -809,11 +853,18 @@ class _KoyOzetiSayfasiState extends State<KoyOzetiSayfasi> {
     _yukle();
   }
 
+  String? _foto;
   Future<void> _yukle() async {
     String? anahtar;
     try {
       anahtar = await widget.anahtar?.call();
     } catch (_) {}
+    final m = widget.koyMerkezi ?? LatLng(widget.lat, widget.lon);
+    () async {
+      var f = await KoyOzeti.googleKoyFotografi(widget.il, widget.ilce, widget.koy, m.latitude, m.longitude, anahtar);
+      f ??= (await KoyOzeti.koyFotografi(widget.il, widget.ilce, widget.koy))?.$1;
+      if (mounted && f != null) setState(() => _foto = f);
+    }();
     final l = await KoyOzeti.getir(
         googleAnahtar: anahtar,
         il: widget.il,
@@ -896,22 +947,9 @@ class _KoyOzetiSayfasiState extends State<KoyOzetiSayfasi> {
                   ]),
                 )
               else if (kartlar.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.all(20),
-                  child: Text('Kaynaklarda bu köy hakkında ek bilgi yer almıyor.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(color: Color(0xFFA3AAD6), fontWeight: FontWeight.w800, fontSize: 15)),
-                )
+                const SizedBox()
               else
                 for (final k in kartlar) ...[_kart(k), const SizedBox(height: 10)],
-              const Padding(
-                padding: EdgeInsets.only(top: 6),
-                child: Text(
-                    'Yalnızca kaynağı olan bilgiler gösterilir; her kutuya dokununca kaynağı açılır. '
-                    'Haberler resmi kaynak / yetkili açıklaması / haber diye ayrılmıştır.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: Color(0xFF6F78A8), fontSize: 11.5, fontWeight: FontWeight.w700)),
-              ),
             ]),
           ),
         ),
@@ -919,39 +957,35 @@ class _KoyOzetiSayfasiState extends State<KoyOzetiSayfasi> {
     );
   }
 
-  /// Kapak: köy merkezinin kuşbakışı uydu fotoğrafı (koordinatla çekilir, ad benzerliği yok). Yazılar koyu
-  /// geçiş ve gölgeyle fotoğraftan ayrılır.
+  /// Kapak: köyün gerçek fotoğrafı (bulunamazsa renkli zemin). Yazılar koyu geçiş ve gölgeyle ayrılır.
   Widget _kapak(String koyAd) {
-    final m = widget.koyMerkezi ?? LatLng(widget.lat, widget.lon);
     const golge = [Shadow(color: Color(0xE6000000), blurRadius: 12), Shadow(color: Color(0x99000000), blurRadius: 3)];
+    final foto = _foto;
     return ClipRRect(
       borderRadius: BorderRadius.circular(24),
       child: SizedBox(
-        height: 230,
+        height: foto == null ? 150 : 240,
         child: Stack(fit: StackFit.expand, children: [
-          IgnorePointer(
-            child: FlutterMap(
-              options: MapOptions(
-                initialCenter: m,
-                initialZoom: 15,
-                interactionOptions: const InteractionOptions(flags: InteractiveFlag.none),
-              ),
-              children: [
-                TileLayer(
-                  urlTemplate:
-                      'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-                  userAgentPackageName: 'com.tarladegerleme.tarla_degerleme',
-                ),
-              ],
+          const DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [Color(0xFF1D6FA5), Color(0xFF3AA0C8), Color(0xFFB9A86C), Color(0xFF6D8F5C)]),
             ),
           ),
+          if (foto != null)
+            Image.network(foto,
+                fit: BoxFit.cover,
+                headers: const {'User-Agent': 'TarlaAnaliz/1.0 (kisisel uygulama)'},
+                errorBuilder: (_, __, ___) => const SizedBox()),
           const DecoratedBox(
             decoration: BoxDecoration(
               gradient: LinearGradient(
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
-                  stops: [0, 0.45, 1],
-                  colors: [Color(0x33000000), Color(0x22000000), Color(0xEE05070F)]),
+                  stops: [0, 0.5, 1],
+                  colors: [Color(0x00000000), Color(0x11000000), Color(0xEE05070F)]),
             ),
           ),
           Positioned(
@@ -965,15 +999,6 @@ class _KoyOzetiSayfasiState extends State<KoyOzetiSayfasi> {
               Text('${widget.ilce} / ${widget.il}',
                   style: const TextStyle(color: Color(0xFFFFC94D), fontSize: 16, fontWeight: FontWeight.w900, shadows: golge)),
             ]),
-          ),
-          Positioned(
-            right: 12,
-            top: 10,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-              decoration: BoxDecoration(color: const Color(0x99000000), borderRadius: BorderRadius.circular(8)),
-              child: const Text('kuşbakışı', style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800)),
-            ),
           ),
         ]),
       ),

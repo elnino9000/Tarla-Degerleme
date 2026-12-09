@@ -588,9 +588,6 @@ class _HavadanGorunumState extends State<HavadanGorunum> {
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Text(widget.baslik,
                           style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w900)),
-                      const SizedBox(height: 4),
-                      Text('Uydu: Esri World Imagery · Yükseklik: ${s.kaynak}',
-                          style: const TextStyle(color: Color(0xDDFFFFFF), fontSize: 10.5, fontWeight: FontWeight.w700)),
                     ]),
                   ),
                 ),
@@ -728,12 +725,6 @@ class EgimKesiti extends StatelessWidget {
               '${fark! / 1.75 >= 0.5 ? ' (yaklaşık ${fark! / 1.75 >= 1.5 ? '${(fark! / 1.75).round()} insan boyu' : 'bir insan boyu'})' : ''}.',
               style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w800, height: 1.25)),
         ],
-        const Padding(
-          padding: EdgeInsets.only(top: 6),
-          child: Text('Çizimler gerçek oranda: yükseklik abartılmadı, insan 1,75 m boyunda. '
-              'Yükseklik: uygulamanın eğim ölçümü (sayısal yükseklik modeli).',
-              style: TextStyle(color: Color(0xFF6F78A8), fontSize: 11.5, fontWeight: FontWeight.w700)),
-        ),
       ]),
     );
   }
