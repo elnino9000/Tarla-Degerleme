@@ -3284,7 +3284,7 @@ out center qt;
       // 3) adından: etiketi eksik ya da farklı yazılmış yerler (yol adları hariç)
       dene(() => _overpassGetir('''
 [out:json][timeout:50];
-nwr[name~"${_adDesenSunucu()}",i][!highway][!"addr:street"](around:15000,$a);
+nwr[name~"${_adDesenSunucu()}",i][!highway][!"addr:street"][!place][!waterway][!boundary][!natural](around:15000,$a);
 out center qt;
 ''', sn: 70)),
     ]);
@@ -3384,8 +3384,8 @@ out center qt;
       if (t['man_made'] == 'wastewater_plant') return ('tesis', 'Atık su arıtma tesisi');
       if (t['landuse'] == 'animal_keeping') return ('tesis', 'Hayvan çiftliği');
       if (t['landuse'] == 'military') return ('tesis', 'Askeri alan');
-      // ada göre (etiketi olmayan ya da farklı etiketlenmiş kayıtlar)
-      if (ad.isNotEmpty) {
+      // ada göre (etiketi olmayan ya da farklı etiketlenmiş kayıtlar); köy / mahalle, dere, tepe, sınır adları yer değildir
+      if (ad.isNotEmpty && t['place'] == null && t['waterway'] == null && t['natural'] == null && t['boundary'] == null) {
         for (final (re, grup, tur) in _adKurallari) {
           if (re.hasMatch(ad)) return (grup, tur);
         }

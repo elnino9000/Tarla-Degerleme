@@ -938,7 +938,7 @@ out tags center qt;
     try {
       adla = await Analiz.overpassSorgu('''
 [out:json][timeout:45];
-nwr[name~"${Analiz.adDesenSunucu()}",i][!highway][!"addr:street"](around:10000,$a);
+nwr[name~"${Analiz.adDesenSunucu()}",i][!highway][!"addr:street"][!place][!waterway][!boundary][!natural](around:10000,$a);
 out tags center qt;
 ''', sn: 50);
     } catch (_) {}
