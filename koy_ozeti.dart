@@ -530,54 +530,100 @@ yaralandı öldü ölü hayatını kaybetti cenaze toprağa şehit jandarma poli
 cinayet silahlı kavga yangın sel deprem dolu fırtına heyelan su suyu yol yolu yolları elektrik okul okulu cami camii
 sağlık hastane doktor öğrenci öğretmen eğitim spor maç takım futbol kupa şampiyon güzel özel önemli
 milli ulusal uluslararası anadolu ajansı ihlas dha aa iha izle dakika flaş detaylar ortaya
+hakkında nerede bilgi bilgiler özellikleri nasıl gidilir haberleri
 '''.split(RegExp(r'\s+')))
       if (w.isNotEmpty) _govde(trKucuk(w))
   };
 
-  static List<OzetKart> _haberKonulari(
-      List<Map<String, dynamic>> haberler, String adGoster, String koyAd, String ilceAd, String ilAd) {
-    final yerAdlari = {_govde(koyAd), _govde(_k(ilceAd)), _govde(_k(ilAd))};
-    final say = <String, Map<String, dynamic>>{};
-    for (final h in haberler) {
-      final ozgun = h['baslik'] as String;
-      final kelimeler = ozgun.split(RegExp(r'[^A-Za-zÇĞİÖŞÜÂÎÛçğıöşüâîû]+')).where((w) => w.isNotEmpty).toList();
-      if (kelimeler.isEmpty) continue;
-      // başlıktaki kelimelerin çoğu büyük harfle başlıyorsa büyük harf bilgisi kullanılmaz
-      bool buyuk(String w) => w[0] != trKucuk(w[0]);
-      final basliktaBuyuk = kelimeler.where(buyuk).length / kelimeler.length > 0.6;
-      final gorulenGovde = <String>{};
-      for (var i = 0; i < kelimeler.length; i++) {
-        final w = kelimeler[i];
+  static const _iller = 'adana,adıyaman,afyonkarahisar,ağrı,amasya,ankara,antalya,artvin,aydın,balıkesir,bilecik,'
+      'bingöl,bitlis,bolu,burdur,bursa,çanakkale,çankırı,çorum,denizli,diyarbakır,edirne,elazığ,erzincan,erzurum,'
+      'eskişehir,gaziantep,giresun,gümüşhane,hakkari,hatay,ısparta,mersin,istanbul,izmir,kars,kastamonu,kayseri,'
+      'kırklareli,kırşehir,kocaeli,konya,kütahya,malatya,manisa,kahramanmaraş,mardin,muğla,muş,nevşehir,niğde,ordu,'
+      'rize,sakarya,samsun,siirt,sinop,sivas,tekirdağ,tokat,trabzon,tunceli,şanlıurfa,uşak,van,yozgat,zonguldak,'
+      'aksaray,bayburt,karaman,kırıkkale,batman,şırnak,bartın,ardahan,ığdır,yalova,karabük,kilis,osmaniye,düzce';
+
+  /// Başlık başka bir ili anıyorsa (ör. "Bayburt Değirmencik Köyü") aynı adlı başka köyün haberidir.
+  static bool _baskaIl(String b, String ilAd) {
+    final il = _k(adSade(ilAd));
+    for (final x in _iller.split(',')) {
+      if (x == il) continue;
+      if (RegExp('(^|[^a-zçğıöşüâîû])${RegExp.escape(x)}(\$|[^a-zçğıöşüâîû])').hasMatch(b)) return true;
+    }
+    return false;
+  }
+
+  /// Başlığın kelime gövdeleri (kesme işaretinden sonraki ek atılır: "Köyü'nde" → "köyü").
+  static Set<(String, String)> _basGovdeleri(String baslik, String koyAd, Set<String> yer) {
+    final s = <(String, String)>{};
+    for (var p in baslik.split(RegExp(r'\s+'))) {
+      p = p.split(RegExp("['’`]")).first;
+      for (final w in p.split(RegExp(r'[^A-Za-zÇĞİÖŞÜÂÎÛçğıöşüâîû]+'))) {
         final k = trKucuk(w);
         if (k.length < 3) continue;
         final g = _govde(k);
-        if (_genel.contains(g) || _genel.contains(k) || yerAdlari.contains(g) || g.startsWith(koyAd)) continue;
-        if (!gorulenGovde.add(g)) continue;
-        final x = say.putIfAbsent(
-            g, () => {'h': <Map>[], 'k': <String>{}, 'y': <int>{}, 'b': <String, int>{}, 'buyuk': 0, 'kucuk': 0});
-        (x['h'] as List<Map>).add(h);
-        (x['k'] as Set<String>).add(_k(h['kaynak'] as String));
-        final t = h['tarih'] as DateTime?;
-        if (t != null) (x['y'] as Set<int>).add(t.year);
-        final b = x['b'] as Map<String, int>;
-        b[k] = (b[k] ?? 0) + 1;
-        if (!basliktaBuyuk && i > 0) {
-          if (buyuk(w)) {
-            x['buyuk'] = (x['buyuk'] as int) + 1;
-          } else {
-            x['kucuk'] = (x['kucuk'] as int) + 1;
-          }
-        }
+        if (_genel.contains(g) || _genel.contains(k) || yer.contains(g) || g.startsWith(koyAd)) continue;
+        s.add((g, k));
       }
     }
-    // köyle tekrar tekrar anılan konu: en az 3 ayrı başlıkta ve en az 2 ayrı yayında geçen kelime;
-    // kişi / yer adları (başlık içinde hep büyük harfle yazılanlar) konu sayılmaz
+    return s;
+  }
+
+  /// Köyle kalıcı olarak anılan konular. Konu listesi yoktur: köy haberlerinde öne çıkan kelimeler bulunur.
+  /// - aynı haberin farklı sitelerdeki kopyaları tek haber sayılır,
+  /// - kelime en az 3 ayrı haberde, en az 2 yayında ve en az 2 ayrı yılda geçmelidir (tek olay değil),
+  /// - ilçenin genel haberlerinde de sık geçen kelime köye özgü değildir (köyde en az 3 kat daha sık olmalı).
+  static List<OzetKart> _haberKonulari(List<Map<String, dynamic>> haberler, List<String> ilceHaberleri,
+      String adGoster, String koyAd, String ilceAd, String ilAd) {
+    final yer = {_govde(koyAd), _govde(_k(ilceAd)), _govde(_k(ilAd))};
+    final kume = <Map<String, dynamic>>[];
+    for (final h in haberler) {
+      final gs = _basGovdeleri(h['baslik'] as String, koyAd, yer);
+      final st = {for (final x in gs) x.$1};
+      if (st.isEmpty) continue;
+      final t = h['tarih'] as DateTime?;
+      Map<String, dynamic>? bul;
+      for (final c in kume) {
+        final cs = c['st'] as Set<String>;
+        if (st.intersection(cs).length / st.union(cs).length >= 0.4) {
+          bul = c;
+          break;
+        }
+      }
+      if (bul == null) {
+        kume.add({'h': h, 'st': st, 'gs': {...gs}, 'k': {_k(h['kaynak'] as String)}, 'y': {if (t != null) t.year}});
+      } else {
+        (bul['gs'] as Set<(String, String)>).addAll(gs);
+        (bul['k'] as Set<String>).add(_k(h['kaynak'] as String));
+        if (t != null) (bul['y'] as Set<int>).add(t.year);
+        final eski = (bul['h'] as Map)['tarih'] as DateTime?;
+        if (t != null && (eski == null || t.isAfter(eski))) bul['h'] = h;
+      }
+    }
+    final arka = <String, int>{};
+    final ilceBas = ilceHaberleri.where((b) => !_k(b).contains(koyAd)).toList();
+    for (final b in ilceBas) {
+      for (final g in {for (final x in _basGovdeleri(b, koyAd, yer)) x.$1}) {
+        arka[g] = (arka[g] ?? 0) + 1;
+      }
+    }
+    final say = <String, Map<String, dynamic>>{};
+    for (final c in kume) {
+      final gs = c['gs'] as Set<(String, String)>;
+      for (final g in {for (final x in gs) x.$1}) {
+        final x = say.putIfAbsent(g, () => {'h': <Map>[], 'k': <String>{}, 'y': <int>{}, 'b': <String>{}});
+        (x['h'] as List<Map>).add(c['h'] as Map);
+        (x['k'] as Set<String>).addAll(c['k'] as Set<String>);
+        (x['y'] as Set<int>).addAll(c['y'] as Set<int>);
+        (x['b'] as Set<String>).addAll(gs.where((e) => e.$1 == g).map((e) => e.$2));
+      }
+    }
+    final n = math.max(kume.length, 1), nb = math.max(ilceBas.length, 1);
     final konular = say.entries.where((e) {
       final h = (e.value['h'] as List).length;
-      final kaynak = (e.value['k'] as Set).length;
-      final bu = e.value['buyuk'] as int, ku = e.value['kucuk'] as int;
-      final ozel = bu + ku > 0 && bu / (bu + ku) > 0.6;
-      return h >= 3 && kaynak >= 2 && !ozel;
+      return h >= 3 &&
+          (e.value['k'] as Set).length >= 2 &&
+          (e.value['y'] as Set).length >= 2 &&
+          h / n >= 3 * ((arka[e.key] ?? 0) + 1) / nb;
     }).toList()
       ..sort((a, b) => (b.value['h'] as List).length.compareTo((a.value['h'] as List).length));
     if (konular.isEmpty) return [];
@@ -585,8 +631,7 @@ milli ulusal uluslararası anadolu ajansı ihlas dha aa iha izle dakika flaş de
     String buyukBas(String w) => w.isEmpty ? w : '${w[0] == 'i' ? 'İ' : w[0].toUpperCase()}${w.substring(1)}';
     final satirlar = <OzetSatir>[];
     for (final e in konular.take(6)) {
-      final bicim = (e.value['b'] as Map<String, int>).keys.toList()..sort((a, b) => a.length.compareTo(b.length));
-      final ad = bicim.first;
+      final ad = ((e.value['b'] as Set<String>).toList()..sort((a, b) => a.length.compareTo(b.length))).first;
       final hs = (e.value['h'] as List<Map>).toList()
         ..sort((a, b) =>
             ((b['tarih'] as DateTime?) ?? DateTime(1900)).compareTo((a['tarih'] as DateTime?) ?? DateTime(1900)));
@@ -595,13 +640,13 @@ milli ulusal uluslararası anadolu ajansı ihlas dha aa iha izle dakika flaş de
       satirlar.add(OzetSatir(buyukBas(ad),
           alt: [
             '${hs.length} haberde',
-            if (yillar.isNotEmpty) yillar.first == yillar.last ? '${yillar.first}' : '${yillar.first}–${yillar.last}',
+            '${yillar.first}–${yillar.last}',
             '«${son['baslik']}»${son['tarih'] == null ? '' : ' ${tarih(son['tarih'] as DateTime)}'}',
           ].join(' · '),
           url: 'https://news.google.com/search?hl=tr&gl=TR&ceid=TR:tr&q=${Uri.encodeQueryComponent('"$adGoster" $ad')}'));
     }
     return [
-      OzetKart('📰', const Color(0xFFFFC94D), 'HABERLERDE KÖY', 'Köyle birlikte en çok geçen konular',
+      OzetKart('📰', const Color(0xFFFFC94D), 'HABERLERDE KÖY', 'Yıllardır köyle birlikte anılan konular',
           satirlar: satirlar)
     ];
   }
@@ -1386,6 +1431,14 @@ out tags center qt;
         ham.add({'baslik': baslik, 'kaynak': kaynak, 'url': al('link'), 'tarih': tarih});
       }
     }
+    final ilceHaberleri = <String>[];
+    for (final q in ['"$ilce" $il', '"$ilce"']) {
+      final x = await _getir('https://news.google.com/rss/search?hl=tr&gl=TR&ceid=TR:tr&q=${Uri.encodeQueryComponent(q)}');
+      if (x == null) continue;
+      for (final m in RegExp(r'<title>([\s\S]*?)</title>').allMatches(x).skip(1)) {
+        ilceHaberleri.add(_duz(m.group(1)!));
+      }
+    }
     final simdi = DateTime.now();
     final yatirim = <String, List<Map<String, dynamic>>>{};
     final fest = <Map<String, dynamic>>[], afet = <Map<String, dynamic>>[];
@@ -1399,7 +1452,7 @@ out tags center qt;
       final b = ' ${_k(h['baslik'] as String)} ';
       final koyAnildi = koyKalibi.hasMatch(b) ||
           (_kelime(b, koyAd) && (_kelime(b, ilceAd) || _kelime(b, ilAd)));
-      if (!koyAnildi) continue;
+      if (!koyAnildi || _baskaIl(b, il)) continue;
       koyHaberi.add(h);
       final t = h['tarih'] as DateTime?;
       if (t != null && simdi.difference(t).inDays > 365 * 8) continue;
@@ -1457,7 +1510,7 @@ out tags center qt;
     }
 
     ekle(fest, '🎉', const Color(0xFFFF8FA3), 'FESTİVAL VE ŞENLİK', 'Köyde yapılan etkinlikler');
-    kartlar.addAll(_haberKonulari(koyHaberi, adGoster, koyAd, ilceAd, ilAd));
+    kartlar.addAll(_haberKonulari(koyHaberi, ilceHaberleri, adGoster, koyAd, ilceAd, ilAd));
     kartlar.addAll(_kooperatifler(koyHaberi, adGoster, koyAd, satir));
     ekle(afet, '⚠️', const Color(0xFFFF5C6C), 'AFET', 'Sel, yangın, heyelan haberleri');
     return kartlar;
