@@ -1393,28 +1393,20 @@ class Analiz {
       // il: bütün ilçelerin toplamı değil, şehir merkezini oluşturan merkez ilçelerin toplamı (TÜİK ilçe sayfaları)
       try {
         final ilM = m.where((x) => x['grup'] == 'il').toList();
-        var adlar = _merkezIlceler[_slug(ilAd)];
-        if (adlar == null) {
-          String? merkezIlce;
-          if (ilM.isNotEmpty) {
-            final ad = await _adresGeri(
-                    (ilM.first['lat'] as num).toDouble(), (ilM.first['lon'] as num).toDouble(), 10) ??
-                const {};
-            merkezIlce = (ad['county'] ?? ad['town'] ?? ad['city_district'] ?? ad['district']) as String?;
-          }
-          adlar = [if (merkezIlce != null && merkezIlce.trim().isNotEmpty && !_slug(merkezIlce).contains('merkez')) merkezIlce];
-          if (adlar.isEmpty) adlar = ['Merkez'];
-        }
+        // büyükşehirde sabit merkez ilçe listesi; diğer illerde şehir merkezi TÜİK'te "Merkez" ilçedir.
+        // (Eskiden il merkezinin adresinden ilçe adı çıkarılıyordu: Çanakkale'de "Kemalpaşa Mahallesi" gibi bir
+        //  mahalle adı gelip nüfusu 1.615 yazılıyordu. Bu kaynak kaldırıldı.)
+        final adlar = _merkezIlceler[_slug(ilAd)] ?? const ['Merkez'];
         Future<Map<String, dynamic>?> ilceN(String a) async {
-          final t = await _ilceNufusTuik(ilAd, a).catchError((Object _) => null);
-          if (t != null) return t;
-          return _nufus(null, a, ilAd).catchError((Object _) => null); // yedek: Wikidata
+          for (var deneme = 0; deneme < 2; deneme++) {
+            final t = await _ilceNufusTuik(ilAd, a).catchError((Object _) => null);
+            if (t != null) return t;
+            await Future.delayed(const Duration(seconds: 2));
+          }
+          // yedek: Wikidata — yalnızca kaydı gerçekten ilçe olan öğe (mahalle / köy alınmaz)
+          return _nufus(null, a == 'Merkez' ? ilAd : a, ilAd, ilce: true).catchError((Object _) => null);
         }
-        var sonuc = await Future.wait([for (final a in adlar) ilceN(a)]);
-        if (sonuc.any((x) => x == null) && _merkezIlceler[_slug(ilAd)] == null && adlar.first != 'Merkez') {
-          adlar = ['Merkez'];
-          sonuc = [await _ilceNufusTuik(ilAd, 'Merkez').catchError((Object _) => null)];
-        }
+        final sonuc = await Future.wait([for (final a in adlar) ilceN(a)]);
         if (sonuc.every((x) => x != null)) {
           var top = 0;
           var yil = 9999;
@@ -1432,7 +1424,7 @@ class Analiz {
       } catch (_) {}
       if (s['ilceNufus'] == null) try {
         s['ilceNufus'] = await _nufus(
-            ilce.isNotEmpty ? ilce.first['wikidata'] as String? : null, ilceAd, ilAd);
+            ilce.isNotEmpty ? ilce.first['wikidata'] as String? : null, ilceAd, ilAd, ilce: true);
       } catch (_) {}
       // resmi çevre düzeni planı: parselin noktasındaki plan kararı (sit ise sit satırında da)
       final plan = await fPlan;
@@ -2528,7 +2520,7 @@ out;
       }
       if (n == null) {
         try {
-          n = await _nufus(null, a['ad'] as String, il); // yedek: Wikidata
+          n = await _nufus(null, a['ad'] as String, il, ilce: true); // yedek: Wikidata (yalnızca ilçe kaydı)
         } catch (_) {}
       }
       final nufus = (n?['nufus'] as num?)?.toInt();
@@ -2642,7 +2634,7 @@ out;
     };
   }
 
-  static Future<Map<String, dynamic>?> _nufus(String? qid, String ad, String ust) async {
+  static Future<Map<String, dynamic>?> _nufus(String? qid, String ad, String ust, {bool ilce = false}) async {
     const ua = {'User-Agent': 'TarlaAnaliz/1.0 (kisisel kullanim)', 'Accept': 'application/json'};
     var id = qid;
     if (id == null) {
@@ -2696,6 +2688,13 @@ SELECT ?item WHERE {
     if (r.statusCode != 200) return null;
     final j = jsonDecode(utf8.decode(r.bodyBytes));
     final ent = (j['entities'] as Map).values.first as Map;
+    // ilçe nüfusu sorulduysa bulunan öğe gerçekten ilçe olmalı (aynı adlı mahalle / köy / semt alınmaz)
+    if (ilce) {
+      final ac = trKucuk('${ent['descriptions']?['tr']?['value'] ?? ''} ${ent['descriptions']?['en']?['value'] ?? ''}');
+      if (!RegExp(r'ilçe|district').hasMatch(ac) || RegExp(r'mahalle|neighbourhood|neighborhood|village|köy|quarter').hasMatch(ac)) {
+        return null;
+      }
+    }
     final iddialar = (ent['claims']?['P1082'] as List?) ?? const [];
     int? enIyiNufus;
     String enIyiTarih = '';

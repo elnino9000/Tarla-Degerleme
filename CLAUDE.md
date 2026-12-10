@@ -155,3 +155,9 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
     - Köy Özeti "Köyde ne var": köyün kendi idari sınırı içinde sayılır (yoksa 1 km), kayıtlı adlar da yazılır.
     - Komşu ilçenin ili, adres alanlarından il listesiyle eşleşen alandan alınır ("Marmara Bölgesi" il sayılmaz);
       TÜİK sorusu bir kez daha denenir (yoksa Wikidata'nın eski yılı yazılıyordu: Yenişehir 2018).
+    - Büyükşehir olmayan ilde şehir merkezi nüfusu TÜİK'in "Merkez" ilçesidir; il merkezinin adresinden ilçe adı
+      çıkarma kaynağı KALDIRILDI (Çanakkale'de "Kemalpaşa Mahallesi 1.615" yazıyordu). TÜİK iki kez denenir.
+      Wikidata yedeği yalnızca kaydı gerçekten ilçe olan öğeyi kabul eder (açıklamasında ilçe / district;
+      mahalle / köy / semt değil).
+    - Coğrafi işaret: ilçe, köy ve il adıyla aranır; ilçesi kayıtlı ürün o ilçede; merkez ilçedeki parselde il adını
+      taşıyan ve ilçesi yazılmamış ürünler de gösterilir (Bilecik Merkez → Bilecik Papaz Yahnisi gibi).

@@ -556,8 +556,10 @@ class KoyOzeti {
   // ------------------------------------------------ Türk Patent: coğrafi işaretli ürünler
   static Future<List<OzetKart>> _cografiIsaret(String il, String ilce, String koyAd) async {
     final bulunan = <int, Map>{};
-    for (final terim in {adSade(ilce), koyAd}) {
-      if (terim.length < 3) continue;
+    final merkezIlce = _k(adSade(ilce)) == 'merkez';
+    // il adıyla da aranır: "Bilecik Balı" (ilçesi Bozüyük) gibi il adını taşıyan ama bir ilçeye kayıtlı ürünler
+    for (final terim in {adSade(ilce), koyAd, adSade(il)}) {
+      if (terim.length < 3 || _k(terim) == 'merkez') continue;
       final j = await _getir('https://ci.turkpatent.gov.tr/api/public/signs?q=${Uri.encodeQueryComponent(terim)}'
           '&page=0&size=100');
       if (j == null) continue;
@@ -566,8 +568,11 @@ class KoyOzeti {
         if (e['registered'] != true && '${e['status']?['name']}' != 'Tescilli') continue;
         if (_k('${e['city']?['name'] ?? ''}') != _k(il)) continue;
         final ad = _k('${e['name'] ?? ''}');
-        final ilceTut = _k('${e['district']?['name'] ?? ''}') == _k(ilce);
-        if (!ilceTut && !ad.contains(adSade(ilce)) && !ad.contains(koyAd)) continue;
+        final ilceKaydi = _k('${e['district']?['name'] ?? ''}');
+        final ilceTut = ilceKaydi.isNotEmpty && ilceKaydi == _k(adSade(ilce));
+        // merkez ilçedeki parsel: ilçesi yazılmamış ya da "Merkez" olan, il adını taşıyan ürünler şehrin ürünüdür
+        final merkezUrunu = merkezIlce && (ilceKaydi.isEmpty || ilceKaydi == 'merkez') && ad.contains(_k(adSade(il)));
+        if (!ilceTut && !merkezUrunu && !ad.contains(_k(adSade(ilce))) && !ad.contains(koyAd)) continue;
         bulunan[(e['id'] as num).toInt()] = e;
       }
     }

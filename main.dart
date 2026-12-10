@@ -2382,7 +2382,12 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
       : grup == 'ilce'
           ? a['ilceNufus'] as Map?
           : grup == 'il'
-              ? ((a['ilNufus'] as Map?)?['merkezIlce'] != null ? a['ilNufus'] as Map? : null)
+              // eski analizlerde il merkezi nüfusu yanlışlıkla bir mahalleden alınmış olabilir: gösterilmez
+              ? ((a['ilNufus'] as Map?)?['merkezIlce'] != null &&
+                      !RegExp(r'mahalle|köyü|koyu', caseSensitive: false)
+                          .hasMatch('${(a['ilNufus'] as Map)['merkezIlce']}')
+                  ? a['ilNufus'] as Map?
+                  : null)
               : null;
   String nufusTuru(String grup) {
     if (grup == 'ilce') return trKucuk(kayit.ilce) == 'merkez' ? 'il merkezi · merkez ilçe nüfusu' : 'ilçe nüfusu';
