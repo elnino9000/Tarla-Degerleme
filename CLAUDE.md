@@ -130,7 +130,10 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
     - En yakın araç yolu asfalt yolsa "Asfalt yol" satırı ikinci kez yazılmaz.
     - Hizmet yedekleri (harita sunucusu düşerse, üçü aynı anda): Photon adıyla arama + Google Haritalar yer araması
       (Places API, kullanıcının Google anahtarıyla; "doktor" türünden yalnızca ASM / sağlık ocağı / sağlık merkezi)
-      + OpenFreeMap karoları (7 km). Kapalı (OPERATIONAL olmayan) işletme alınmaz.
+      + OpenFreeMap karoları (7 km) + Overture Maps yerleri (anahtarsız; Meta / Microsoft / Foursquare / AllThePlaces
+      kayıtları; aylık PMTiles arşivinden 10 km içindeki karolar aralık isteğiyle okunur; güven ≥ 0,6; kapalı işletme
+      alınmaz; sağlık merkezi türünden yalnızca adı ASM / sağlık ocağı / sağlık merkezi olanlar).
+      Kapalı (OPERATIONAL olmayan) işletme alınmaz.
     - Plaj / kumluk ayrımı: plaj sayılması için kendi adı (kumluk / ocak / yatak sözcüğü olmadan) ya da plaj tesisi,
       mavi bayrak, cankurtaran, duş / kabin, ücret / saat kaydı gerekir; hiçbiri yoksa kumluktur, yazılmaz.
     - Köy Özeti parsel analiziyle AYNI ANDA başlar; nüfus, baraj doluluğu, köyde ne var ve arazi kartları analizden

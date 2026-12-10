@@ -375,3 +375,223 @@ class VektorKaro {
     }
   }
 }
+
+// ======================================================================================================
+// Overture Maps yerler (Meta, Microsoft, Foursquare, AllThePlaces kaynaklı ~90 milyon işletme / kurum).
+// Anahtarsız, ücretsiz: aylık yayımlanan PMTiles arşivinden yalnızca parselin çevresindeki karolar okunur
+// (HTTP aralık isteğiyle; dosyanın tamamı inmez). Hizmet yedeği olarak kullanılır.
+class OvertureYer {
+  static String? _adres;
+  static Uint8List? _baslik;
+  static final _dizinler = <int, List<(int, int, int, int)>>{}; // dizin konumu → girdiler
+
+  static const _ua = {'User-Agent': 'TarlaAnaliz/1.0'};
+
+  static Future<Uint8List> _aralik(String url, int bas, int uzunluk) async {
+    for (var deneme = 0; deneme < 2; deneme++) {
+      try {
+        final r = await http
+            .get(Uri.parse(url), headers: {..._ua, 'Range': 'bytes=$bas-${bas + uzunluk - 1}'})
+            .timeout(const Duration(seconds: 25));
+        if (r.statusCode == 206 || r.statusCode == 200) return r.bodyBytes;
+      } catch (_) {}
+    }
+    throw Exception('Overture dosyası okunamadı');
+  }
+
+  /// En güncel yayın: Overture'ın yayın kataloğundan (bulunamazsa bilinen son yayın)
+  static Future<String> _arsiv() async {
+    if (_adres != null) return _adres!;
+    var surum = '2026-11-18.0';
+    try {
+      final r = await http
+          .get(Uri.parse('https://stac.overturemaps.org/catalog.json'), headers: _ua)
+          .timeout(const Duration(seconds: 15));
+      if (r.statusCode == 200) {
+        final bulunan = RegExp(r'(20\d\d-\d\d-\d\d\.\d+)').allMatches(r.body).map((m) => m.group(1)!).toList()..sort();
+        // en yeni sürümün karoları henüz yayımlanmamış olabilir: yeniden eskiye denenir
+        for (final s in bulunan.reversed.take(3)) {
+          final u = 'https://overturemaps-extras-us-west-2.s3.us-west-2.amazonaws.com/tiles/$s/places.pmtiles';
+          try {
+            final b = await _aralik(u, 0, 127);
+            if (b.length >= 7 && String.fromCharCodes(b.sublist(0, 7)) == 'PMTiles') {
+              surum = s;
+              _baslik = b;
+              break;
+            }
+          } catch (_) {}
+        }
+      }
+    } catch (_) {}
+    _adres = 'https://overturemaps-extras-us-west-2.s3.us-west-2.amazonaws.com/tiles/$surum/places.pmtiles';
+    _baslik ??= await _aralik(_adres!, 0, 127);
+    return _adres!;
+  }
+
+  static int _u64(Uint8List b, int o) => ByteData.sublistView(b, o, o + 8).getUint64(0, Endian.little);
+
+  static Uint8List _ac(Uint8List b, int sikistirma) =>
+      sikistirma == 2 ? Uint8List.fromList(GZipCodec().decode(b)) : b;
+
+  static List<(int, int, int, int)> _dizinCoz(Uint8List b) {
+    var (n, i) = VektorKaro._varint(b, 0);
+    final id = <int>[], uz = <int>[], boy = <int>[], ofs = <int>[];
+    var son = 0;
+    for (var k = 0; k < n; k++) {
+      final (v, j) = VektorKaro._varint(b, i);
+      i = j;
+      son += v;
+      id.add(son);
+    }
+    for (var k = 0; k < n; k++) {
+      final (v, j) = VektorKaro._varint(b, i);
+      i = j;
+      uz.add(v);
+    }
+    for (var k = 0; k < n; k++) {
+      final (v, j) = VektorKaro._varint(b, i);
+      i = j;
+      boy.add(v);
+    }
+    for (var k = 0; k < n; k++) {
+      final (v, j) = VektorKaro._varint(b, i);
+      i = j;
+      ofs.add(v == 0 && k > 0 ? ofs[k - 1] + boy[k - 1] : v - 1);
+    }
+    return [for (var k = 0; k < n; k++) (id[k], uz[k], boy[k], ofs[k])];
+  }
+
+  static int _karoNo(int z, int x, int y) {
+    var acc = 0;
+    for (var t = 0; t < z; t++) {
+      acc += 1 << (2 * t);
+    }
+    final n = 1 << z;
+    var d = 0, xx = x, yy = y;
+    for (var s = n >> 1; s > 0; s >>= 1) {
+      final rx = (xx & s) > 0 ? 1 : 0, ry = (yy & s) > 0 ? 1 : 0;
+      d += s * s * ((3 * rx) ^ ry);
+      if (ry == 0) {
+        if (rx == 1) {
+          xx = s - 1 - xx;
+          yy = s - 1 - yy;
+        }
+        final t = xx;
+        xx = yy;
+        yy = t;
+      }
+    }
+    return acc + d;
+  }
+
+  static Future<List<(int, int, int, int)>> _dizin(String url, int konum, int uzunluk, int sik) async {
+    final d = _dizinler[konum];
+    if (d != null) return d;
+    final b = _dizinCoz(_ac(await _aralik(url, konum, uzunluk), sik));
+    _dizinler[konum] = b;
+    return b;
+  }
+
+  static Future<Uint8List?> _karo(int z, int x, int y) async {
+    final url = await _arsiv();
+    final h = _baslik!;
+    final kokOfs = _u64(h, 8), kokUz = _u64(h, 16), yaprakOfs = _u64(h, 40), veriOfs = _u64(h, 56);
+    final dizinSik = h[97], karoSik = h[98];
+    final no = _karoNo(z, x, y);
+    var d = await _dizin(url, kokOfs, kokUz, dizinSik);
+    for (var derinlik = 0; derinlik < 4; derinlik++) {
+      (int, int, int, int)? e;
+      var lo = 0, hi = d.length - 1;
+      while (lo <= hi) {
+        final orta = (lo + hi) >> 1;
+        if (d[orta].$1 <= no) {
+          e = d[orta];
+          lo = orta + 1;
+        } else {
+          hi = orta - 1;
+        }
+      }
+      if (e == null) return null;
+      if (e.$2 > 0) {
+        if (no >= e.$1 + e.$2) return null;
+        return _ac(await _aralik(url, veriOfs + e.$4, e.$3), karoSik);
+      }
+      d = await _dizin(url, yaprakOfs + e.$4, e.$3, dizinSik);
+    }
+    return null;
+  }
+
+  // Overture türü → harita etiketi (uygulamanın hizmet sınıflandırması aynı kurallarla çalışır)
+  static (String, String)? _etiket(String tur, String ad) {
+    bool var_(String s) => tur.contains(s);
+    if (var_('hospital')) return ('amenity', 'hospital');
+    if (var_('pharmacy')) return ('amenity', 'pharmacy');
+    if (var_('veterinar')) return ('amenity', 'veterinary');
+    if (var_('university') || var_('college')) return ('amenity', 'university');
+    if (var_('school') || var_('kindergarten') || var_('preschool')) return ('amenity', 'school');
+    if (var_('gas_station') || var_('fuel')) return ('amenity', 'fuel');
+    if (var_('police')) return ('amenity', 'police');
+    if (var_('post_office')) return ('amenity', 'post_office');
+    if (var_('fire_department') || var_('fire_station')) return ('amenity', 'fire_station');
+    if (var_('bus_station')) return ('amenity', 'bus_station');
+    if (var_('supermarket') || var_('hypermarket')) return ('shop', 'supermarket');
+    if (var_('grocery') || var_('convenience')) return ('shop', 'convenience');
+    if (var_('bank') && !var_('atm') && !var_('blood_bank')) return ('amenity', 'bank');
+    // sağlık merkezi / klinik türünden yalnızca ASM, sağlık ocağı, sağlık merkezi (özel muayenehane değil)
+    if ((var_('medical') || var_('clinic') || var_('health') || var_('doctor') || var_('family_practice')) &&
+        RegExp(r'asm|aile sağlığı|aile sagligi|sağlık ocağı|saglik ocagi|sağlık merkezi|saglik merkezi|sağlık evi',
+                caseSensitive: false)
+            .hasMatch(ad)) {
+      return ('amenity', 'clinic');
+    }
+    return null;
+  }
+
+  /// Parselin [km] çevresindeki hizmet niteliğindeki yerler (harita kaydı biçiminde).
+  static Future<List<Map<String, dynamic>>> hizmetler(double lat, double lon, {double km = 10}) async {
+    await _arsiv();
+    const z = 14;
+    final dLat = km * 1000 / 110574.0, dLon = km * 1000 / (111320.0 * math.cos(lat * math.pi / 180));
+    final x0 = VektorKaro._tx(lon - dLon, z), x1 = VektorKaro._tx(lon + dLon, z);
+    final y0 = VektorKaro._ty(lat + dLat, z), y1 = VektorKaro._ty(lat - dLat, z);
+    final karolar = [for (var x = x0; x <= x1; x++) for (var y = y0; y <= y1; y++) (x, y)]
+      // önce parsele yakın karolar
+      ..sort((a, b) {
+        final cx = VektorKaro._tx(lon, z), cy = VektorKaro._ty(lat, z);
+        return ((a.$1 - cx).abs() + (a.$2 - cy).abs()).compareTo((b.$1 - cx).abs() + (b.$2 - cy).abs());
+      });
+    final sonuc = <Map<String, dynamic>>[];
+    var i = 0;
+    Future<void> isci() async {
+      while (i < karolar.length) {
+        final (x, y) = karolar[i++];
+        Uint8List? b;
+        try {
+          b = await _karo(z, x, y);
+        } catch (_) {}
+        if (b == null || b.isEmpty) continue;
+        for (final (oz, _, parcalar, kapsam) in VektorKaro._coz(b)['place'] ?? const <_Oge>[]) {
+          final ad = '${oz['@name'] ?? ''}'.trim();
+          if (ad.isEmpty || parcalar.isEmpty || parcalar.first.isEmpty) continue;
+          if ('${oz['operating_status'] ?? ''}'.contains('closed')) continue;
+          final guven = oz['confidence'];
+          if (guven is num && guven < 0.6) continue;
+          final tur = '${oz['basic_category'] ?? ''} ${oz['taxonomy'] ?? ''}'.toLowerCase();
+          final et = _etiket(tur, ad);
+          if (et == null) continue;
+          final (px, py) = parcalar.first.first;
+          final (la, lo) = VektorKaro._latlon(z, x, y, px, py, kapsam);
+          sonuc.add({
+            'type': 'node',
+            'lat': la,
+            'lon': lo,
+            'tags': {'name': ad, et.$1: et.$2},
+          });
+        }
+      }
+    }
+
+    await Future.wait([for (var k = 0; k < 12; k++) isci()]);
+    return sonuc;
+  }
+}

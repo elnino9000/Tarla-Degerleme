@@ -3717,11 +3717,13 @@ out center qt;
     // harita sunucularının hepsi yanıt vermediyse: yedek arama (adıyla, 30 km)
     // hizmet sorgusu tek başına düşse bile (hastane, okul, market...) yedek aramaya geçilir
     if (basarisiz >= 2 || dusen.contains(0)) {
-      // üç yedek aynı anda: adıyla arama (Photon), Google Haritalar yer araması, OpenFreeMap harita karoları
+      // dört yedek aynı anda: adıyla arama (Photon), Google Haritalar yer araması, OpenFreeMap karoları, Overture Maps
       final yedekler = await Future.wait<List>([
         photonYakin(photonHizmetTesis, lat, lon, 30).catchError((Object _) => <dynamic>[]),
         _googleHizmet(lat, lon, googleAnahtar).catchError((Object _) => <dynamic>[]),
         _karoHizmet(lat, lon),
+        // Overture Maps (Meta / Microsoft / Foursquare işletme kayıtları, anahtarsız) — 10 km
+        OvertureYer.hizmetler(lat, lon, km: 10).then<List>((v) => v, onError: (Object _) => <dynamic>[]),
       ]);
       final yedek = [for (final l in yedekler) ...l];
       el.addAll(yedek);
