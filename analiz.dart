@@ -1171,7 +1171,7 @@ class Analiz {
         var ad = (t['name:tr'] ?? t['name'] ?? '').toString();
         // haritada ad yerine genel İngilizce sözcük yazılmışsa ("Beach") ad sayılmaz
         if (RegExp(r'^(beach|plaj|public beach|sandy beach)$', caseSensitive: false).hasMatch(ad.trim())) ad = '';
-        if (ad.isEmpty && t['natural'] == 'beach') ad = 'Plaj';
+        // adı kayıtlı olmayan plaj (dere / göl kıyısındaki kumluk da olabilir) önemli yer sayılmaz
         if (t['highway'] == 'motorway_junction') {
           final ref = '${t['ref'] ?? ''}'.trim();
           ad = ad.isEmpty ? (ref.isEmpty ? 'Otoyol çıkışı' : 'Otoyol çıkışı $ref') : '$ad otoyol çıkışı';
@@ -2335,31 +2335,66 @@ class Analiz {
 [out:json][timeout:40];
 rel(around:60000,$lat,$lon)[boundary=administrative][admin_level=6][name];
 out tags;
+rel(around:60000,$lat,$lon)[boundary=administrative][admin_level=4][name];
+out tags;
 node(around:60000,$lat,$lon)[place~"^(city|town)\$"][name];
 out;
 ''', sn: 45);
     final ilceAdlari = <String>{};
+    final ilAdlari = <String>{};
     final adaylar = <Map<String, dynamic>>[];
     for (final e in el) {
       if (e is! Map) continue;
       final ad = '${(e['tags'] as Map?)?['name'] ?? ''}'.trim();
       if (ad.isEmpty) continue;
-      if (e['type'] == 'relation') ilceAdlari.add(_slug(ad));
+      if (e['type'] == 'relation') {
+        if ('${(e['tags'] as Map?)?['admin_level']}' == '4') {
+          ilAdlari.add(_slug(ad.replaceAll(RegExp(r'\s*(İli|ili)\s*$'), '')));
+        } else {
+          ilceAdlari.add(_slug(ad));
+        }
+      }
     }
     final haric = {_slug(ilceAd), _slug(ilAd), for (final x in mevcut) _slug('${x['ad']}')};
     for (final e in el) {
       if (e is! Map || e['type'] != 'node') continue;
       final ad = '${(e['tags'] as Map?)?['name'] ?? ''}'.trim();
       final sl = _slug(ad);
-      if (!ilceAdlari.contains(sl) || haric.contains(sl)) continue;
+      // başka bir ilin merkezi (şehir): ilçe adıyla kayıtlı değildir (ör. Eskişehir = Odunpazarı + Tepebaşı)
+      final sehir = '${(e['tags'] as Map?)?['place']}' == 'city' && ilAdlari.contains(sl) && sl != _slug(ilAd);
+      if ((!ilceAdlari.contains(sl) && !sehir) || haric.contains(sl)) continue;
       final la = (e['lat'] as num).toDouble(), lo = (e['lon'] as num).toDouble();
-      adaylar.add({'ad': ad, 'lat': la, 'lon': lo, 'kusM': _kmArasi(lat, lon, la, lo) * 1000});
+      adaylar.add({'ad': ad, 'lat': la, 'lon': lo, 'kusM': _kmArasi(lat, lon, la, lo) * 1000, if (sehir) 'sehir': true});
       haric.add(sl);
     }
     adaylar.sort((a, b) => (a['kusM'] as double).compareTo(b['kusM'] as double));
     final sonuc = <Map<String, dynamic>>[];
     for (final a in adaylar.take(8)) {
       if (sonuc.length >= 4) break;
+      if (a['sehir'] == true) {
+        // il merkezi: merkez ilçelerin toplamı (büyükşehirde sabit liste, diğerlerinde "Merkez" ilçe)
+        final il = a['ad'] as String;
+        final adlar = _merkezIlceler[_slug(il)] ?? const ['Merkez'];
+        final nl = await Future.wait([
+          for (final x in adlar) _ilceNufusTuik(il, x).catchError((Object _) => null),
+        ]);
+        if (nl.any((x) => x == null)) continue;
+        var top = 0, yil = 9999;
+        for (final x in nl) {
+          top += (x!['nufus'] as num).toInt();
+          yil = math.min(yil, int.tryParse('${x['yil']}') ?? 9999);
+        }
+        if (top < 50000) continue;
+        sonuc.add({
+          ...a,
+          'grup': 'komsuIlce',
+          'il': il,
+          'nufus': top,
+          'nufusYil': yil == 9999 ? '' : '$yil',
+          'nufusEtiket': adlar.length > 1 ? 'şehir merkezi (${adlar.length} merkez ilçe) nüfusu' : 'il merkezi nüfusu',
+        });
+        continue;
+      }
       // ilçenin bağlı olduğu il (Nominatim)
       String? il;
       try {
@@ -3531,6 +3566,7 @@ out center qt;
         throw Exception('hizmet kaynakları yanıt vermedi');
       }
     }
+    final yedektenHizmet = dusen.contains(0);
     (String, String)? tur(Map t) {
       final am = t['amenity'], ad = trKucuk('${t['name:tr'] ?? t['name'] ?? ''}');
       if (am == 'hospital' || t['healthcare'] == 'hospital') {
@@ -3660,7 +3696,10 @@ out center qt;
     if (res != null && tur0 != null && '${res['ad']}'.isNotEmpty && res['ad'] == tur0['ad']) {
       enYakin.remove('Rüzgar türbini (RES)');
     }
-    return enYakin.values.toList()..sort((p, q) => (p['km'] as double).compareTo(q['km'] as double));
+    final liste = enYakin.values.toList()..sort((p, q) => (p['km'] as double).compareTo(q['km'] as double));
+    // hizmetler yedek aramadan geldiyse eksik olabilir: işaret konur, parsel açılınca harita sunucularına yeniden sorulur
+    if (yedektenHizmet) liste.add({'grup': 'eksik', 'tur': 'hizmet', 'km': 0.0});
+    return liste;
   }
 
   /// Esri uydu arşivi (Wayback): parselin bugünkü fotoğrafı ve ondan yaklaşık 6 yıl önce arşive eklenmiş

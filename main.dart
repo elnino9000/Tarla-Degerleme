@@ -1306,6 +1306,8 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
   static bool _kaynakEksik(Map a) =>
       a['osmTamam'] == false ||
       a['onemliYerler'] == null ||
+      // hizmetler yedek aramadan geldiyse (harita sunucusu o an yanıt vermedi) yeniden sorulur
+      (a['onemliYerler'] as List? ?? const []).any((x) => x is Map && x['grup'] == 'eksik') ||
       (a['golDeniz'] is Map &&
           ((a['golDeniz'] as Map)['hata'] == true || (a['golDeniz'] as Map)['golHata'] == true)) ||
       (a['deger'] is Map && (a['deger'] as Map)['hata'] == true) ||
@@ -1352,6 +1354,11 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
         if (bos(eski[e.key]) && !bos(e.value)) birlesik[e.key] = e.value;
       }
       if (yeni['osmTamam'] == true) birlesik['osmTamam'] = true;
+      // eski hizmet listesi eksik işaretliyse ve yenisi tamsa yenisi alınır
+      bool eksikHizmet(dynamic v) => (v as List? ?? const []).any((x) => x is Map && x['grup'] == 'eksik');
+      if (eksikHizmet(eski['onemliYerler']) && yeni['onemliYerler'] is List && !eksikHizmet(yeni['onemliYerler'])) {
+        birlesik['onemliYerler'] = yeni['onemliYerler'];
+      }
       // tapu cevabı olmayan (önceki analizde harita yoktu) yol bilgisi: yeni haritadan
       if (bos(eski['yollar']) && !bos(yeni['yollar'])) birlesik['yollar'] = yeni['yollar'];
       if ((eski['erisim'] as Map?)?['asfalt'] == null && (yeni['erisim'] as Map?)?['asfalt'] != null) {
@@ -2291,7 +2298,12 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
   }
 
   final asf = e?['asfalt'] as Map?;
-  if (asf != null) {
+  // en yakın araç yolu zaten bu asfalt yolsa ("En yakın araç yolu 403 metre · Asfalt yol") ikinci satır yazılmaz
+  final asfAyni = asf != null &&
+      enYakinYol != null &&
+      ((sayiOku(enYakinYol['m']) ?? -1) - (sayiOku(asf['m']) ?? -9)).abs() < 1 &&
+      trKucuk('${enYakinYol['tur']}').startsWith('asfalt');
+  if (asf != null && !asfAyni) {
     l.add(Bilgi(ub, Icons.add_road_rounded, kMavi, 'Asfalt yol', yolDegeri('Asfalt yol', asf)));
   }
   final ana = a['anaYol'] as Map?;
@@ -2328,7 +2340,7 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
               ? ((a['ilNufus'] as Map?)?['merkezIlce'] != null ? a['ilNufus'] as Map? : null)
               : null;
   String nufusTuru(String grup) {
-    if (grup == 'ilce' || grup == 'komsuIlce') return 'ilçe nüfusu';
+    if (grup == 'ilce') return 'ilçe nüfusu';
     if (grup != 'il') return 'nüfus';
     final n = a['ilNufus'] as Map?;
     final adet = (n?['adet'] as num?)?.toInt() ?? 1;
@@ -2351,12 +2363,12 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
     final yil = int.tryParse('${n?['yil'] ?? ''}');
     final nufus = n == null
         ? ''
-        : ' · ${nufusTuru(grup)} ${sayi(n['nufus'] as num)}${yil == null ? '' : ' ($yil)'}'
+        : ' · ${grup == 'komsuIlce' ? (m['nufusEtiket'] ?? 'ilçe nüfusu') : nufusTuru(grup)} ${sayi(n['nufus'] as num)}${yil == null ? '' : ' ($yil)'}'
             '${n['onceki'] == null || n['okuma'] != 3 ? '' : ' · ${n['oncekiYil']}: ${sayi(n['onceki'] as num)}'}';
     final metre = sayiOku(m['yolM']) ?? sayiOku(m['kusM']) ?? double.infinity;
     // yerin ne olduğu (haritadaki türü + Wikidata'daki Türkçe kısa açıklaması)
     final cins = '${m['cins'] ?? ''}', aciklama = '${m['aciklama'] ?? ''}';
-    final ne = grup != 'bolge'
+    final ne = grup != 'bolge' || trKucuk(cins) == trKucuk('${m['ad']}')
         ? ''
         : [
             if (cins.isNotEmpty) cins,

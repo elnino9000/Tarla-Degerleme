@@ -124,3 +124,7 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
     - Hız sınırı: bir harita sorusu en çok 2,5 dk beklenir; dört sunucu da son 1 dk'da hata verdiyse tek tur denenir;
       deniz ve göl sorguları aynı anda. Hizmet sorgusu tek başına düşerse de adıyla yedek arama yapılır; o da boşsa
       hizmetler "alınamadı" sayılır ve parsel açılınca yeniden sorulur.
+      Hizmetler yedek aramadan geldiyse eksik işaretlenir; parsel açılınca harita sunucularına yeniden sorulur.
+    - Yakındaki önemli yerleşimlere başka ilin merkezi (şehir, ör. Eskişehir) de girer: nüfusu merkez ilçelerin toplamı.
+    - Adı kayıtlı olmayan plaj konuma yazılmaz; alt yazı başlığı tekrar etmez ("Plaj · Plaj" olmaz).
+    - En yakın araç yolu asfalt yolsa "Asfalt yol" satırı ikinci kez yazılmaz.
