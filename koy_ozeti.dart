@@ -1020,7 +1020,7 @@ out tags center qt;
     }
     if (enYakin.isEmpty) return [];
     final l = enYakin.entries.toList()..sort((p, q) => p.value.$1.compareTo(q.value.$1));
-    String kmYaz(double k) => k < 1 ? '${(k * 1000).round()} m' : '${k.toStringAsFixed(1).replaceAll('.', ',')} km';
+    String kmYaz(double k) => k < 1 ? '${(k * 1000).round()} metre' : '${k.toStringAsFixed(1).replaceAll('.', ',')} km';
     return [
       OzetKart('🏘️', const Color(0xFF2EE6A6), 'KÖYDE NE VAR · 1,5 KM', l.map((e) => e.key).take(4).join(', '),
           satirlar: [
@@ -1115,7 +1115,7 @@ out tags center qt;
     }
     if (secilen.isEmpty) return [];
     secilen.sort((x, y) => x.$1.compareTo(y.$1));
-    String kmYaz(double k) => k < 1 ? '${(k * 1000).round()} m' : '${k.toStringAsFixed(1).replaceAll('.', ',')} km';
+    String kmYaz(double k) => k < 1 ? '${(k * 1000).round()} metre' : '${k.toStringAsFixed(1).replaceAll('.', ',')} km';
     return [
       OzetKart('🏭', const Color(0xFFFF8A3D), 'BÜYÜK TESİSLER · 10 KM', 'Santraller ve sanayi',
           satirlar: [
@@ -1201,7 +1201,7 @@ out tags center qt;
       final onceki = yerler[ad];
       if (onceki == null || onceki.$1 > km) yerler[ad] = (km, tur, url, dogal ? 'doga' : 'yer');
     }
-    String kmYaz(double k) => k < 1 ? '${(k * 1000).round()} m' : '${k.toStringAsFixed(1).replaceAll('.', ',')} km';
+    String kmYaz(double k) => k < 1 ? '${(k * 1000).round()} metre' : '${k.toStringAsFixed(1).replaceAll('.', ',')} km';
     List<OzetSatir> sec(String grup) {
       var l = yerler.entries.where((x) => x.value.$4 == grup).toList()
         ..sort((p, q) => p.value.$1.compareTo(q.value.$1));
@@ -1402,7 +1402,7 @@ out tags center qt;
         OzetKart('💧', const Color(0xFF3D8BFF), 'SU DURUMU',
             '$ad doluluğu %${enYeni.$2}',
             aciklama: [
-              if (km != null) 'Parsele en yakın adlı baraj · ${km < 1 ? '${(km * 1000).round()} m' : '${km.toStringAsFixed(1).replaceAll('.', ',')} km'}',
+              if (km != null) 'Parsele en yakın adlı baraj · ${km < 1 ? '${(km * 1000).round()} metre' : '${km.toStringAsFixed(1).replaceAll('.', ',')} km'}',
               '«${enYeni.$5}» · ${t.day.toString().padLeft(2, '0')}.${t.month.toString().padLeft(2, '0')}.${t.year}',
             ].join('\n'),
             kaynak: '${enYeni.$3.isEmpty ? 'Haber' : enYeni.$3} · '
@@ -1513,7 +1513,7 @@ out tags center qt;
     bool anildi(String b, String ad) =>
         RegExp('(^|[^a-zçğıöşüâîû])${RegExp.escape(ad)}\\s?(köy|mahalle|belde)').hasMatch(b) ||
         (_kelime(b, ad) && (_kelime(b, ilceAd) || _kelime(b, ilAd)));
-    String kmYaz(double k) => k < 1 ? '${(k * 1000).round()} m' : '${k.toStringAsFixed(1).replaceAll('.', ',')} km';
+    String kmYaz(double k) => k < 1 ? '${(k * 1000).round()} metre' : '${k.toStringAsFixed(1).replaceAll('.', ',')} km';
     final koyHaberi = <Map<String, dynamic>>[];
     for (final h in ham) {
       final b = ' ${_k(h['baslik'] as String)} ';
@@ -1762,7 +1762,7 @@ out qt;
     }
     if (eslesen.isEmpty) return [];
     eslesen.sort((a, b) => (b.$3 ?? DateTime(1900)).compareTo(a.$3 ?? DateTime(1900)));
-    String kmYaz(double k) => k < 1 ? '${(k * 1000).round()} m' : '${k.toStringAsFixed(1).replaceAll('.', ',')} km';
+    String kmYaz(double k) => k < 1 ? '${(k * 1000).round()} metre' : '${k.toStringAsFixed(1).replaceAll('.', ',')} km';
     String asama(String m) {
       final k = _k(m);
       if (k.contains('olumsuz')) return 'Olumsuz karar';

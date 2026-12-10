@@ -580,7 +580,7 @@ class _HavadanGorunumState extends State<HavadanGorunum> {
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                     decoration: BoxDecoration(color: const Color(0x99000000), borderRadius: BorderRadius.circular(10)),
                     child: Text(
-                        'Parsel içi yükseklik farkı ≈ ${s.parselFark!.round()} m',
+                        'Parsel içi yükseklik farkı ≈ ${s.parselFark!.round()} metre',
                         style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w800)),
                   ),
                 ),
@@ -721,8 +721,8 @@ class EgimKesiti extends StatelessWidget {
           }),
           const SizedBox(height: 8),
           Text(
-              'En alçak köşeden en yüksek köşeye ${uzunluk!.round()} m yürürsün, '
-              '${fark! < 0.5 ? 'yükseklik neredeyse hiç değişmez' : '${m(fark!)} m yükselirsin'}'
+              'En alçak köşeden en yüksek köşeye ${uzunluk!.round()} metre yürürsün, '
+              '${fark! < 0.5 ? 'yükseklik neredeyse hiç değişmez' : '${m(fark!)} metre yükselirsin'}'
               '${fark! / 1.75 >= 0.5 ? ' (yaklaşık ${fark! / 1.75 >= 1.5 ? '${(fark! / 1.75).round()} insan boyu' : 'bir insan boyu'})' : ''}.',
               style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w800, height: 1.25)),
         ],
@@ -797,10 +797,10 @@ class _KesitRessami extends CustomPainter {
       c.drawLine(a, b, ok);
       c.drawLine(b, b + const Offset(-6, 8), ok);
       c.drawLine(b, b + const Offset(6, 8), ok);
-      final yaz = '${(L * egim).toStringAsFixed(1).replaceAll('.', ',')} m';
+      final yaz = '${(L * egim).toStringAsFixed(1).replaceAll('.', ',')} metre';
       _yazi(c, yaz, Offset(a.dx - 8, (a.dy + b.dy) / 2 - 10), renk, 15, sagaDayali: true);
     }
-    _yazi(c, '${L.round()} m', p(L / 2, 0) + const Offset(-14, 4), Colors.white, 13);
+    _yazi(c, '${L.round()} metre', p(L / 2, 0) + const Offset(-14, 4), Colors.white, 13);
 
     // insan (1,75 m, gerçek ölçek), yamacın alt tarafında dimdik duruyor
     _insan(c, p(L * 0.22, L * 0.22 * egim), olcek, etiket: tamUzunluk == null);
@@ -828,7 +828,7 @@ class _KesitRessami extends CustomPainter {
     c.drawRRect(parca(-0.05, 1.42, 0.05, 1.52, 0.02), govde);
     c.drawCircle(q(0, 1.63), 0.115 * o, govde);
     // boy etiketi
-    if (etiket) _yazi(c, '1,75 m', q(0.35, 1.0), const Color(0xFFDDE2FF), 11.5);
+    if (etiket) _yazi(c, '1,75 metre', q(0.35, 1.0), const Color(0xFFDDE2FF), 11.5);
   }
 
   void _yazi(Canvas c, String t, Offset o, Color r, double boy, {bool sagaDayali = false}) {

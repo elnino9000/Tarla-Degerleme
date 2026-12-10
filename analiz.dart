@@ -4270,7 +4270,7 @@ out tags center qt;
     final tahmini = darlik < cozunurluk * 2;
     String guven;
     if (tahmini) {
-      guven = 'Tahmini: parsel dar (${darlik.round()} m), eğim çevresiyle birlikte ölçüldü. Genel fikir verir; yerinde kontrol et.';
+      guven = 'Tahmini: parsel dar (${darlik.round()} metre), eğim çevresiyle birlikte ölçüldü. Genel fikir verir; yerinde kontrol et.';
     } else if (darlik < cozunurluk * 5) {
       guven = 'Orta: genel eğimi verir, küçük çukur ve tümsekleri göstermez.';
     } else {
@@ -4322,24 +4322,24 @@ out tags center qt;
     if (hat is num && hat < 50) {
       u.add(hat == 0
           ? 'Parselin üzerinden elektrik hattı geçiyor.'
-          : 'Elektrik hattı parsele ${hat.round()} m mesafede.');
+          : 'Elektrik hattı parsele ${hat.round()} metre mesafede.');
     }
     final orman = s['orman'];
     if (orman is num && orman < 50) {
       u.add(orman == 0
           ? 'Haritada parsel orman alanıyla çakışıyor.'
-          : 'Orman alanı parsele ${orman.round()} m.');
+          : 'Orman alanı parsele ${orman.round()} metre.');
     }
     final dere = s['dere'] as Map?;
     if (dere != null && (dere['m'] as num) < 100) {
-      u.add('Dere/kanal parsele ${(dere['m'] as num).round()} m.');
+      u.add('Dere/kanal parsele ${(dere['m'] as num).round()} metre.');
     }
     for (final c in (s['cevre'] as List? ?? const [])) {
       final m = (c['m'] as num).toDouble();
       final tur = c['tur'] as String;
       if ((tur.startsWith('Çöplük') || tur.startsWith('Maden') || tur.startsWith('Atık')) &&
           m < 2000) {
-        u.add('$tur: ${m.round()} m.');
+        u.add('$tur: ${m.round()} metre.');
       }
     }
     final egim = s['egim'] as Map?;

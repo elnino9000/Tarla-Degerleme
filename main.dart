@@ -555,7 +555,7 @@ String mesafe(dynamic m) {
   final v = sayiOku(m);
   if (v == null) return '—';
   if (v < 1) return 'bitişik';
-  if (v < 1000) return '${v.round()} m';
+  if (v < 1000) return '${v.round()} metre';
   return '${sayi(v / 1000, ondalik: v < 10000 ? 1 : 0)} km';
 }
 
@@ -2311,6 +2311,13 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
   // konum (en yakından uzağa sıralı)
   const kb = 'Konum ve uzaklıklar';
   final konum = <(double, Bilgi)>[];
+  // parselin ilçesi ilin (tek) merkez ilçesiyse (ör. Muğla'da Menteşe) il merkezi ile ilçe merkezi aynı yerdir:
+  // aynı yer ve aynı nüfus iki satır olmaz, tek satırda "il merkezi · X ilçesi" yazılır.
+  final ilN = a['ilNufus'] as Map?;
+  final ilceIlMerkezi = ((ilN?['adet'] as num?)?.toInt() ?? 1) == 1 &&
+      '${ilN?['merkezIlce'] ?? ''}'.isNotEmpty &&
+      trKucuk('${ilN?['merkezIlce']}') == trKucuk(kayit.ilce) &&
+      (a['merkezler'] as List? ?? const []).any((m) => m['grup'] == 'il');
   Map? nufusOf(String grup) => grup == 'koy'
       ? a['koyNufus'] as Map?
       : grup == 'ilce'
@@ -2325,10 +2332,12 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
     final adet = (n?['adet'] as num?)?.toInt() ?? 1;
     if (adet > 1) return 'şehir merkezi ($adet merkez ilçe) nüfusu';
     final ad = '${n?['merkezIlce'] ?? ''}';
+    if (ilceIlMerkezi) return 'il merkezi · $ad ilçesi nüfusu';
     return ad.isEmpty || ad == 'Merkez' ? 'merkez ilçe nüfusu' : '$ad (merkez ilçe) nüfusu';
   }
   for (final m in (a['merkezler'] as List? ?? const [])) {
     final grup = '${m['grup']}';
+    if (ilceIlMerkezi && grup == 'ilce') continue;
     final n = grup == 'komsuIlce'
         ? {'nufus': m['nufus'], 'yil': m['nufusYil']}
         : (grup == 'koy' && seri.length >= 2)
@@ -3597,7 +3606,7 @@ class _YapilarKarti extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               decoration:
                   BoxDecoration(color: kYuzey2, borderRadius: BorderRadius.circular(14)),
-              child: Text('${r == '1000' ? '1 km' : '$r m'}: ${say[r] ?? 0} yapı',
+              child: Text('${r == '1000' ? '1 km' : '$r metre'}: ${say[r] ?? 0} yapı',
                   style: const TextStyle(
                       color: Colors.white, fontWeight: FontWeight.w900, fontSize: 15)),
             ),
@@ -4163,11 +4172,9 @@ Widget _afisOzet(List<(String, String, String, String?, Color)> h) {
                 Text(trBuyuk(h[i].$2),
                     textAlign: TextAlign.center,
                     style: const TextStyle(color: kSoluk, fontSize: 8, fontWeight: FontWeight.w800, letterSpacing: 0.8)),
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Text(h[i].$3,
-                      style: TextStyle(color: h[i].$5, fontSize: 15.5, fontWeight: FontWeight.w900, height: 1.15)),
-                ),
+                Text(h[i].$3,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: h[i].$5, fontSize: 15.5, fontWeight: FontWeight.w900, height: 1.15)),
                 if (h[i].$4 != null && h[i].$4!.isNotEmpty)
                   Text(h[i].$4!,
                       textAlign: TextAlign.center,
@@ -4475,7 +4482,7 @@ List<String> dipnotlar(Map a) {
   final g = a['egim'];
   final r = g is Map ? g['rakim'] : null;
   if (r is num) {
-    l.add('Rakım ≈ ${sayi(r.round())} m (${g['kaynak'] ?? 'yükseklik verisi'})');
+    l.add('Rakım ≈ ${sayi(r.round())} metre (${g['kaynak'] ?? 'yükseklik verisi'})');
   }
   return l;
 }
@@ -4634,9 +4641,9 @@ Widget _afisSatir(Bilgi b) => Padding(
         mevki = v.replaceFirst('tapuda mevki: ', '');
         if (b.not != null) uyarilar.add(Bilgi('', b.ikon, kYesil, 'Köy içi', '', not: b.not));
       } else if (b.bolum == 'Ulaşım' && b.baslik == 'Kadastro yoluna cephe') {
-        ozet.add(('yol', 'Yola cephe', v.replaceAll(' metre', ' m'), 'kadastro yolu', kYesil));
+        ozet.add(('yol', 'Yola cephe', v, 'kadastro yolu', kYesil));
       } else if (b.bolum == 'Ulaşım' && b.baslik == 'Tapuda parsel olmayan alana cephe') {
-        ozet.add(('yol', 'Cephe', v.replaceAll(' metre', ' m'), 'tapuda parsel yok', kKehribar));
+        ozet.add(('yol', 'Cephe', v, 'tapuda parsel yok', kKehribar));
         if (b.not != null) uyarilar.add(Bilgi('', b.ikon, kKehribar, 'Cephe', '', not: b.not));
       } else if (b.bolum == 'Ulaşım' && b.baslik == 'En yakın kadastro yolu') {
         final i = v.indexOf(' · ');
@@ -4653,7 +4660,7 @@ Widget _afisSatir(Bilgi b) => Padding(
     }
     final eg = a['egim'];
     if (eg is Map && eg['rakim'] is num) {
-      ozet.add(('rakim', 'Rakım', '${sayi((eg['rakim'] as num).round())} m', 'deniz seviyesinden', Colors.white));
+      ozet.add(('rakim', 'Rakım', '${sayi((eg['rakim'] as num).round())} metre', 'deniz seviyesinden', Colors.white));
     }
     final izinli = imarIzinliYerler(a);
     final nSeri = nufusSerisi(a['koyNufus'] as Map?);
@@ -5673,7 +5680,7 @@ class _KonumRessami extends CustomPainter {
       c.drawLine(Offset(14, y0), Offset(14 + w, y0), cz);
       c.drawLine(Offset(14, y0 - 5), Offset(14, y0 + 1), cz);
       c.drawLine(Offset(14 + w, y0 - 5), Offset(14 + w, y0 + 1), cz);
-      final o = _tp('${km < 1 ? '500 m' : '${km.round()} km'}', 10.5, const Color(0xCCFFFFFF), FontWeight.w900);
+      final o = _tp('${km < 1 ? '500 metre' : '${km.round()} km'}', 10.5, const Color(0xCCFFFFFF), FontWeight.w900);
       o.paint(c, Offset(14 + w + 6, y0 - o.height / 2 - 2));
     }
     final tt = _tp('TARLA', 10.5, const Color(0xFFFFE14D), FontWeight.w900);
