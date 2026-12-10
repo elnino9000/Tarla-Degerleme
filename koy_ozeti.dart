@@ -998,18 +998,38 @@ out geom;
   // ------------------------------------------------ köyde ne var: köy merkezine 1,5 km içinde (OpenStreetMap)
   static Future<List<OzetKart>> _koydeNeVar(double lat, double lon) async {
     final a = '${lat.toStringAsFixed(6)},${lon.toStringAsFixed(6)}';
-    final el = await Analiz.overpassSorgu('''
+    // Önce köyün KENDİ idari sınırı içinde sayılır (yanındaki şehir, otoyol kenarı köye yazılmasın;
+    // ör. Başköy'ün 1,5 km çevresi D650 kenarındaki lokantaları da kapsıyordu). Sınır kaydı yoksa 1 km çevresi.
+    String filtre(String alan) => '''
+  nwr[amenity~"^(school|kindergarten|place_of_worship|clinic|doctors|pharmacy|cafe|restaurant|post_office|townhall|bank|atm|fuel)\$"]($alan);
+  nwr[healthcare]($alan);
+  nwr[shop~"^(supermarket|convenience|general|bakery|butcher|greengrocer)\$"]($alan);
+  nwr[natural=beach]($alan);
+  nwr[man_made=pier]($alan);
+  nwr[leisure~"^(park|playground|pitch|sports_centre)\$"]($alan);''';
+    var sinirli = true;
+    List el = const [];
+    try {
+      el = await Analiz.overpassSorgu('''
 [out:json][timeout:30];
+is_in($a)->.y;
+area.y[boundary=administrative][admin_level~"^(8|9|10)\$"]->.k;
 (
-  nwr[amenity~"^(school|kindergarten|place_of_worship|clinic|doctors|pharmacy|cafe|restaurant|post_office|townhall|bank|atm|fuel)\$"](around:1500,$a);
-  nwr[healthcare](around:1500,$a);
-  nwr[shop~"^(supermarket|convenience|general|bakery|butcher|greengrocer)\$"](around:1500,$a);
-  nwr[natural=beach](around:1500,$a);
-  nwr[man_made=pier](around:1500,$a);
-  nwr[leisure~"^(park|playground|pitch|sports_centre)\$"](around:1500,$a);
+${filtre('area.k')}
 );
 out tags center qt;
-''', sn: 35).catchError((Object _) => Analiz.photonYakin(const ['okul', 'cami', 'sağlık ocağı', 'eczane', 'kahvehane', 'kahve', 'market', 'bakkal', 'fırın', 'kasap', 'ptt', 'muhtarlık', 'plaj', 'iskele', 'park', 'lokanta', 'akaryakıt'], lat, lon, 1.5));
+''', sn: 35);
+    } catch (_) {}
+    if (el.isEmpty) {
+      sinirli = false;
+      el = await Analiz.overpassSorgu('''
+[out:json][timeout:30];
+(
+${filtre('around:1000,$a')}
+);
+out tags center qt;
+''', sn: 35).catchError((Object _) => Analiz.photonYakin(const ['okul', 'cami', 'sağlık ocağı', 'eczane', 'kahvehane', 'kahve', 'market', 'bakkal', 'fırın', 'kasap', 'ptt', 'muhtarlık', 'plaj', 'iskele', 'park', 'lokanta', 'akaryakıt'], lat, lon, 1.0));
+    }
     String? tur(Map t) {
       final am = t['amenity'];
       if (am == 'school') return 'Okul';
@@ -1040,6 +1060,7 @@ out tags center qt;
     }
 
     final enYakin = <String, (double, int, String)>{}; // tür → (km, adet, url)
+    final adlar = <String, List<String>>{}; // tür → kayıtlı adlar (doğrulanabilsin diye yazılır)
     for (final e in el) {
       if (e is! Map) continue;
       final t = e['tags'] is Map ? Map<String, dynamic>.from(e['tags']) : <String, dynamic>{};
@@ -1048,6 +1069,8 @@ out tags center qt;
       final g = tur(t);
       if (g == null || la == null || lo == null) continue;
       final km = Analiz.kmArasi(lat, lon, la, lo);
+      final ad = '${t['name:tr'] ?? t['name'] ?? ''}'.trim();
+      if (ad.isNotEmpty && !(adlar[g] ??= []).contains(ad)) adlar[g]!.add(ad);
       final o = enYakin[g];
       final url = 'https://www.openstreetmap.org/${e['type']}/${e['id']}';
       enYakin[g] = o == null ? (km, 1, url) : (km < o.$1 ? km : o.$1, o.$2 + 1, km < o.$1 ? url : o.$3);
@@ -1056,10 +1079,14 @@ out tags center qt;
     final l = enYakin.entries.toList()..sort((p, q) => p.value.$1.compareTo(q.value.$1));
     String kmYaz(double k) => k < 1 ? '${(k * 1000).round()} metre' : '${k.toStringAsFixed(1).replaceAll('.', ',')} km';
     return [
-      OzetKart('🏘️', const Color(0xFF2EE6A6), 'KÖYDE NE VAR · 1,5 KM', l.map((e) => e.key).take(4).join(', '),
+      OzetKart('🏘️', const Color(0xFF2EE6A6), sinirli ? 'KÖYDE NE VAR · KÖY SINIRI İÇİNDE' : 'KÖYDE NE VAR · 1 KM',
+          l.map((e) => e.key).take(4).join(', '),
           satirlar: [
             for (final e in l)
-              OzetSatir(e.key, alt: '${e.value.$2 > 1 ? '${e.value.$2} tane · ' : ''}köy merkezine ${kmYaz(e.value.$1)}', url: e.value.$3)
+              OzetSatir(e.key,
+                  alt: '${e.value.$2 > 1 ? '${e.value.$2} tane · ' : ''}köy merkezine ${kmYaz(e.value.$1)}'
+                      '${(adlar[e.key] ?? const []).isEmpty ? '' : ' · ${adlar[e.key]!.join(', ')}'}',
+                  url: e.value.$3)
           ])
     ];
   }

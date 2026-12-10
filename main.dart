@@ -2256,9 +2256,9 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
   // parselin dibindeki (50 m) dere / kanal: üstte ayrıca, ne olduğu ve kaç metre olduğu yazılır
   for (final w in (a['sular'] as List? ?? const [])) {
     if (w is! Map || (sayiOku(w['m']) ?? 1e9) > 50) continue;
-    final ad = '${w['ad'] ?? ''}'.trim();
+    final ad = suAdi(w);
     l.add(Bilgi(pb, Icons.water_rounded, const Color(0xFF3DD6F5), 'Parselin dibinde',
-        '${ad.isEmpty ? w['tur'] : '${w['tur']} – $ad'} · ${mesafe(w['m'])}${w['mevsimlik'] == true ? ' (mevsimlik)' : ''}',
+        '${ad ?? '${w['tur']} (adı haritada kayıtlı değil)'} · ${mesafe(w['m'])}${w['mevsimlik'] == true ? ' (mevsimlik)' : ''}',
         degerRenk: const Color(0xFF3DD6F5)));
   }
   // imar izinli yerler
@@ -2354,6 +2354,9 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
   }
   for (final y in yolListe) {
     if (yazilanYol.contains(y)) continue;
+    // üstteki KADASTRO YOLU kutusunda yazan yol (aynı metre) listede ikinci kez yazılmaz
+    final kyM = sayiOku(e?['kadastroYolM']);
+    if (y['kadastro'] == true && kyM != null && ((sayiOku(y['m']) ?? -9) - kyM).abs() < 2) continue;
     final kad = y['kadastro'];
     // tapu durumu sorulamadıysa (ön bakış / tapu yanıt vermedi) yalnızca mesafe yazılır
     l.add(Bilgi(ub, Icons.route_rounded, kad == true ? kYesil : (kad == false ? kKehribar : kMavi),
@@ -2382,7 +2385,7 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
               ? ((a['ilNufus'] as Map?)?['merkezIlce'] != null ? a['ilNufus'] as Map? : null)
               : null;
   String nufusTuru(String grup) {
-    if (grup == 'ilce') return 'ilçe nüfusu';
+    if (grup == 'ilce') return trKucuk(kayit.ilce) == 'merkez' ? 'il merkezi · merkez ilçe nüfusu' : 'ilçe nüfusu';
     if (grup != 'il') return 'nüfus';
     final n = a['ilNufus'] as Map?;
     final adet = (n?['adet'] as num?)?.toInt() ?? 1;
@@ -2399,15 +2402,19 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
         : (grup == 'koy' && seri.length >= 2)
             ? null
             : nufusOf(grup);
-    final uz = m['yolM'] != null
-        ? '${mesafe(m['yolM'])} (araçla ${sure(m['dk'])})'
-        : '${mesafe(m['kusM'])} kuş uçuşu';
+    // parsel tapuda köyün içindeyse (mevki "Köyiçi") köye uzaklık yazılmaz: "köyün içinde"
+    final koyIcinde = grup == 'koy' && koyiciMevki(mevki);
+    final uz = koyIcinde
+        ? 'köyün içinde'
+        : m['yolM'] != null
+            ? '${mesafe(m['yolM'])} (araçla ${sure(m['dk'])})'
+            : '${mesafe(m['kusM'])} kuş uçuşu';
     final yil = int.tryParse('${n?['yil'] ?? ''}');
     final nufus = n == null
         ? ''
         : ' · ${grup == 'komsuIlce' ? (m['nufusEtiket'] ?? 'ilçe nüfusu') : nufusTuru(grup)} ${sayi(n['nufus'] as num)}${yil == null ? '' : ' ($yil)'}'
             '${n['onceki'] == null || n['okuma'] != 3 ? '' : ' · ${n['oncekiYil']}: ${sayi(n['onceki'] as num)}'}';
-    final metre = sayiOku(m['yolM']) ?? sayiOku(m['kusM']) ?? double.infinity;
+    final metre = koyIcinde ? 0.0 : (sayiOku(m['yolM']) ?? sayiOku(m['kusM']) ?? double.infinity);
     // yerin ne olduğu (haritadaki türü + Wikidata'daki Türkçe kısa açıklaması)
     final cins = '${m['cins'] ?? ''}', aciklama = '${m['aciklama'] ?? ''}';
     final ne = grup != 'bolge' || trKucuk(cins) == trKucuk('${m['ad']}')
@@ -2438,7 +2445,10 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
                                           : Icons.place_rounded)
                   : Icons.location_city_rounded,
       grup == 'ozel' ? kYesil : (grup == 'koy' ? kKehribar : kMor),
-      '${m['ad']}',
+      grup == 'komsuIlce' && '${m['il'] ?? ''}'.isNotEmpty && trKucuk('${m['il']}') != trKucuk(kayit.il) &&
+              trKucuk('${m['il']}') != trKucuk('${m['ad']}')
+          ? '${m['ad']} (${m['il']})'
+          : '${m['ad']}',
       '$uz$nufus${ne.isEmpty ? '' : ' · $ne'}',
       ozelYer: grup == 'ozel' ? m as Map : null,
     )));
@@ -2472,15 +2482,22 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
     };
     for (final w in (a['altyapi'] as List? ?? const [])) {
       final grup = '${w['grup']}';
-      l.add(Bilgi(ab, ikonlar[grup] ?? Icons.plumbing_rounded, renkler[grup] ?? kSoluk, '${w['tur']}',
-          '${mesafe(w['m'])}${'${w['ad'] ?? ''}'.isEmpty ? '' : ' · ${w['ad']}'}'));
+      final ad = '${w['ad'] ?? ''}'.trim();
+      // adı olmayan uzak çeşme / kuyu / pınar hangisi olduğu bilinemeyeceği için yazılmaz (1 km'den uzaksa)
+      if (ad.isEmpty &&
+          const {'Çeşme', 'Su kuyusu', 'Pınar / su kaynağı'}.contains('${w['tur']}') &&
+          (sayiOku(w['m']) ?? 1e9) > 1000) {
+        continue;
+      }
+      l.add(Bilgi(ab, ikonlar[grup] ?? Icons.plumbing_rounded, renkler[grup] ?? kSoluk,
+          ad.isEmpty ? '${w['tur']}' : '${w['tur']} · $ad', mesafe(w['m'])));
     }
     for (final w in (a['sular'] as List? ?? const [])) {
       if (w is! Map || (sayiOku(w['m']) ?? 1e9) <= 50) continue; // "Parselin dibinde" satırında yazılı
-      final ad = '${w['ad'] ?? ''}'.trim();
-      l.add(Bilgi(ab, Icons.water_rounded, const Color(0xFF3DD6F5), ad.isEmpty ? '${w['tur']}' : ad,
-          '${mesafe(w['m'])}${ad.isEmpty ? ' · adı haritada kayıtlı değil' : ' · ${w['tur']}'}'
-          '${w['mevsimlik'] == true ? ' (mevsimlik)' : ''}'));
+      final ad = suAdi(w);
+      l.add(Bilgi(ab, Icons.water_rounded, const Color(0xFF3DD6F5), ad ?? '${w['tur']}',
+          '${mesafe(w['m'])}${ad == null ? ' · adı haritada kayıtlı değil' : ''}'
+          '${w['mevsimlik'] == true ? ' · mevsimlik' : ''}'));
     }
   }
 
@@ -2497,6 +2514,8 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
   final varolanTur = <String>{for (final x in (a['cevre'] as List? ?? const [])) if (x is Map) '${x['tur']}'};
   const hizmetIkon = {
     'Hastane': Icons.local_hospital_rounded,
+    'Ağız ve diş sağlığı': Icons.medical_services_rounded,
+    'Tıp merkezi / poliklinik': Icons.medical_services_rounded,
     'Sağlık ocağı / ASM': Icons.medical_services_rounded,
     'Okul': Icons.school_rounded,
     'Market': Icons.shopping_cart_rounded,
@@ -2531,7 +2550,8 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
       if (ad.isNotEmpty && varolanAd.contains(trKucuk(ad))) continue;
       if (varolanTur.contains('${x['tur']}')) continue;
       l.add(Bilgi(bolum, hizmetIkon[x['tur']] ?? Icons.factory_rounded, grup == 'hizmet' ? kYesil : kMor,
-          '${x['tur']}', '${mesafe((sayiOku(x['km']) ?? 0) * 1000)}${ad.isEmpty ? '' : ' · $ad'}'));
+          '${x['tur']}',
+          '${mesafe((sayiOku(x['km']) ?? 0) * 1000)}${ad.isEmpty ? '' : ' · $ad'}${x['sahip'] == null ? '' : ' (${x['sahip']})'}'));
     }
   }
 
@@ -2541,7 +2561,7 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
   if (a['demiryolu'] != null) l.add(Bilgi(cb, Icons.train_rounded, kSoluk, 'Demiryolu', mesafe(a['demiryolu'])));
   for (final x in (a['cevre'] as List? ?? const [])) {
     l.add(Bilgi(cb, Icons.factory_rounded, kMor, '${x['tur']}',
-        '${mesafe(x['m'])}${'${x['ad'] ?? ''}'.isEmpty ? '' : ' · ${x['ad']}'}'));
+        '${mesafe(x['m'])}${'${x['ad'] ?? ''}'.isEmpty ? '' : ' · ${x['ad']}'}${x['uretim'] == null ? '' : ' · ${x['uretim']}'}'));
   }
 
   // projeler
@@ -3073,6 +3093,29 @@ String koyYerlesimYazisi(Map? k) {
       return '${mesafe(k['m'])} · kadastrosu yapılmamış köy alanı başlıyor';
   }
   return '—';
+}
+
+/// Suyun okunur adı: haritadaki ad türünü söylemiyorsa türü eklenir ("Karasu" → "Karasu Deresi").
+String? suAdi(Map w) {
+  final ad = '${w['ad'] ?? ''}'.trim();
+  if (ad.isEmpty) return null;
+  if (RegExp(r'(dere|deresi|çay|çayı|nehri|ırmak|ırmağı|kanal|kanalı|arık|arığı|suyu|gölü|göleti|barajı)$',
+          caseSensitive: false)
+      .hasMatch(trKucuk(ad))) {
+    return ad;
+  }
+  switch ('${w['tur']}') {
+    case 'Dere':
+      return '$ad Deresi';
+    case 'Kanal':
+    case 'Tahliye kanalı':
+      return '$ad Kanalı';
+    case 'Arık / hendek':
+      return '$ad Arığı';
+    case 'Nehir / çay':
+      return '$ad (nehir / çay)';
+  }
+  return ad;
 }
 
 String suYazisi(Map w) {
@@ -4642,7 +4685,7 @@ Widget _afisKonum(List<Bilgi> l, {void Function(Map)? onSil}) {
     return _afisYer;
   }
 
-  final mesafeRe = RegExp(r'^([\d.,]+ (?:m|km))\s*(.*)$');
+  final mesafeRe = RegExp(r'^([\d.,]+ (?:metre|km|m))(?![a-zçğıöşü])\s*(.*)$');
   return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
     _afisBaslik('Konum ve uzaklıklar · yakından uzağa'),
     const SizedBox(height: 2),
@@ -5919,6 +5962,8 @@ Widget? _afisCevreListesi(Map a) {
 /// Yakındaki hizmetler / tesisler: ikişerli küçük kutular (simge + uzaklık, adı, yerin adı).
 const _hizmetRengi = {
   'Hastane': Color(0xFFFF6B7A),
+  'Ağız ve diş sağlığı': Color(0xFFFF9FB0),
+  'Tıp merkezi / poliklinik': Color(0xFFFF9FB0),
   'Sağlık ocağı / ASM': Color(0xFFFF9FB0),
   'Okul': Color(0xFFFFC94D),
   'Market': Color(0xFF2EE6A6),

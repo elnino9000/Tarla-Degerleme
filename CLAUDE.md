@@ -139,3 +139,17 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
     - Köy Özeti parsel analiziyle AYNI ANDA başlar; nüfus, baraj doluluğu, köyde ne var ve arazi kartları analizden
       gelen köy nüfusu / barajlar / köy merkezi gelince tamamlanır (diğer kaynaklar beklemez).
     - Çevre düzeni planı gelmezse nedeni yalnızca "Analiz süresi" kartında yazılır (afişe girmez).
+17. **Başköy (Bilecik) kontrolünden çıkan dersler — tüm parseller için geçerli:**
+    - Parsel tapuda köyün içindeyse (mevki Köyiçi) köy satırına mesafe yazılmaz: "köyün içinde".
+    - "283 metre" gibi değerler bölünmeden okunur (metre / km / m birimi; "283 m" + "etre" hatası olmaz).
+    - Üstteki KADASTRO YOLU kutusunda yazan yol, Ulaşım listesinde ikinci kez yazılmaz.
+    - Başka ildeki ilçe adıyla birlikte ili yazılır: "Yenişehir (Bursa)". Merkez ilçede ilçe satırı "il merkezi".
+    - Su adı türünü söylemiyorsa türü eklenir: "Karasu" (dere) → "Karasu Deresi"; satır başlığı suyun adıdır.
+    - Adı olmayan çeşme / kuyu / pınar 1 km'den uzaksa yazılmaz (hangisi olduğu bilinemez); adı varsa adıyla.
+    - Hizmet adı türüyle çelişiyorsa o türe yazılmaz: ilk/orta okul, ilköğretim, lise "Üniversite" olmaz (Okul olur);
+      ATM banka şubesi değildir; trafik / uygulama kontrol noktası karakol değildir; AFAD / afet müdürlüğü itfaiye
+      değildir; diş hastanesi "Ağız ve diş sağlığı", tıp merkezi / poliklinik ayrı satır (genel hastane değil).
+      Devlet / özel / üniversite yalnızca kaydında ya da adında açıkça yazıyorsa parantez içinde yazılır.
+    - Fabrika / sanayi satırında adı (ad, işletmeci, marka) ve ne ürettiği (industrial / product kaydının Türkçesi)
+      yazılır; adı da ürünü de olmayan aynı türden ikinci satır yazılmaz.
+    - Köy Özeti "Köyde ne var": köyün kendi idari sınırı içinde sayılır (yoksa 1 km), kayıtlı adlar da yazılır.

@@ -575,6 +575,35 @@ class Analiz {
     return _asfaltTur.contains(hw) || _kaplamali.contains(yuzey);
   }
 
+  /// Fabrika / sanayi kaydında ne üretildiği (haritadaki industrial / product / craft kaydının Türkçesi)
+  static String? _uretim(Map t) {
+    const ad = {
+      'factory': 'fabrika', 'brickyard': 'tuğla fabrikası', 'brick': 'tuğla', 'concrete_plant': 'beton santrali',
+      'cement': 'çimento', 'sawmill': 'kereste / ağaç işleme', 'wood': 'ağaç işleme', 'furniture': 'mobilya',
+      'slaughterhouse': 'mezbaha', 'mine': 'maden', 'quarry': 'taş ocağı', 'oil': 'petrol', 'refinery': 'rafineri',
+      'scrap_yard': 'hurdalık', 'food': 'gıda', 'food_industry': 'gıda', 'bakery': 'fırın / unlu mamul',
+      'dairy': 'süt ürünleri', 'milk': 'süt ürünleri', 'textile': 'tekstil', 'clothes': 'hazır giyim',
+      'metal_processing': 'metal işleme', 'metal': 'metal', 'steelmaking': 'demir çelik', 'steel': 'çelik',
+      'chemical': 'kimya', 'ceramics': 'seramik', 'ceramic': 'seramik', 'glass': 'cam', 'aggregate': 'kum / çakıl',
+      'gravel': 'kum / çakıl', 'asphalt_plant': 'asfalt plenti', 'asphalt': 'asfalt', 'recycling': 'geri dönüşüm',
+      'shipyard': 'tersane', 'distributor': 'dağıtım deposu', 'warehouse': 'depo', 'logistics': 'lojistik',
+      'feed': 'yem', 'flour': 'un', 'olive_oil': 'zeytinyağı', 'wine': 'şarap', 'winery': 'şarap',
+      'marble': 'mermer', 'plastic': 'plastik', 'paper': 'kâğıt', 'automotive': 'otomotiv', 'electronics': 'elektronik',
+      'machinery': 'makine', 'pharmaceutical': 'ilaç', 'fertilizer': 'gübre', 'sugar': 'şeker', 'tea': 'çay',
+      'tobacco': 'tütün', 'leather': 'deri', 'poultry': 'tavukçuluk', 'chicken': 'tavukçuluk', 'egg': 'yumurta',
+      'meat': 'et', 'fish': 'balık', 'water': 'su', 'beverage': 'içecek', 'mining': 'madencilik', 'boron': 'bor',
+      'power_plant': 'enerji', 'gas': 'gaz', 'kiln': 'fırın', 'tile': 'kiremit / karo', 'stone': 'taş işleme',
+    };
+    for (final k in ['product', 'industrial', 'craft', 'works']) {
+      final v = '${t[k] ?? ''}'.toLowerCase().trim();
+      if (v.isEmpty || v == 'yes') continue;
+      final parcalar = v.split(RegExp(r'[;,]')).map((x) => x.trim()).where((x) => x.isNotEmpty);
+      final tr = [for (final x in parcalar) if (ad[x] != null) ad[x]!];
+      if (tr.isNotEmpty && !(tr.length == 1 && tr.first == 'fabrika')) return tr.toSet().join(', ');
+    }
+    return null;
+  }
+
   static String yapiTuru(Map<String, dynamic> t) {
     final b = (t['building'] ?? '').toString();
     switch (b) {
@@ -1015,7 +1044,8 @@ class Analiz {
           cevre.add({
             'tur': kat[0],
             'isaret': kat[1],
-            'ad': (t['name'] ?? t['operator'] ?? '').toString(),
+            'ad': (t['name:tr'] ?? t['name'] ?? t['operator'] ?? t['brand'] ?? '').toString(),
+            if (_uretim(t) != null) 'uretim': _uretim(t),
             'm': d,
             'lat': ll.latitude,
             'lon': ll.longitude,
@@ -1042,6 +1072,11 @@ class Analiz {
       });
       if (tekrar) continue;
       if (cevreSon.where((x) => x['tur'] == c['tur']).length >= 3) continue;
+      // adı da ne ürettiği de kayıtlı olmayan aynı türden ikinci satır yazılmaz (anlamsız tekrar)
+      if ((c['ad'] as String).isEmpty && c['uretim'] == null &&
+          cevreSon.any((x) => x['tur'] == c['tur'] && (x['ad'] as String).isEmpty && x['uretim'] == null)) {
+        continue;
+      }
       cevreSon.add(c);
     }
     s['cevre'] = cevreSon;
@@ -3646,6 +3681,67 @@ out geom($bb) qt;
     }
   }
 
+  // ---- hizmet sınıflandırmasının son kontrolü (her kaynak için: harita, Google, Overture, adla arama)
+  // Kontrolden çıkan dersler: "Toki İlköğretim Okulu" üniversite değildir; "ING ATM" banka şubesi değildir;
+  // "Trafik Polisi Kontrol Noktası" karakol değildir; "İl Afet Acil Durum Müdürlüğü" itfaiye değildir;
+  // "Diş Hastanesi" genel hastane değildir (ağız ve diş sağlığı ayrı satır).
+  static (String, String)? _hizmetDuzelt((String, String)? g, Map t) {
+    if (g == null || g.$1 != 'hizmet') return g;
+    final ad = trKucuk('${t['name:tr'] ?? t['name'] ?? ''}');
+    final okulAdi = RegExp(r'ilkokul|ortaokul|ilköğretim|ilkogretim|lisesi|lise\b|anaokul|anasınıf|kreş|okulu');
+    switch (g.$2) {
+      case 'Üniversite':
+        if (RegExp(r'üniversite|universite|fakülte|fakulte|yüksekokul|yuksekokul|meslek yüksek|\bmyo\b|enstitü|kampüs|kampus|university|college')
+            .hasMatch(ad)) {
+          return g;
+        }
+        return okulAdi.hasMatch(ad) ? ('hizmet', 'Okul') : null;
+      case 'Okul':
+        if (RegExp(r'sürücü|surucu|dershane|kurs|etüt|etut|dil okulu|müzik|dans|yüzme').hasMatch(ad)) return null;
+        return g;
+      case 'Hastane':
+        if (RegExp(r'diş|dis hastane|ağız ve diş|agiz ve dis|adsm|dental').hasMatch(ad) ||
+            '${t['healthcare:speciality'] ?? ''}'.contains('dentist')) {
+          return ('hizmet', 'Ağız ve diş sağlığı');
+        }
+        if (RegExp(r'tıp merkezi|tip merkezi|poliklinik|fizik tedavi|diyaliz|göz merkezi|estetik|laboratuvar|görüntüleme')
+            .hasMatch(ad)) {
+          return ('hizmet', 'Tıp merkezi / poliklinik');
+        }
+        return g;
+      case 'Banka':
+        if (RegExp(r'\batm\b|bankamatik|para çekme').hasMatch(ad) || t['amenity'] == 'atm') return null;
+        return g;
+      case 'Jandarma / polis':
+        if (RegExp(r'kontrol noktası|kontrol noktasi|uygulama noktası|checkpoint|denetim noktası|lojman|sosyal tesis|okulu|eğitim')
+            .hasMatch(ad)) {
+          return null;
+        }
+        return g;
+      case 'İtfaiye':
+        if (RegExp(r'afet|afad|acil durum').hasMatch(ad)) return null;
+        return g;
+      case 'PTT':
+        if (RegExp(r'kargo').hasMatch(ad) && !ad.contains('ptt')) return null;
+        return g;
+    }
+    return g;
+  }
+
+  /// Kurumun devlet / özel / üniversite olduğu: yalnızca kaydında ya da adında açıkça yazıyorsa (yorum yok)
+  static String? _sahiplik(Map t) {
+    final ad = trKucuk('${t['name:tr'] ?? t['name'] ?? ''}');
+    final op = '${t['operator:type'] ?? ''}'.toLowerCase();
+    if (op == 'private' || RegExp(r'^özel |\bözel\b').hasMatch(ad)) return 'özel';
+    if (RegExp(r'üniversite|universite').hasMatch(ad) && RegExp(r'hastane|tıp|tip').hasMatch(ad)) return 'üniversite';
+    if (op == 'public' || op == 'government' ||
+        RegExp(r'devlet hastane|şehir hastane|sehir hastane|eğitim ve araştırma|egitim ve arastirma|ağız ve diş sağlığı merkezi|toplum sağlığı|aile sağlığı|asm\b|sağlık ocağı')
+            .hasMatch(ad)) {
+      return 'devlet';
+    }
+    return null;
+  }
+
   static Future<List<Map<String, dynamic>>> _onemliYerler(double lat, double lon, [String? googleAnahtar]) async {
     final a = '${lat.toStringAsFixed(6)},${lon.toStringAsFixed(6)}';
     // iki hafif sorgu, aynı anda (ada göre arama yapılmaz: sunucuyu çok yoruyor)
@@ -3835,7 +3931,7 @@ out center qt;
     for (final e in el) {
       if (e is! Map) continue;
       final t = e['tags'] is Map ? Map<String, dynamic>.from(e['tags']) : <String, dynamic>{};
-      final g = tur(t);
+      final g = _hizmetDuzelt(tur(t), t);
       if (g == null) continue;
       final la = (e['lat'] ?? (e['center'] is Map ? e['center']['lat'] : null)) as num?;
       final lo = (e['lon'] ?? (e['center'] is Map ? e['center']['lon'] : null)) as num?;
@@ -3854,7 +3950,13 @@ out center qt;
       if (!_degereEtkiler(g.$2, km * 1000)) continue;
       final o = enYakin[g.$2];
       if (o == null || (o['km'] as double) > km) {
-        enYakin[g.$2] = {'grup': g.$1, 'tur': g.$2, 'km': km, 'ad': '${t['name:tr'] ?? t['name'] ?? ''}'};
+        enYakin[g.$2] = {
+          'grup': g.$1,
+          'tur': g.$2,
+          'km': km,
+          'ad': '${t['name:tr'] ?? t['name'] ?? ''}',
+          if (_sahiplik(t) != null) 'sahip': _sahiplik(t),
+        };
       }
     }
     // aynı rüzgar santralinin tek türbini ayrıca yazılmaz
