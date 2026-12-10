@@ -112,3 +112,6 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
       biten özet telefonda 24 saat saklanır.
       Parsel analizi bitince Köy Özeti kendiliğinden arka planda başlar (tuşa basılınca hazır / yarı yolda olur).
       Her Köy Özeti kaynağı en çok 3 dk beklenir (takılan kaynak özeti durdurmaz). Duyuru sayfaları 5'er aynı anda.
+    - Konumdaki bölgesel yerlerin altında ne oldukları yazılır: haritadaki kaydın türü (antik kent, tümülüs, kale,
+      müze, plaj...) + Wikidata'daki Türkçe kısa açıklama. Vikipedi bağlantısı konmaz (kullanıcı isteği).
+    - Parsele 50 m içindeki dere / kanal Parsel bölümünde "Parselin dibinde" satırıyla (türü, adı, metresi) ayrıca yazılır.

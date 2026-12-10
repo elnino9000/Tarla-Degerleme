@@ -1191,11 +1191,15 @@ class Analiz {
         }
         if (tur == null) continue;
         final ll = y.geri(p);
+        final cins = _yerCinsi(t);
         ozel.add({
           'ad': ad,
           'tur': tur,
-          // Türkçe adı haritada işli değilse (ör. "Kargı Han Caravanserai") Wikidata'daki Türkçe adı alınır
-          if (t['name:tr'] == null && t['wikidata'] != null) 'wikidata': '${t['wikidata']}',
+          if (cins != null) 'cins': cins,
+          // Türkçe adı haritada işli değilse (ör. "Kargı Han Caravanserai") Wikidata'daki Türkçe adı alınır;
+          // Wikidata'daki Türkçe kısa açıklaması ("antik kent" gibi) her yer için alınır
+          if (t['wikidata'] != null) 'wikidata': '${t['wikidata']}',
+          if (t['name:tr'] == null && t['wikidata'] != null) 'adWikidata': true,
           'kusM': noktaParsel(p, parsel),
           'lat': ll.latitude,
           'lon': ll.longitude,
@@ -2720,7 +2724,7 @@ out tags qt;
             Uri.https('www.wikidata.org', '/w/api.php', {
               'action': 'wbgetentities',
               'ids': parca.join('|'),
-              'props': 'labels',
+              'props': 'labels|descriptions',
               'languages': 'tr',
               'format': 'json',
             }),
@@ -2729,13 +2733,56 @@ out tags qt;
         final e = (jsonDecode(utf8.decode(r.bodyBytes))['entities'] as Map?) ?? const {};
         for (final x in l) {
           final ad = e[x['wikidata']]?['labels']?['tr']?['value'];
-          if (ad is String && ad.trim().isNotEmpty) x['ad'] = ad.trim();
+          if (x['adWikidata'] == true && ad is String && ad.trim().isNotEmpty) x['ad'] = ad.trim();
+          final ac = e[x['wikidata']]?['descriptions']?['tr']?['value'];
+          if (ac is String && ac.trim().isNotEmpty) x['aciklama'] = ac.trim();
         }
       } catch (_) {}
     }
     for (final x in l) {
       x.remove('wikidata');
+      x.remove('adWikidata');
     }
+  }
+
+  /// Yerin ne olduğu: haritadaki kaydının türü, Türkçe adıyla (yorum yok; kayıtta ne yazıyorsa).
+  static String? _yerCinsi(Map t) {
+    String v(String k) => '${t[k] ?? ''}'.toLowerCase();
+    final h = v('historic'), site = v('site_type').isNotEmpty ? v('site_type') : v('archaeological_site');
+    const siteAd = {
+      'tumulus': 'Tümülüs (eski mezar tepesi)', 'settlement': 'Antik yerleşim', 'city': 'Antik kent',
+      'fortification': 'Antik sur / kale', 'necropolis': 'Antik mezarlık (nekropol)', 'tell': 'Höyük',
+      'megalith': 'Dikili taş (megalit)', 'temple': 'Antik tapınak', 'sanctuary': 'Antik kutsal alan',
+      'theatre': 'Antik tiyatro', 'roman_villa': 'Roma villası', 'mine': 'Antik maden', 'petroglyph': 'Kaya resmi',
+    };
+    if (h == 'archaeological_site') return siteAd[site] ?? 'Ören yeri (arkeolojik alan)';
+    const tarihi = {
+      'castle': 'Kale', 'ruins': 'Tarihi kalıntı', 'tomb': 'Tarihi mezar / türbe', 'monument': 'Anıt',
+      'memorial': 'Anıt / anma yeri', 'tumulus': 'Tümülüs (eski mezar tepesi)', 'fort': 'Tabya / kale',
+      'aqueduct': 'Su kemeri', 'bridge': 'Tarihi köprü', 'caravanserai': 'Kervansaray', 'mosque': 'Tarihi cami',
+      'church': 'Tarihi kilise', 'monastery': 'Manastır', 'city_gate': 'Tarihi kent kapısı', 'citywalls': 'Tarihi sur',
+      'battlefield': 'Savaş alanı', 'building': 'Tarihi yapı', 'fountain': 'Tarihi çeşme', 'bath': 'Tarihi hamam',
+    };
+    if (tarihi.containsKey(h)) return tarihi[h];
+    if (v('tourism') == 'museum') return 'Müze';
+    const dogal = {
+      'cave_entrance': 'Mağara', 'waterfall': 'Şelale', 'peak': 'Tepe / dağ', 'beach': 'Plaj', 'spring': 'Kaynak / pınar',
+      'hot_spring': 'Kaplıca / termal kaynak', 'canyon': 'Kanyon', 'gorge': 'Kanyon / boğaz', 'wetland': 'Sulak alan',
+      'water': 'Göl', 'volcano': 'Volkan', 'rock': 'Kaya oluşumu', 'cliff': 'Yar / falez', 'tree': 'Anıt ağaç',
+    };
+    if (dogal.containsKey(v('natural'))) return dogal[v('natural')];
+    if (v('waterway') == 'waterfall') return 'Şelale';
+    if (v('amenity') == 'place_of_worship') return 'İbadet yeri';
+    if (v('leisure') == 'park' || v('leisure') == 'nature_reserve') return v('leisure') == 'park' ? 'Park' : 'Doğa koruma alanı';
+    if (v('boundary') == 'national_park') return 'Milli park';
+    if (v('aeroway') == 'aerodrome') return 'Havalimanı';
+    if (v('amenity') == 'ferry_terminal') return 'Feribot iskelesi';
+    if (v('landuse') == 'industrial') return 'Sanayi bölgesi';
+    if (v('highway') == 'motorway_junction') return 'Otoyol kavşağı';
+    if (v('tourism') == 'viewpoint') return 'Seyir terası';
+    if (v('tourism') == 'attraction') return 'Gezilecek yer';
+    if (h.isNotEmpty) return 'Tarihi yer';
+    return null;
   }
 
   static String _bolgeSorgu(double lat, double lon) {

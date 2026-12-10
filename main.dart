@@ -2204,6 +2204,14 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
     l.add(Bilgi(pb, Icons.terrain_rounded, egimRenk(ey), 'Eğim',
         '%${ey.round()}${g?['tahmini'] == true ? ' (tahmini)' : ''}', degerRenk: egimRenk(ey)));
   }
+  // parselin dibindeki (50 m) dere / kanal: üstte ayrıca, ne olduğu ve kaç metre olduğu yazılır
+  for (final w in (a['sular'] as List? ?? const [])) {
+    if (w is! Map || (sayiOku(w['m']) ?? 1e9) > 50) continue;
+    final ad = '${w['ad'] ?? ''}'.trim();
+    l.add(Bilgi(pb, Icons.water_rounded, const Color(0xFF3DD6F5), 'Parselin dibinde',
+        '${ad.isEmpty ? w['tur'] : '${w['tur']} – $ad'} · ${mesafe(w['m'])}${w['mevsimlik'] == true ? ' (mevsimlik)' : ''}',
+        degerRenk: const Color(0xFF3DD6F5)));
+  }
   // imar izinli yerler
   const ib = 'İmar izinli yerler (tapu niteliği)';
   final izinli = imarIzinliYerler(a);
@@ -2335,6 +2343,14 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
         : ' · ${nufusTuru(grup)} ${sayi(n['nufus'] as num)}${yil == null ? '' : ' ($yil)'}'
             '${n['onceki'] == null || n['okuma'] != 3 ? '' : ' · ${n['oncekiYil']}: ${sayi(n['onceki'] as num)}'}';
     final metre = sayiOku(m['yolM']) ?? sayiOku(m['kusM']) ?? double.infinity;
+    // yerin ne olduğu (haritadaki türü + Wikidata'daki Türkçe kısa açıklaması)
+    final cins = '${m['cins'] ?? ''}', aciklama = '${m['aciklama'] ?? ''}';
+    final ne = grup != 'bolge'
+        ? ''
+        : [
+            if (cins.isNotEmpty) cins,
+            if (aciklama.isNotEmpty && !trKucuk(aciklama).contains(trKucuk(cins.split(' ').first))) aciklama,
+          ].join(' · ');
     konum.add((metre, Bilgi(
       kb,
       grup == 'koy'
@@ -2345,12 +2361,20 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
                   ? ('${m['etiket']}'.startsWith('Otoyol')
                       ? Icons.add_road_rounded
                       : '${m['etiket']}'.startsWith('Havalimanı')
-                              ? Icons.flight_rounded
-                              : Icons.place_rounded)
+                          ? Icons.flight_rounded
+                          : '${m['etiket']}'.startsWith('Plaj')
+                              ? Icons.beach_access_rounded
+                              : '${m['etiket']}'.startsWith('Liman')
+                                  ? Icons.directions_boat_rounded
+                                  : '${m['etiket']}'.startsWith('Organize')
+                                      ? Icons.factory_rounded
+                                      : '${m['etiket']}'.startsWith('Tarihi')
+                                          ? Icons.account_balance_rounded
+                                          : Icons.place_rounded)
                   : Icons.location_city_rounded,
       grup == 'ozel' ? kYesil : (grup == 'koy' ? kKehribar : kMor),
       '${m['ad']}',
-      '$uz$nufus',
+      '$uz$nufus${ne.isEmpty ? '' : ' · $ne'}',
       ozelYer: grup == 'ozel' ? m as Map : null,
     )));
   }
