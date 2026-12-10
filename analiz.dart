@@ -2940,60 +2940,80 @@ out qt;
     return l;
   }
 
+  // ---- sunucu havuzu: her sunucuya aynı anda en çok 2 sorgu (fazlası "çok istek" hatası alır);
+  // son 90 sn içinde hata veren sunucu sıranın sonuna alınır (yavaş sunucu her sorguda yeniden beklenmez)
+  static final _aktif = <String, int>{};
+  static final _sonHata = <String, DateTime>{};
+
+  static Future<List> _slotluTek(String adres, String sorgu, int sn) async {
+    while ((_aktif[adres] ?? 0) >= 2) {
+      await Future.delayed(const Duration(milliseconds: 300));
+    }
+    _aktif[adres] = (_aktif[adres] ?? 0) + 1;
+    try {
+      final l = await _overpassTek(adres, sorgu, sn: sn);
+      _sonHata.remove(adres);
+      return l;
+    } catch (_) {
+      _sonHata[adres] = DateTime.now();
+      rethrow;
+    } finally {
+      _aktif[adres] = (_aktif[adres] ?? 1) - 1;
+    }
+  }
+
+  static List<String> _sunucuSirasi() {
+    final simdi = DateTime.now();
+    bool saglam(String a) {
+      final h = _sonHata[a];
+      return h == null || simdi.difference(h).inSeconds > 90;
+    }
+
+    return [..._overpass.where(saglam), ..._overpass.where((a) => !saglam(a))];
+  }
+
+  /// Verilen sunucular aynı anda sorulur: ilk DOLU cevap döner; hiçbiri dolu değilse boş cevap sayısı ve son hata.
+  static Future<(List?, int, Object?)> _yaris(List<String> adresler, String sorgu, int sn) {
+    final c = Completer<(List?, int, Object?)>();
+    var kalan = adresler.length, bos = 0;
+    Object? hata;
+    for (final a in adresler) {
+      _slotluTek(a, sorgu, sn).then((l) {
+        if (c.isCompleted) return;
+        if (l.isNotEmpty) {
+          c.complete((l, bos, null));
+        } else {
+          bos++;
+        }
+      }).catchError((Object e) {
+        hata = e;
+      }).whenComplete(() {
+        kalan--;
+        if (kalan == 0 && !c.isCompleted) c.complete((null, bos, hata));
+      });
+    }
+    return c.future;
+  }
+
   static Future<List> _overpassAg(String sorgu, {int sn = 15}) async {
-    // İlk iki sunucu aynı anda sorulur. Dolu ilk cevap kullanılır; BOŞ cevap tek sunucudan gelirse kabul edilmez,
-    // ikinci sunucunun cevabı beklenir (bazı yedek sunucular eksik veriyle boş dönebiliyor). İkisi de olmazsa yedek
-    // sunucular sırayla denenir; hepsi olmazsa 3 sn sonra bir tur daha.
+    // Önce sağlam iki sunucu aynı anda; olmazsa diğer ikisi aynı anda (sırayla beklenmez).
+    // BOŞ cevap tek sunucudan gelirse kabul edilmez, ikinci bir sunucunun da boş demesi gerekir.
+    // Hepsi olmazsa 5 / 15 sn arayla tekrar; toplam bekleme 3 dakikayı geçmez.
+    final saat = Stopwatch()..start();
     Object? son;
     for (var tur = 0; tur < 3; tur++) {
-      final tamam = Completer<List>();
-      var kalan = 2;
-      List? bos;
+      if (tur > 0 && saat.elapsed.inSeconds > 180 - sn) break;
+      final sira = _sunucuSirasi();
       var bosSayi = 0;
-      void bitti() {
-        kalan--;
-        if (kalan == 0 && !tamam.isCompleted) {
-          if (bos != null) {
-            tamam.complete(bos!);
-          } else {
-            tamam.completeError(son ?? 'yanıt yok');
-          }
-        }
+      for (final grup in [sira.take(2).toList(), sira.skip(2).toList()]) {
+        if (grup.isEmpty) continue;
+        final (dolu, bos, hata) = await _yaris(grup, sorgu, sn);
+        if (dolu != null) return dolu;
+        bosSayi += bos;
+        if (hata != null) son = hata;
+        if (bosSayi >= 2) return const []; // iki sunucu boş dediyse gerçekten boştur
       }
-
-      for (final adres in _overpass.take(2)) {
-        _overpassTek(adres, sorgu, sn: sn).then((l) {
-          if (tamam.isCompleted) return;
-          if (l.isNotEmpty) {
-            tamam.complete(l);
-          } else {
-            bos = l;
-            bosSayi++;
-            bitti();
-          }
-        }).catchError((Object e) {
-          son = e;
-          bitti();
-        });
-      }
-      List? ilkBos;
-      try {
-        final l = await tamam.future;
-        if (l.isNotEmpty || bosSayi >= 2) return l; // iki sunucu da boş dediyse gerçekten boştur
-        ilkBos = l;
-      } catch (_) {}
-      for (final adres in _overpass.skip(2)) {
-        try {
-          final l = await _overpassTek(adres, sorgu, sn: sn);
-          // iki sunucu boş dediyse gerçekten boştur
-          if (l.isNotEmpty || ilkBos != null) return l;
-          ilkBos = l;
-        } catch (e) {
-          son = e;
-        }
-      }
-      if (ilkBos != null) return ilkBos;
-      // sunucular yoğun: artan aralıklarla tekrar (kullanıcı uzun beklemeyi kabul ediyor, eksiksiz sonuç öncelikli)
+      if (bosSayi == 1) return const []; // tek boş cevap var, diğerleri yanıt vermedi: bundan iyisi yok
       if (tur < 2) await Future.delayed(Duration(seconds: tur == 0 ? 5 : 15));
     }
     throw Exception(son ?? 'harita sunucularının hiçbiri yanıt vermedi');

@@ -78,8 +78,9 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
 12. **3B görünüm yalnızca gerçek ölçüdedir** (abartı seçeneği yok; abartı eğimi olduğundan dik gösterir).
     Parsel sayfasının üst haritasında komşu parseller çizilmez; 3B görünüm açılınca üst harita gizlenir (aynı görüntü iki kez olmaz). Eğim kesitleri gerçek
     oranda çizilir; Paylaş tuşu 3B görünümü ve insanlı eğim kesitini tek görselde paylaşır.
-13. **Her kaynağın yedeği vardır; tek kaynağa bağlı kalınmaz.** Harita (Overpass): 4 sunucu, 3 tur (aralar 5 / 15 sn),
-    boş cevap ikinci sunucuyla teyit edilir. Ana harita sorgusu hiç gelmezse OpenFreeMap vektör karoları (aynı
+13. **Her kaynağın yedeği vardır; tek kaynağa bağlı kalınmaz.** Harita (Overpass): 4 sunucu (önce iki, sonra diğer iki
+    aynı anda; sunucu başına en çok 2 eş zamanlı sorgu; son 90 sn'de hata veren sona alınır), 3 tur (aralar 5 / 15 sn,
+    sorgu başına toplam en çok ~3 dk), boş cevap ikinci sunucuyla teyit edilir. Ana harita sorgusu hiç gelmezse OpenFreeMap vektör karoları (aynı
     OpenStreetMap verisi: yollar, dereler, göller, köyler, yerler, sanayi / ocak / orman alanları, koruma alanları;
     elektrik ve boru hatları bu kaynakta yoktur). Hizmet / tesis sorguları gelmezse Photon adres aramasında adıyla arama.
     Uzun bekleme kabul edilir (kullanıcı: eksiksiz tarama öncelikli).
