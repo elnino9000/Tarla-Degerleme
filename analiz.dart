@@ -26,6 +26,12 @@ import 'package:latlong2/latlong.dart';
 String trKucuk(String s) =>
     s.replaceAll('İ', 'i').replaceAll('I', 'ı').toLowerCase().trim();
 
+/// Su adlarında harita kaydındaki yazım hatası düzeltilir ("Baraji" → "Barajı") ve kullanıcı isteğiyle
+/// barajın göl kısmı "X Barajı Gölü" değil "X Barajı" diye yazılır. Ad başka türlü değiştirilmez.
+String suAdiDuzelt(String ad) => ad
+    .replaceAll(RegExp(r'Baraji(?![a-zçğıöşü])'), 'Barajı')
+    .replaceAll(RegExp(r'Baraj[ıi]?\s+G[öo]l[üu]\s*$'), 'Barajı');
+
 /// "Kocabaş Mahallesi", "KOCABAŞ KÖYÜ" → "kocabaş"
 String adSade(String s) {
   var t = trKucuk(s).replaceAll(RegExp(r'\s*\([^)]*\)\s*'), ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
@@ -1146,12 +1152,15 @@ class Analiz {
         ozel.add({
           'ad': ad,
           'tur': tur,
+          // Türkçe adı haritada işli değilse (ör. "Kargı Han Caravanserai") Wikidata'daki Türkçe adı alınır
+          if (t['name:tr'] == null && t['wikidata'] != null) 'wikidata': '${t['wikidata']}',
           'kusM': noktaParsel(p, parsel),
           'lat': ll.latitude,
           'lon': ll.longitude,
         });
       }
       ozel.sort((a, b) => (a['kusM'] as double).compareTo(b['kusM'] as double));
+      await _turkceAdlar(ozel);
       for (final yer in yerler) {
         final k = konaklama[yer['ad']];
         if (k != null) yer['konaklama'] = k;
@@ -2664,6 +2673,35 @@ out tags qt;
 ''';
   }
 
+  /// Haritada yalnızca yabancı adla kayıtlı yerlere (Türkçe adı işli değil) Wikidata'daki Türkçe adı yazılır.
+  /// Türkçe ad bulunamazsa haritadaki ad olduğu gibi kalır.
+  static Future<void> _turkceAdlar(List<Map<String, dynamic>> l) async {
+    final ids = {for (final x in l) if (x['wikidata'] is String) x['wikidata'] as String}.toList();
+    for (var i = 0; i < ids.length; i += 50) {
+      final parca = ids.sublist(i, math.min(i + 50, ids.length));
+      try {
+        final r = await http.get(
+            Uri.https('www.wikidata.org', '/w/api.php', {
+              'action': 'wbgetentities',
+              'ids': parca.join('|'),
+              'props': 'labels',
+              'languages': 'tr',
+              'format': 'json',
+            }),
+            headers: {'User-Agent': 'TarlaAnaliz/1.0 (kisisel kullanim)'}).timeout(const Duration(seconds: 15));
+        if (r.statusCode != 200) continue;
+        final e = (jsonDecode(utf8.decode(r.bodyBytes))['entities'] as Map?) ?? const {};
+        for (final x in l) {
+          final ad = e[x['wikidata']]?['labels']?['tr']?['value'];
+          if (ad is String && ad.trim().isNotEmpty) x['ad'] = ad.trim();
+        }
+      } catch (_) {}
+    }
+    for (final x in l) {
+      x.remove('wikidata');
+    }
+  }
+
   static String _bolgeSorgu(double lat, double lon) {
     final a = '${lat.toStringAsFixed(6)},${lon.toStringAsFixed(6)}';
     return '''
@@ -2682,7 +2720,8 @@ nwr[amenity=ferry_terminal](around:60000,$a);
 out tags center qt;
 nwr[landuse=industrial][name~"Organize|OSB",i](around:60000,$a);
 out tags center qt;
-node[highway=motorway_junction](around:60000,$a);
+way[highway~"^motorway(_link)?\$"](around:60000,$a)->.acikOtoyol;
+node(w.acikOtoyol)[highway=motorway_junction];
 out qt;
 ''';
   }
@@ -3024,7 +3063,7 @@ out geom($bb) qt;
         }
         if (enYakin > 40) continue;
         final boyKm = math.max((maxA - minA) * 110.574, (maxO - minO) * 111.32 * math.cos(lat * math.pi / 180));
-        final ad = (t['name:tr'] ?? t['name'] ?? '').toString().trim();
+        final ad = suAdiDuzelt((t['name:tr'] ?? t['name'] ?? '').toString().trim());
         if (t['waterway'] == 'dam') {
           if (enYakin <= 10) seddeler.add({'ad': ad, 'km': enYakin, 'n': l, 'lat': ep[0], 'lon': ep[1]});
           continue;

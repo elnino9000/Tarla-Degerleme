@@ -70,17 +70,23 @@ class ArkaPlan {
     } catch (_) {}
   }
 
-  static Future<void> baslat(String yazi) async {
+  // parsel analizi ve köy özeti aynı anda sürebilir: hizmet, sonuncusu bitince kapanır
+  static int _sayac = 0;
+  static String _baslik = 'Tarla sorgusu sürüyor';
+
+  static Future<void> baslat(String yazi, {String baslik = 'Tarla sorgusu sürüyor'}) async {
+    _sayac++;
+    _baslik = baslik;
     try {
       if (await FlutterForegroundTask.checkNotificationPermission() != NotificationPermission.granted) {
         await FlutterForegroundTask.requestNotificationPermission();
       }
       if (await FlutterForegroundTask.isRunningService) {
-        await FlutterForegroundTask.updateService(notificationTitle: 'Tarla sorgusu sürüyor', notificationText: yazi);
+        await FlutterForegroundTask.updateService(notificationTitle: baslik, notificationText: yazi);
       } else {
         await FlutterForegroundTask.startService(
           serviceId: 731,
-          notificationTitle: 'Tarla sorgusu sürüyor',
+          notificationTitle: baslik,
           notificationText: yazi,
           callback: arkaPlanBaslat,
         );
@@ -88,7 +94,18 @@ class ArkaPlan {
     } catch (_) {}
   }
 
+  /// Bildirimdeki ilerleme yazısı.
+  static Future<void> guncelle(String yazi) async {
+    try {
+      if (await FlutterForegroundTask.isRunningService) {
+        await FlutterForegroundTask.updateService(notificationTitle: _baslik, notificationText: yazi);
+      }
+    } catch (_) {}
+  }
+
   static Future<void> bitir() async {
+    _sayac = _sayac > 0 ? _sayac - 1 : 0;
+    if (_sayac > 0) return;
     try {
       await FlutterForegroundTask.stopService();
     } catch (_) {}
@@ -329,7 +346,24 @@ class Kayit {
       this.tarih,
       {this.fiyat, this.analiz});
 
-  String get baslik => '$mahalle  ·  $ada/$parsel';
+  /// Ekranda yazılan köy / mahalle adı. Tapu listesindeki ad Türkçe harf hatasıyla gelebiliyor ("Kizildağ");
+  /// haritadaki köy kaydı aynı adın yalnızca ı/i farkıyla doğru yazılışıysa o yazılır, başka değişiklik yapılmaz.
+  String get mahalleYazi {
+    final m = analiz?['merkezler'];
+    if (m is List) {
+      for (final x in m) {
+        if (x is Map && x['grup'] == 'koy') {
+          final ad = '${x['ad'] ?? ''}'.replaceAll(RegExp(r'\s+(Köyü|Mahallesi)$'), '').trim();
+          String n(String v) => adSade(v).replaceAll('ı', 'i');
+          if (ad.isNotEmpty && n(ad) == n(mahalle) && adSade(ad) != adSade(mahalle)) return ad;
+          break;
+        }
+      }
+    }
+    return mahalle;
+  }
+
+  String get baslik => '$mahalleYazi  ·  $ada/$parsel';
   String get altBaslik => '$il / $ilce';
 
   double? get alan {
@@ -1299,7 +1333,7 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
       _calisiyor = true;
       _durum = 'Analiz başlıyor...';
     });
-    ArkaPlan.baslat('${k.mahalle} · ${adaParselYazi(k.ada, k.parsel)}');
+    ArkaPlan.baslat('${k.mahalleYazi} · ${adaParselYazi(k.ada, k.parsel)}');
     final anahtar = await Ayarlar.googleAnahtar();
     var ilAdlari = <String>[];
     var ilceAdlari = <String>[];
@@ -1535,7 +1569,7 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
           Text('${k.ada}/${k.parsel}',
               style: const TextStyle(
                   fontSize: 24, fontWeight: FontWeight.w900, color: Colors.white)),
-          Text('${k.mahalle} · ${k.ilce} / ${k.il}',
+          Text('${k.mahalleYazi} · ${k.ilce} / ${k.il}',
               style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: kSoluk)),
         ]),
         actions: [
@@ -1565,7 +1599,7 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
             },
             halka: rings,
             etiket: adaParselYazi(k.ada, k.parsel),
-            baslik: '${k.alan == null ? '' : '${sayi(k.alan!)} m² · '}${k.mahalle}',
+            baslik: '${k.alan == null ? '' : '${sayi(k.alan!)} m² · '}${k.mahalleYazi}',
             egimYuzde: sayiOku((a?['egim'] as Map?)?['yuzde']),
             baki: (a?['egim'] as Map?)?['baki']?.toString(),
             egimTahmini: (a?['egim'] as Map?)?['tahmini'] == true,
@@ -1588,7 +1622,7 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
                   builder: (_) => KoyOzetiSayfasi(
                         il: k.il,
                         ilce: k.ilce,
-                        koy: k.mahalle,
+                        koy: k.mahalleYazi,
                         lat: mk.latitude,
                         lon: mk.longitude,
                         koyNufus: a?['koyNufus'] as Map?,
@@ -2176,22 +2210,41 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
     l.add(Bilgi(ub, Icons.help_outline_rounded, kKehribar, 'En yakın tapuda parsel olmayan alan',
         mesafe(e!['kadastroYolM']), degerRenk: kKehribar));
   }
+  // aynı yol iki satırda yazılmasın: asfalt / ana yol satırı, yol listesindeki aynı yolun tapu durumunu da taşır
+  final yolListe = (a['yollar'] as List? ?? const []).whereType<Map>().take(3).toList();
+  final yazilanYol = <Map>{};
+  String tapuDurum(dynamic kad) =>
+      kad == true ? ' · kadastro yolu' : (kad == false ? ' · başka parselin içinden geçiyor' : '');
+  String yolDegeri(String etiket, Map y) {
+    final tur = '${y['tur'] ?? ''}';
+    final ad = '${y['ad'] ?? ''}';
+    // tür etiketi zaten söylüyorsa ("Asfalt yol · Asfalt yol") tekrar yazılmaz
+    final turYaz = tur.isEmpty || trKucuk(tur).startsWith(trKucuk(etiket)) ? '' : ' · $tur';
+    Map? ayni;
+    for (final x in yolListe) {
+      if (!yazilanYol.contains(x) && ((sayiOku(x['m']) ?? -1) - (sayiOku(y['m']) ?? -9)).abs() < 1 && '${x['tur']}' == tur) {
+        ayni = x;
+        break;
+      }
+    }
+    if (ayni != null) yazilanYol.add(ayni);
+    return '${mesafe(y['m'])}$turYaz${ad.isEmpty ? '' : ' · $ad'}${ayni == null ? '' : tapuDurum(ayni['kadastro'])}';
+  }
+
   final asf = e?['asfalt'] as Map?;
   if (asf != null) {
-    l.add(Bilgi(ub, Icons.add_road_rounded, kMavi, 'Asfalt yol',
-        '${mesafe(asf['m'])} · ${asf['tur']}${'${asf['ad'] ?? ''}'.isEmpty ? '' : ' (${asf['ad']})'}'));
+    l.add(Bilgi(ub, Icons.add_road_rounded, kMavi, 'Asfalt yol', yolDegeri('Asfalt yol', asf)));
   }
   final ana = a['anaYol'] as Map?;
   if (ana != null && (asf == null || (ana['m'] as num) > (asf['m'] as num) + 50)) {
-    l.add(Bilgi(ub, Icons.alt_route_rounded, kMavi, 'Ana yol',
-        '${mesafe(ana['m'])} · ${ana['tur']}${'${ana['ad'] ?? ''}'.isEmpty ? '' : ' (${ana['ad']})'}'));
+    l.add(Bilgi(ub, Icons.alt_route_rounded, kMavi, 'Ana yol', yolDegeri('Ana yol', ana)));
   }
-  for (final y in (a['yollar'] as List? ?? const []).take(3)) {
+  for (final y in yolListe) {
+    if (yazilanYol.contains(y)) continue;
     final kad = y['kadastro'];
     // tapu durumu sorulamadıysa (ön bakış / tapu yanıt vermedi) yalnızca mesafe yazılır
-    final durum = kad == true ? ' · kadastro yolu' : (kad == false ? ' · başka parselin içinden geçiyor' : '');
     l.add(Bilgi(ub, Icons.route_rounded, kad == true ? kYesil : (kad == false ? kKehribar : kMavi),
-        '${y['tur']}${'${y['ad'] ?? ''}'.isEmpty ? '' : ' (${y['ad']})'}', '${mesafe(y['m'])}$durum'));
+        '${y['tur']}${'${y['ad'] ?? ''}'.isEmpty ? '' : ' (${y['ad']})'}', '${mesafe(y['m'])}${tapuDurum(kad)}'));
   }
 
   // nüfus tablosu yeri
@@ -2263,7 +2316,7 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
     // aynı nehir dereler listesinde (3 km) zaten yazıyorsa ikinci kez yazılmaz
     if (gl['tur'] == 'Nehir / çay' && dereAdlari.contains('${gl['ad']}')) continue;
     konum.add(((sayiOku(gl['km']) ?? 0) * 1000,
-        Bilgi(kb, Icons.water_rounded, const Color(0xFF3DD6F5), '${gl['ad']}',
+        Bilgi(kb, Icons.water_rounded, const Color(0xFF3DD6F5), suAdiDuzelt('${gl['ad']}'),
             '${_kmYaz(gl['km'])} kuş uçuşu${golAdiTuruIceriyor(gl) ? '' : ' · ${gl['tur']}'}')));
   }
   konum.sort((x, y) => x.$1.compareTo(y.$1));
@@ -2357,6 +2410,8 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
   final buyukProjeAdlari = {
     for (final x in (d?['projeler'] as List? ?? const [])) if (x is Map && '${x['ad'] ?? ''}'.isNotEmpty) trKucuk('${x['ad']}')
   };
+  // iki listedeki projeler tek listede toplanır, aynı proje tek satıra iner (kullanıcı: aynı bilgi iki kez yazılmaz)
+  final adaylar = <({String tur, String ad, double km, String durum, bool bolge})>[];
   for (final w in (a['projeler'] as List? ?? const [])) {
     if (w is! Map) continue;
     if (w['yol'] == true && (sayiOku(w['m']) ?? 0) <= 500) continue;
@@ -2370,17 +2425,45 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
         ((sayiOku(x['km']) ?? 99) - km).abs() < 0.5)) {
       continue;
     }
-    final durum = '${w['durum'] ?? ''}';
-    l.add(Bilgi(prb, Icons.construction_rounded, durum == 'Planlı' ? kKehribar : kYesil,
-        '${w['tur']}${ad.isEmpty ? '' : ' ($ad)'}', '${mesafe(w['m'])}${durum.isEmpty ? '' : ' · ${trKucuk(durum)}'}'));
+    adaylar.add((tur: '${w['tur']}', ad: ad, km: km, durum: '${w['durum'] ?? ''}', bolge: false));
   }
-  // mevcut tesisler (hastane, üniversite, istasyon, kavşak) hizmetlerde / konumda zaten var: burada yalnızca projeler
   for (final x in (d?['projeler'] as List? ?? const [])) {
-    final durum = '${x['durum']}';
-    final renk = durum == 'Yapımda' ? kYesil : (durum == 'Planlı' ? kKehribar : kMavi);
-    final ad = '${x['ad'] ?? ''}';
-    l.add(Bilgi(prb, Icons.trending_up_rounded, renk, '${x['tur']}${ad.isEmpty ? '' : ' ($ad)'}',
-        '${_kmYaz(x['km'])} · $durum'));
+    if (x is! Map) continue;
+    adaylar.add((tur: '${x['tur']}', ad: '${x['ad'] ?? ''}', km: sayiOku(x['km']) ?? 0, durum: '${x['durum']}', bolge: true));
+  }
+  adaylar.sort((p, q) => p.km.compareTo(q.km));
+  // yolun ana türü: "Yapımı süren devlet yolu bağlantısı" → "devlet yolu"
+  String anaTur(String tur) => trKucuk(tur)
+      .replaceAll('yapımı süren ', '')
+      .replaceAll('planlanan ', '')
+      .replaceAll(RegExp(r'\s*bağlantısı$'), '')
+      .trim();
+  bool baglanti(({String tur, String ad, double km, String durum, bool bolge}) x) =>
+      trKucuk(x.tur).endsWith('bağlantısı') || trKucuk(x.ad).contains('bağlantı') || trKucuk(x.ad).contains('kavşağı');
+  final secilen = <({String tur, String ad, double km, String durum, bool bolge})>[];
+  for (final x in adaylar) {
+    final ad = trKucuk(x.ad);
+    // aynı adlı proje (aynı yolun parçaları) yalnızca en yakın haliyle
+    if (ad.isNotEmpty && secilen.any((y) => trKucuk(y.ad) == ad)) continue;
+    // adsız parça: aynı türde ve aynı durumda adlı bir parça 1 km içindeyse o yolun parçasıdır
+    if (ad.isEmpty &&
+        adaylar.any((y) =>
+            y.ad.isNotEmpty && y.durum == x.durum && anaTur(y.tur) == anaTur(x.tur) && (y.km - x.km).abs() <= 1)) {
+      continue;
+    }
+    if (ad.isEmpty && secilen.any((y) => y.ad.isEmpty && y.tur == x.tur && y.durum == x.durum)) continue;
+    // kavşak / bağlantı kolları: her yol türü ve durum için yalnızca en yakın kavşak
+    if (baglanti(x) &&
+        secilen.any((y) => baglanti(y) && y.durum == x.durum && anaTur(y.tur) == anaTur(x.tur))) {
+      continue;
+    }
+    secilen.add(x);
+  }
+  for (final x in secilen) {
+    final renk = x.durum == 'Yapımda' ? kYesil : (x.durum == 'Planlı' ? kKehribar : kMavi);
+    l.add(Bilgi(prb, x.bolge ? Icons.trending_up_rounded : Icons.construction_rounded, renk,
+        '${x.tur}${x.ad.isEmpty ? '' : ' (${x.ad})'}',
+        x.bolge ? '${_kmYaz(x.km)} · ${x.durum}' : '${mesafe(x.km * 1000)}${x.durum.isEmpty ? '' : ' · ${trKucuk(x.durum)}'}'));
   }
   return l;
 }
@@ -3169,7 +3252,7 @@ Color egimRenk(double? y) {
   final orta = ortanca(kullan.map((e) => e.birim).toList());
   if (orta <= 0) return null;
   final kapsam = koyde.length >= 3
-      ? '${kayit.mahalle} içindeki ${koyde.length} emsal'
+      ? '${kayit.mahalleYazi} içindeki ${koyde.length} emsal'
       : '${kayit.ilce} ilçesindeki ${emsaller.length} emsal';
   final fark = (birim / orta - 1) * 100;
   if (fark < -15) return ('Uygun (%${sayi(fark.abs())} ucuz)', kYesil, kapsam, orta, fark);
@@ -3768,7 +3851,7 @@ String? _nitelik(Kayit k) {
 String paylasimMetni(Kayit k) {
   final a = k.analiz;
   final b = StringBuffer();
-  b.writeln('📍 *${k.mahalle} ${k.ada}/${k.parsel}* – ${k.ilce} / ${k.il}');
+  b.writeln('📍 *${k.mahalleYazi} ${k.ada}/${k.parsel}* – ${k.ilce} / ${k.il}');
   final al = k.alan;
   if (al != null) b.writeln('📐 Alan: ${sayi(al)} m²${_nitelik(k) != null ? ' · ${_nitelik(k)}' : ''}');
   for (final x in (a?['sit'] as List? ?? const [])) {
@@ -4528,7 +4611,7 @@ class _IlanAfis extends StatelessWidget {
                               height: 1.0, letterSpacing: -0.5, shadows: golge)),
                     ),
                     const SizedBox(height: 5),
-                    Text('${k.mahalle} · ${k.ilce} / ${k.il}',
+                    Text('${k.mahalleYazi} · ${k.ilce} / ${k.il}',
                         style: const TextStyle(
                             color: kKehribar, fontSize: 15, fontWeight: FontWeight.w900, shadows: golge)),
                     if (mevki != null) ...[const SizedBox(height: 3), _mevkiSatiri(mevki, golge: golge)],
@@ -4647,7 +4730,7 @@ class _KarsilastirmaSayfasiState extends State<KarsilastirmaSayfasi> {
                 selectedColor: kMavi.withValues(alpha: 0.35),
                 side: BorderSide(color: _secili.contains(i) ? kMavi : kKenar),
                 label: Text(
-                    '${widget.kayitlar[i].mahalle} ${widget.kayitlar[i].ada}/${widget.kayitlar[i].parsel}',
+                    '${widget.kayitlar[i].mahalleYazi} ${widget.kayitlar[i].ada}/${widget.kayitlar[i].parsel}',
                     style: const TextStyle(fontWeight: FontWeight.w900, color: Colors.white)),
                 onSelected: (v) => setState(() {
                   if (v && _secili.length < 4) {
@@ -4676,7 +4759,7 @@ class _KarsilastirmaSayfasiState extends State<KarsilastirmaSayfasi> {
                         child: Padding(
                           padding: const EdgeInsets.only(right: 12, bottom: 10),
                           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                            Text('${k.mahalle} ${k.ada}/${k.parsel}',
+                            Text('${k.mahalleYazi} ${k.ada}/${k.parsel}',
                                 style: const TextStyle(
                                     color: Colors.white, fontWeight: FontWeight.w900, fontSize: 16)),
                             Text(k.ilce, style: const TextStyle(color: kSoluk, fontWeight: FontWeight.w700)),

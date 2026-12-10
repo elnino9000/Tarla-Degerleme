@@ -17,9 +17,11 @@ import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart' show LatLng;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'analiz.dart';
+import 'main.dart' show ArkaPlan;
 
 class OzetSatir {
   final String metin;
@@ -27,6 +29,9 @@ class OzetSatir {
   final String? url;
   final String? etiket; // ör. "Resmi kaynak", "Yetkili açıklaması", "Haber"
   OzetSatir(this.metin, {this.alt, this.url, this.etiket});
+  Map<String, dynamic> toJson() => {'m': metin, 'a': alt, 'u': url, 'e': etiket};
+  static OzetSatir fromJson(Map j) =>
+      OzetSatir('${j['m']}', alt: j['a'] as String?, url: j['u'] as String?, etiket: j['e'] as String?);
 }
 
 class OzetKart {
@@ -47,10 +52,51 @@ class OzetKart {
       this.cubuklar = const [],
       this.serit = false,
       this.egri = const []});
+
+  Map<String, dynamic> toJson() => {
+        'em': emoji,
+        'r': renk.toARGB32(),
+        'et': etiket,
+        'b': baslik,
+        'ac': aciklama,
+        'k': kaynak,
+        'u': url,
+        's': [for (final x in satirlar) x.toJson()],
+        'ik': iklim,
+        'c': [
+          for (final c in cubuklar) [c.$1, c.$2, c.$3, c.$4?.toARGB32()]
+        ],
+        'se': serit,
+        'eg': egri,
+      };
+
+  static OzetKart fromJson(Map j) => OzetKart('${j['em']}', Color((j['r'] as num).toInt()), '${j['et']}', '${j['b']}',
+      aciklama: j['ac'] as String?,
+      kaynak: j['k'] as String?,
+      url: j['u'] as String?,
+      satirlar: [for (final x in (j['s'] as List? ?? const [])) OzetSatir.fromJson(x as Map)],
+      iklim: j['ik'] as Map?,
+      cubuklar: [
+        for (final c in (j['c'] as List? ?? const []))
+          ('${c[0]}', (c[1] as num).toDouble(), '${c[2]}', c[3] == null ? null : Color((c[3] as num).toInt()))
+      ],
+      serit: j['se'] == true,
+      egri: [for (final x in (j['eg'] as List? ?? const [])) (x as num).toInt()]);
+}
+
+/// Bir köyün özet sorgusu. Sayfadan bağımsız çalışır: sayfa kapansa ya da uygulamadan çıkılsa da sürer
+/// (bildirimdeki ön plan hizmeti telefonu uyutmaz). Her kaynak bittikçe kartlar hemen görünür.
+class OzetIs extends ChangeNotifier {
+  final String anahtar;
+  List<OzetKart> kartlar = const [];
+  int biten = 0, toplam = 0;
+  bool bitti = false;
+  DateTime zaman = DateTime.now();
+  OzetIs(this.anahtar);
+  void _haber() => notifyListeners();
 }
 
 class KoyOzeti {
-  static final Map<String, (DateTime, List<OzetKart>)> _onbellek = {};
   static const _ua = {'User-Agent': 'TarlaAnaliz/1.0 (kisisel uygulama)'};
 
   static Future<String?> _getir(String url, {int sn = 25}) async {
@@ -82,7 +128,33 @@ class KoyOzeti {
   static bool _kelime(String metin, String w) =>
       RegExp('(^|[^a-zçğıöşüâîû])${RegExp.escape(w)}').hasMatch(metin);
 
-  static Future<List<OzetKart>> getir({
+  static final Map<String, OzetIs> _isler = {};
+  static const _diskSaat = 24;
+
+  static Future<List<OzetKart>?> _diskOku(String anahtar) async {
+    try {
+      final sp = await SharedPreferences.getInstance();
+      final ham = sp.getString('koy_ozeti|$anahtar');
+      if (ham == null) return null;
+      final j = jsonDecode(ham) as Map;
+      final t = DateTime.fromMillisecondsSinceEpoch((j['t'] as num).toInt());
+      if (DateTime.now().difference(t).inHours >= _diskSaat) return null;
+      return [for (final k in (j['k'] as List)) OzetKart.fromJson(k as Map)];
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<void> _diskYaz(String anahtar, List<OzetKart> l) async {
+    try {
+      final sp = await SharedPreferences.getInstance();
+      await sp.setString('koy_ozeti|$anahtar',
+          jsonEncode({'t': DateTime.now().millisecondsSinceEpoch, 'k': [for (final k in l) k.toJson()]}));
+    } catch (_) {}
+  }
+
+  /// Sorguyu başlatır ya da süren / biten sorguyu verir (sayfa yeniden açılınca baştan başlamaz).
+  static OzetIs baslat({
     required String il,
     required String ilce,
     required String koy,
@@ -93,32 +165,76 @@ class KoyOzeti {
     String? googleAnahtar,
     double? koyLat,
     double? koyLon,
-    void Function(String)? durum,
-  }) async {
+  }) {
     final anahtar = '$il|$ilce|$koy';
-    final o = _onbellek[anahtar];
-    if (o != null && DateTime.now().difference(o.$1).inHours < 12) return o.$2;
+    final eski = _isler[anahtar];
+    if (eski != null &&
+        (!eski.bitti || (eski.kartlar.length >= 6 && DateTime.now().difference(eski.zaman).inHours < 12))) {
+      return eski;
+    }
+    final yeni = OzetIs(anahtar);
+    _isler[anahtar] = yeni;
+    () async {
+      final disk = await _diskOku(anahtar);
+      if (disk != null && disk.length >= 6) {
+        yeni
+          ..kartlar = disk
+          ..bitti = true;
+        yeni._haber();
+        return;
+      }
+      final koyAd = adSade(koy);
+      final yazi = koy.replaceAll(RegExp(r'\s+(Köyü|Mahallesi)$'), '');
+      await ArkaPlan.baslat('Köy özeti hazırlanıyor · $yazi', baslik: 'Köy özeti hazırlanıyor');
+      final kaynaklar = <Future<List<OzetKart>> Function()>[
+        () => _vikipedi(il, ilce, koy, koyAd),
+        () => _cografiIsaret(il, ilce, koyAd),
+        () => _cevre(lat, lon),
+        () => _buyukTesisler(lat, lon),
+        () => _haberler(il, ilce, koy, koyAd, lat, lon),
+        () => _resmiDuyurular(il, ilce, koy, koyAd, lat, lon),
+        () => _bahceler(lat, lon),
+        () => _barajDoluluk(barajlar ?? const []),
+        () => _iklimKarti(koy, lat, lon),
+        () => _kokenAra(il, ilce, koy, koyAd),
+        () => _koydeNeVar(koyLat ?? lat, koyLon ?? lon),
+        () => _arazi(koyAd, koyLat ?? lat, koyLon ?? lon),
+      ];
+      final nufus = _nufus(koyNufus);
+      final parcalar = List<List<OzetKart>>.filled(kaynaklar.length, const []);
+      yeni.toplam = kaynaklar.length;
+      if (nufus != null) yeni.kartlar = [nufus];
+      yeni._haber();
+      try {
+        await Future.wait([
+          for (var i = 0; i < kaynaklar.length; i++)
+            () async {
+              try {
+                parcalar[i] = await kaynaklar[i]();
+              } catch (_) {}
+              yeni.biten++;
+              yeni.kartlar = _birlestir(nufus, parcalar);
+              yeni._haber();
+              ArkaPlan.guncelle('$yazi · ${yeni.biten}/${yeni.toplam} kaynak tarandı');
+            }()
+        ]);
+      } finally {
+        yeni
+          ..bitti = true
+          ..zaman = DateTime.now();
+        yeni._haber();
+        // kaynakların çoğu yanıt vermediyse (az kart) sonuç saklanmaz: sayfa yeniden açılınca tekrar sorulur
+        if (yeni.kartlar.length >= 6) {
+          await _diskYaz(anahtar, yeni.kartlar);
+        }
+        await ArkaPlan.bitir();
+      }
+    }();
+    return yeni;
+  }
 
-    final koyAd = adSade(koy);
+  static List<OzetKart> _birlestir(OzetKart? nufus, List<List<OzetKart>> sonuclar) {
     final kartlar = <OzetKart>[];
-    durum?.call('Kaynaklar taranıyor...');
-
-    final sonuclar = await Future.wait<List<OzetKart>>([
-      _vikipedi(il, ilce, koy, koyAd).catchError((Object _) => <OzetKart>[]),
-      _cografiIsaret(il, ilce, koyAd).catchError((Object _) => <OzetKart>[]),
-      _cevre(lat, lon).catchError((Object _) => <OzetKart>[]),
-      _buyukTesisler(lat, lon).catchError((Object _) => <OzetKart>[]),
-      _haberler(il, ilce, koy, koyAd, lat, lon).catchError((Object _) => <OzetKart>[]),
-      _resmiDuyurular(il, ilce, koy, koyAd, lat, lon).catchError((Object _) => <OzetKart>[]),
-      _bahceler(lat, lon).catchError((Object _) => <OzetKart>[]),
-      _barajDoluluk(barajlar ?? const []).catchError((Object _) => <OzetKart>[]),
-      _iklimKarti(koy, lat, lon).catchError((Object _) => <OzetKart>[]),
-      _kokenAra(il, ilce, koy, koyAd).catchError((Object _) => <OzetKart>[]),
-      _koydeNeVar(koyLat ?? lat, koyLon ?? lon).catchError((Object _) => <OzetKart>[]),
-      _arazi(koyAd, koyLat ?? lat, koyLon ?? lon).catchError((Object _) => <OzetKart>[]),
-    ]);
-
-    final nufus = _nufus(koyNufus);
     if (nufus != null) kartlar.add(nufus);
     // aynı başlıklı kartlar (ör. köken: köyün kendi maddesi + diğer kaynaklar) tek kartta birleşir
     for (final l in sonuclar) {
@@ -138,7 +254,6 @@ class KoyOzeti {
               url: o.url ?? k.url,
               satirlar: [
                 ...o.satirlar,
-                if (o.aciklama == null && o.satirlar.isEmpty && k.aciklama != null) ...[],
                 for (final x in k.satirlar)
                   if (!gorulen.contains(x.metin)) x
               ]);
@@ -151,15 +266,16 @@ class KoyOzeti {
       'MEŞHUR YER', 'ÇEVREDEKİ DOĞA', 'MEŞHUR ÜRÜN',
       'FESTİVAL VE ŞENLİK', 'AFET', 'İKLİM'
     ];
+    int sirasi(OzetKart k) {
+      final v = sira.indexWhere((s) => k.etiket.startsWith(s));
+      return v < 0 ? 99 : v;
+    }
+    // aynı sıradakiler geliş sırasını korur (sort kararlı değil: sıra numarası eşitse indeksle)
+    final idx = {for (var i = 0; i < kartlar.length; i++) kartlar[i]: i};
     kartlar.sort((a, b) {
-      int i(OzetKart k) {
-        final v = sira.indexWhere((s) => k.etiket.startsWith(s));
-        return v < 0 ? 99 : v;
-      }
-      return i(a).compareTo(i(b));
+      final c = sirasi(a).compareTo(sirasi(b));
+      return c != 0 ? c : idx[a]!.compareTo(idx[b]!);
     });
-    // kaynakların çoğu yanıt vermediyse (az kart) sonuç saklanmaz: sayfa yeniden açılınca tekrar sorulur
-    if (kartlar.length >= 6) _onbellek[anahtar] = (DateTime.now(), kartlar);
     return kartlar;
   }
 
@@ -1786,8 +1902,7 @@ class KoyOzetiSayfasi extends StatefulWidget {
 }
 
 class _KoyOzetiSayfasiState extends State<KoyOzetiSayfasi> {
-  List<OzetKart>? _kartlar;
-  String _durum = 'Kaynaklar taranıyor...';
+  OzetIs? _is;
   final _sinir = GlobalKey();
 
   @override
@@ -1796,19 +1911,31 @@ class _KoyOzetiSayfasiState extends State<KoyOzetiSayfasi> {
     _yukle();
   }
 
+  @override
+  void dispose() {
+    // sayfa kapanınca sorgu durmaz; yalnızca bu sayfa dinlemeyi bırakır
+    _is?.removeListener(_yenile);
+    super.dispose();
+  }
+
+  void _yenile() {
+    if (mounted) setState(() {});
+  }
+
   String? _foto;
   Future<void> _yukle() async {
     String? anahtar;
     try {
       anahtar = await widget.anahtar?.call();
     } catch (_) {}
+    if (!mounted) return;
     final m = widget.koyMerkezi ?? LatLng(widget.lat, widget.lon);
     () async {
       var f = await KoyOzeti.googleKoyFotografi(widget.il, widget.ilce, widget.koy, m.latitude, m.longitude, anahtar);
       f ??= (await KoyOzeti.koyFotografi(widget.il, widget.ilce, widget.koy))?.$1;
       if (mounted && f != null) setState(() => _foto = f);
     }();
-    final l = await KoyOzeti.getir(
+    final i = KoyOzeti.baslat(
         googleAnahtar: anahtar,
         il: widget.il,
         ilce: widget.ilce,
@@ -1818,11 +1945,9 @@ class _KoyOzetiSayfasiState extends State<KoyOzetiSayfasi> {
         koyNufus: widget.koyNufus,
         barajlar: widget.barajlar,
         koyLat: widget.koyMerkezi?.latitude,
-        koyLon: widget.koyMerkezi?.longitude,
-        durum: (d) {
-          if (mounted) setState(() => _durum = d);
-        });
-    if (mounted) setState(() => _kartlar = l);
+        koyLon: widget.koyMerkezi?.longitude);
+    i.addListener(_yenile);
+    setState(() => _is = i);
   }
 
   Future<void> _ac(String? url) async {
@@ -1851,7 +1976,9 @@ class _KoyOzetiSayfasiState extends State<KoyOzetiSayfasi> {
   @override
   Widget build(BuildContext context) {
     final koyAd = widget.koy.replaceAll(RegExp(r'\s+(Köyü|Mahallesi)$'), '');
-    final kartlar = _kartlar;
+    final is_ = _is;
+    final kartlar = is_?.kartlar ?? const <OzetKart>[];
+    final bitti = is_?.bitti ?? false;
     return Scaffold(
       backgroundColor: const Color(0xFF05070F),
       appBar: AppBar(
@@ -1859,7 +1986,7 @@ class _KoyOzetiSayfasiState extends State<KoyOzetiSayfasi> {
         foregroundColor: Colors.white,
         title: const Text('Köy Özeti', style: TextStyle(fontWeight: FontWeight.w900)),
         actions: [
-          if (kartlar != null)
+          if (bitti)
             Padding(
               padding: const EdgeInsets.only(right: 10),
               child: FilledButton.icon(
@@ -1873,32 +2000,60 @@ class _KoyOzetiSayfasiState extends State<KoyOzetiSayfasi> {
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(14, 4, 14, 40),
-        child: RepaintBoundary(
-          key: _sinir,
-          child: Container(
-            color: const Color(0xFF05070F),
-            padding: const EdgeInsets.all(4),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              _kapak(koyAd),
-              const SizedBox(height: 12),
-              if (kartlar == null)
-                Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Column(children: [
-                    const CircularProgressIndicator(color: Color(0xFF2EE6A6)),
-                    const SizedBox(height: 14),
-                    Text(_durum,
-                        style: const TextStyle(color: Color(0xFFA3AAD6), fontWeight: FontWeight.w800, fontSize: 15)),
-                  ]),
-                )
-              else if (kartlar.isEmpty)
-                const SizedBox()
-              else
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          RepaintBoundary(
+            key: _sinir,
+            child: Container(
+              color: const Color(0xFF05070F),
+              padding: const EdgeInsets.all(4),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                _kapak(koyAd),
+                const SizedBox(height: 12),
                 for (final k in kartlar) ...[_kart(k), const SizedBox(height: 10)],
-            ]),
+              ]),
+            ),
+          ),
+          // sürüyor: kaç kaynağın bittiği canlı görünür (paylaşım görseline girmez)
+          if (!bitti) _ilerleme(is_),
+        ]),
+      ),
+    );
+  }
+
+  Widget _ilerleme(OzetIs? i) {
+    final toplam = i?.toplam ?? 0, biten = i?.biten ?? 0;
+    return Container(
+      margin: const EdgeInsets.fromLTRB(4, 6, 4, 0),
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+      decoration: BoxDecoration(
+        color: const Color(0xFF12162A),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: const Color(0x1FFFFFFF)),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          const SizedBox(
+              width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2.5, color: Color(0xFF2EE6A6))),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(toplam == 0 ? 'Kaynaklar taranıyor...' : 'Kaynaklar taranıyor · $biten / $toplam',
+                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 16)),
+          ),
+        ]),
+        const SizedBox(height: 10),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(6),
+          child: LinearProgressIndicator(
+            value: toplam == 0 ? null : biten / toplam,
+            minHeight: 7,
+            backgroundColor: const Color(0xFF1C2244),
+            color: const Color(0xFF2EE6A6),
           ),
         ),
-      ),
+        const SizedBox(height: 10),
+        const Text('Uygulamadan çıkabilirsin, tarama arka planda sürer.',
+            style: TextStyle(color: Color(0xFFA3AAD6), fontWeight: FontWeight.w800, fontSize: 14)),
+      ]),
     );
   }
 
