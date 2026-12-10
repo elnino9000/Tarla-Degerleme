@@ -167,6 +167,9 @@ class KoyOzeti {
     String? googleAnahtar,
     double? koyLat,
     double? koyLon,
+    // parsel analiziyle aynı anda başlatıldıysa: köy nüfusu, barajlar ve köy merkezi analiz ilerledikçe gelir.
+    // Bunlara bağlı olmayan kaynaklar hemen sorulur; bağlı olanlar (nüfus, baraj doluluğu, köyde ne var, arazi) bekler.
+    Future<(Map?, List<Map>?, double?, double?)>? girdi,
   }) {
     final anahtar = '$il|$ilce|$koy';
     final eski = _isler[anahtar];
@@ -188,21 +191,45 @@ class KoyOzeti {
       final koyAd = adSade(koy);
       final yazi = koy.replaceAll(RegExp(r'\s+(Köyü|Mahallesi)$'), '');
       await ArkaPlan.baslat('Köy özeti hazırlanıyor · $yazi', baslik: 'Köy özeti hazırlanıyor');
+      var kn = koyNufus;
+      var bj = barajlar;
+      var kla = koyLat, klo = koyLon;
+      final gF = () async {
+        if (girdi == null) return;
+        try {
+          final g = await girdi.timeout(const Duration(minutes: 15));
+          kn = g.$1 ?? kn;
+          bj = g.$2 ?? bj;
+          kla = g.$3 ?? kla;
+          klo = g.$4 ?? klo;
+        } catch (_) {}
+      }();
+      // her kaynak en çok 3 dk beklenir (analizden gelecek bilgiyi bekleme süresi buna dahil değil)
+      Future<List<OzetKart>> sinir(Future<List<OzetKart>> f) => f.timeout(const Duration(minutes: 3));
       final kaynaklar = <Future<List<OzetKart>> Function()>[
-        () => _vikipedi(il, ilce, koy, koyAd),
-        () => _cografiIsaret(il, ilce, koyAd),
-        () => _cevre(lat, lon),
-        () => _buyukTesisler(lat, lon),
-        () => _haberler(il, ilce, koy, koyAd, lat, lon),
-        () => _resmiDuyurular(il, ilce, koy, koyAd, lat, lon),
-        () => _bahceler(lat, lon),
-        () => _barajDoluluk(barajlar ?? const []),
-        () => _iklimKarti(koy, lat, lon),
-        () => _kokenAra(il, ilce, koy, koyAd),
-        () => _koydeNeVar(koyLat ?? lat, koyLon ?? lon),
-        () => _arazi(koyAd, koyLat ?? lat, koyLon ?? lon),
+        () => sinir(_vikipedi(il, ilce, koy, koyAd)),
+        () => sinir(_cografiIsaret(il, ilce, koyAd)),
+        () => sinir(_cevre(lat, lon)),
+        () => sinir(_buyukTesisler(lat, lon)),
+        () => sinir(_haberler(il, ilce, koy, koyAd, lat, lon)),
+        () => sinir(_resmiDuyurular(il, ilce, koy, koyAd, lat, lon)),
+        () => sinir(_bahceler(lat, lon)),
+        () async {
+          await gF;
+          return sinir(_barajDoluluk(bj ?? const []));
+        },
+        () => sinir(_iklimKarti(koy, lat, lon)),
+        () => sinir(_kokenAra(il, ilce, koy, koyAd)),
+        () async {
+          await gF;
+          return sinir(_koydeNeVar(kla ?? lat, klo ?? lon));
+        },
+        () async {
+          await gF;
+          return sinir(_arazi(koyAd, kla ?? lat, klo ?? lon));
+        },
       ];
-      final nufus = _nufus(koyNufus);
+      var nufus = _nufus(kn);
       final parcalar = List<List<OzetKart>>.filled(kaynaklar.length, const []);
       yeni.toplam = kaynaklar.length;
       if (nufus != null) yeni.kartlar = [nufus];
@@ -213,13 +240,20 @@ class KoyOzeti {
             () async {
               try {
                 // bir kaynak takılırsa (yanıt vermeyen sunucu) özet onu sonsuza kadar beklemez
-                parcalar[i] = await kaynaklar[i]().timeout(const Duration(minutes: 3));
+                parcalar[i] = await kaynaklar[i]();
               } catch (_) {}
               yeni.biten++;
               yeni.kartlar = _birlestir(nufus, parcalar);
               yeni._haber();
               ArkaPlan.guncelle('$yazi · ${yeni.biten}/${yeni.toplam} kaynak tarandı');
-            }()
+            }(),
+          // köy nüfusu analizden gelince nüfus kartı eklenir
+          () async {
+            await gF;
+            nufus = _nufus(kn);
+            yeni.kartlar = _birlestir(nufus, parcalar);
+            yeni._haber();
+          }(),
         ]);
       } finally {
         yeni

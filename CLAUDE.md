@@ -128,3 +128,11 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
     - Yakındaki önemli yerleşimlere başka ilin merkezi (şehir, ör. Eskişehir) de girer: nüfusu merkez ilçelerin toplamı.
     - Adı kayıtlı olmayan plaj konuma yazılmaz; alt yazı başlığı tekrar etmez ("Plaj · Plaj" olmaz).
     - En yakın araç yolu asfalt yolsa "Asfalt yol" satırı ikinci kez yazılmaz.
+    - Hizmet yedekleri (harita sunucusu düşerse, üçü aynı anda): Photon adıyla arama + Google Haritalar yer araması
+      (Places API, kullanıcının Google anahtarıyla; "doktor" türünden yalnızca ASM / sağlık ocağı / sağlık merkezi)
+      + OpenFreeMap karoları (7 km). Kapalı (OPERATIONAL olmayan) işletme alınmaz.
+    - Plaj / kumluk ayrımı: plaj sayılması için kendi adı (kumluk / ocak / yatak sözcüğü olmadan) ya da plaj tesisi,
+      mavi bayrak, cankurtaran, duş / kabin, ücret / saat kaydı gerekir; hiçbiri yoksa kumluktur, yazılmaz.
+    - Köy Özeti parsel analiziyle AYNI ANDA başlar; nüfus, baraj doluluğu, köyde ne var ve arazi kartları analizden
+      gelen köy nüfusu / barajlar / köy merkezi gelince tamamlanır (diğer kaynaklar beklemez).
+    - Çevre düzeni planı gelmezse nedeni yalnızca "Analiz süresi" kartında yazılır (afişe girmez).

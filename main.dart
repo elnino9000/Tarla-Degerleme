@@ -1279,7 +1279,42 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
     );
   }
 
-  /// Parsel analizi bitince Köy Özeti arka planda hemen başlar: "Köy Özeti"ne basıldığında hazır ya da yarı yolda olur.
+  /// Köy Özeti parsel analiziyle AYNI ANDA arka planda başlar (kullanıcı parsel sonucunu beklerken köy bilgileri de
+  /// toplanır). Analize bağlı bilgiler (köy nüfusu, barajlar, köy merkezi) analiz ilerledikçe [girdi] ile verilir.
+  Completer<(Map?, List<Map>?, double?, double?)>? _ozetGirdi;
+
+  (Map?, List<Map>?, double?, double?) _ozetBilgileri() {
+    final mk = _parselMerkezi();
+    if (mk == null) return (null, null, null, null);
+    final w = _koyOzetiSayfasi(mk);
+    return (w.koyNufus, w.barajlar, w.koyMerkezi?.latitude, w.koyMerkezi?.longitude);
+  }
+
+  void _ozetGirdiTamamla() {
+    final c = _ozetGirdi;
+    if (c != null && !c.isCompleted) c.complete(_ozetBilgileri());
+  }
+
+  Future<void> _koyOzetiEsZamanli() async {
+    final mk = _parselMerkezi();
+    if (mk == null) return;
+    _ozetGirdi = Completer();
+    String? anahtar;
+    try {
+      anahtar = await Ayarlar.googleAnahtar();
+    } catch (_) {}
+    KoyOzeti.baslat(
+      googleAnahtar: anahtar,
+      il: k.il,
+      ilce: k.ilce,
+      koy: k.mahalleYazi,
+      lat: mk.latitude,
+      lon: mk.longitude,
+      girdi: _ozetGirdi!.future,
+    );
+  }
+
+  /// Analiz zaten bitmiş bir parsel açılınca: Köy Özeti hazır değilse arka planda başlar.
   Future<void> _koyOzetiOnceden() async {
     final mk = _parselMerkezi();
     if (mk == null || k.analiz == null) return;
@@ -1411,6 +1446,8 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
       _durum = 'Analiz başlıyor...';
     });
     ArkaPlan.baslat('${k.mahalleYazi} · ${adaParselYazi(k.ada, k.parsel)}');
+    // Köy Özeti beklenmeden, parsel analiziyle aynı anda toplanmaya başlar
+    _koyOzetiEsZamanli();
     final anahtar = await Ayarlar.googleAnahtar();
     var ilAdlari = <String>[];
     var ilceAdlari = <String>[];
@@ -1442,6 +1479,9 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
         onBakis: onBakis,
         ara: (p) {
           if (mounted) setState(() => k.analiz = p);
+          k.analiz = p;
+          // köy merkezi ve göller geldiyse Köy Özeti'nin onlara bağlı kısımları da başlar
+          if (p['golDeniz'] != null && (p['merkezler'] as List? ?? const []).isNotEmpty) _ozetGirdiTamamla();
         },
         durum: (s) {
           if (mounted) setState(() => _durum = s);
@@ -1460,11 +1500,13 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
     }
     _saat?.cancel();
     ArkaPlan.bitir();
+    _ozetGirdiTamamla();
     // sayfa kapatılıp yarıda kesildiyse eksik sonuç kaydedilmez; parsel açılınca yeniden analiz edilir
     if (TkgmNokta.durdu) return;
     // limit dolduysa tapu bilgileri eksik: işaretle, parsel sonra açılınca (limit açılmışsa) yeniden analiz edilir
     sonuc['tkgmEksik'] = TkgmNokta.limitDoldu;
     k.analiz = sonuc;
+    _ozetGirdiTamamla();
     await Gecmis.kaydet(k, basaAl: false);
     if (mounted) {
       setState(() {
@@ -1754,7 +1796,7 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
                     ekler: a == null ? const [] : _katmanlar(a)))),
           ),
           bosluk,
-          if (!_calisiyor && a?['sureler'] is Map) ...[_SureKarti(a!['sureler'] as Map), bosluk],
+          if (!_calisiyor && a?['sureler'] is Map) ...[_SureKarti(a!['sureler'] as Map, planNeden: '${(a!['teshis'] as Map?)?['planNeden'] ?? ''}'), bosluk],
         ],
       ),
     );
@@ -3311,7 +3353,8 @@ class _IlerlemeKarti extends StatelessWidget {
 /// Analizin hangi adımı ne kadar sürdü (yavaşlığın nereden geldiğini görmek için; afişe girmez).
 class _SureKarti extends StatelessWidget {
   final Map sureler;
-  const _SureKarti(this.sureler);
+  final String planNeden; // çevre düzeni planı satırı neden gelmedi (yalnızca bu kartta)
+  const _SureKarti(this.sureler, {this.planNeden = ''});
   static const _adlar = {
     'harita': 'Harita (yollar, dereler, çevre)',
     'bolge': 'Bölge haritası (köyler, merkezler)',
@@ -3355,6 +3398,12 @@ class _SureKarti extends StatelessWidget {
               style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: kSoluk)),
           children: [
             const SizedBox(height: 6),
+            if (planNeden.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Text('Çevre düzeni planı gelmedi: $planNeden',
+                    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: kKehribar)),
+              ),
             for (final (ad, sn) in satirlar)
               Padding(
                 padding: const EdgeInsets.only(bottom: 10),

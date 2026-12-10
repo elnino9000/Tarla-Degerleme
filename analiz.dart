@@ -735,7 +735,7 @@ class Analiz {
       hata('Bölgedeki projeler (OpenStreetMap) alınamadı: $e');
       return <String, dynamic>{'hata': true};
     });
-    final fOnemli = olc('onemliYerler', _onemliYerler(lat0, lon0)).then<List<Map<String, dynamic>>?>((v) => v,
+    final fOnemli = olc('onemliYerler', _onemliYerler(lat0, lon0, googleAnahtar)).then<List<Map<String, dynamic>>?>((v) => v,
         onError: (Object e) {
       hata('Yakındaki hizmet ve tesisler (OpenStreetMap) alınamadı: $e');
       return null;
@@ -1171,14 +1171,38 @@ class Analiz {
         var ad = (t['name:tr'] ?? t['name'] ?? '').toString();
         // haritada ad yerine genel İngilizce sözcük yazılmışsa ("Beach") ad sayılmaz
         if (RegExp(r'^(beach|plaj|public beach|sandy beach)$', caseSensitive: false).hasMatch(ad.trim())) ad = '';
-        // adı kayıtlı olmayan plaj (dere / göl kıyısındaki kumluk da olabilir) önemli yer sayılmaz
+        // PLAJ mı, KUMLUK mu: haritadaki "kumsal" kaydı dere / nehir kenarındaki kum yığını, kum ocağı ya da
+        // sıradan bir kıyı şeridi de olabilir. Plaj sayılması için şu işaretlerden en az biri gerekir:
+        //   - kendi adı (genel sözcük değil) ve adında kumluk / ocak / dere yatağı gibi sözcük olmaması,
+        //   - plaj tesisi (leisure=beach_resort), cankurtaran / gözetim, mavi bayrak, duş / soyunma kabini,
+        //     ücret / açık-kapalı saatleri gibi insanların denize girdiğini gösteren kayıtlar.
+        // Hiçbiri yoksa kumluk sayılır ve yazılmaz.
+        String? plajNotu;
+        if (t['natural'] == 'beach' || t['leisure'] == 'beach_resort') {
+          final adK = trKucuk(ad);
+          if (RegExp(r'kumluk|kum ocağı|kum ocagi|ocağı|çakıllık|yatağı|yatagi|kum alanı|mıcır|taşlık').hasMatch(adK)) {
+            continue;
+          }
+          final isaretler = <String>[
+            if (t['leisure'] == 'beach_resort') 'Plaj tesisi',
+            if ('${t['blue_flag'] ?? t['award:blue_flag'] ?? ''}'.isNotEmpty ||
+                '${t['award'] ?? ''}'.toLowerCase().contains('blue'))
+              'Mavi bayraklı',
+            if (t['supervised'] == 'yes' || t['lifeguard'] != null || t['emergency'] == 'lifeguard') 'Cankurtaranlı',
+            if (t['shower'] == 'yes' || t['changing_room'] == 'yes' || t['toilets'] == 'yes') 'Duş / kabin var',
+            if (t['fee'] != null || t['opening_hours'] != null) 'İşletilen plaj',
+          ];
+          if (ad.isEmpty && isaretler.isEmpty) continue; // adı da işareti de yok: kumluk
+          if (ad.isEmpty) ad = 'Plaj';
+          if (isaretler.isNotEmpty) plajNotu = isaretler.join(' · ');
+        }
         if (t['highway'] == 'motorway_junction') {
           final ref = '${t['ref'] ?? ''}'.trim();
           ad = ad.isEmpty ? (ref.isEmpty ? 'Otoyol çıkışı' : 'Otoyol çıkışı $ref') : '$ad otoyol çıkışı';
         }
         if (ad.isEmpty) continue;
         String? tur;
-        if (t['natural'] == 'beach') {
+        if (t['natural'] == 'beach' || t['leisure'] == 'beach_resort') {
           tur = 'Plaj / sahil';
         } else if (t['aeroway'] == 'aerodrome') {
           // askerî, özel, kapanmış ya da küçük pist (ör. Bodrum-Imsık) yolcu havalimanı sayılmaz
@@ -1204,7 +1228,7 @@ class Analiz {
         ozel.add({
           'ad': ad,
           'tur': tur,
-          if (cins != null) 'cins': cins,
+          if (plajNotu != null) 'cins': 'Plaj · $plajNotu' else if (cins != null) 'cins': cins,
           if (tur == 'Havalimanı' &&
               RegExp('international|regional|public').hasMatch('${t['aerodrome:type'] ?? t['aerodrome'] ?? ''}'.toLowerCase()))
             'havaTuru': true,
@@ -1378,6 +1402,7 @@ class Analiz {
       // resmi çevre düzeni planı: parselin noktasındaki plan kararı (sit ise sit satırında da)
       final plan = await fPlan;
       if (plan != null && plan.isNotEmpty) s['plan'] = plan;
+      if (planNeden != null) teshis['planNeden'] = planNeden;
       yayinla();
     }();
 
@@ -2091,15 +2116,36 @@ class Analiz {
     'yalova': 'yalova', 'yozgat': 'ysk', 'sivas': 'ysk', 'kayseri': 'ysk',
   };
 
+  /// Plan satırı neden gelmedi (analiz süresi kartında gösterilir; afişe girmez)
+  static String? planNeden;
+
   static Future<List<Map<String, dynamic>>> _cevreDuzeniPlani(String ilAd, double lat, double lon) async {
+    planNeden = null;
+    try {
+      final l = await _cevreDuzeniPlaniIc(ilAd, lat, lon);
+      if (l.isEmpty) planNeden ??= 'plan servisi bu nokta için kayıt döndürmedi';
+      return l;
+    } catch (e) {
+      planNeden = 'plan servisi: $e';
+      rethrow;
+    }
+  }
+
+  static Future<List<Map<String, dynamic>>> _cevreDuzeniPlaniIc(String ilAd, double lat, double lon) async {
     final kod = _cdpServis[_slug(ilAd).replaceAll('-', '')];
-    if (kod == null) return const [];
+    if (kod == null) {
+      planNeden = '$ilAd için plan servisi yok';
+      return const [];
+    }
     final adres = 'https://tucbs-public-api.csb.gov.tr/csb_cdp_${kod}_wms';
     const ua = {'User-Agent': 'TarlaAnaliz/1.0 (kisisel kullanim)'};
     final cap = await http
         .get(Uri.parse('$adres?service=WMS&request=GetCapabilities&version=1.1.1'), headers: ua)
         .timeout(const Duration(seconds: 25));
-    if (cap.statusCode != 200) return const [];
+    if (cap.statusCode != 200) {
+      planNeden = 'plan servisi yanıtı ${cap.statusCode}';
+      return const [];
+    }
     final x = utf8.decode(cap.bodyBytes, allowMalformed: true);
     // sorgulanabilir katmanlar: ad → başlık
     final katmanlar = <String, String>{};
@@ -2111,13 +2157,17 @@ class Analiz {
         katmanlar[m.group(1)!.trim()] = _xmlDuz(m.group(2)!.trim());
       }
     }
-    if (katmanlar.isEmpty) return const [];
+    if (katmanlar.isEmpty) {
+      planNeden = 'plan servisinde katman okunamadı (${x.length} harf)';
+      return const [];
+    }
     final bicimler = RegExp(r'<GetFeatureInfo>([\s\S]*?)</GetFeatureInfo>').firstMatch(x)?.group(1) ?? '';
     final d = 0.0004;
     final adlar = katmanlar.keys.join(',');
     final sonuc = <Map<String, dynamic>>[];
     final gorulen = <String>{};
-    for (final bicim in ['text/xml', 'application/vnd.ogc.gml', 'text/plain', 'text/html']) {
+    final denenen = <String>[];
+    for (final bicim in ['application/json', 'text/xml', 'application/vnd.ogc.gml', 'text/plain', 'text/html']) {
       if (bicimler.isNotEmpty && !bicimler.contains(bicim)) continue;
       final u = Uri.parse(adres).replace(queryParameters: {
         'service': 'WMS', 'version': '1.1.1', 'request': 'GetFeatureInfo', 'layers': adlar, 'query_layers': adlar,
@@ -2126,11 +2176,30 @@ class Analiz {
         'format': 'image/png',
       });
       final r = await http.get(u, headers: ua).timeout(const Duration(seconds: 25));
-      if (r.statusCode != 200) continue;
+      if (r.statusCode != 200) {
+        denenen.add('$bicim:${r.statusCode}');
+        continue;
+      }
       final t = utf8.decode(r.bodyBytes, allowMalformed: true);
+      denenen.add('$bicim:${t.length}');
       // alan adı → değer çiftleri (Esri: <FIELDS a="b"/>, GML: <x:alan>değer</x:alan>, düz metin: alan = değer)
       final ciftler = <(String, String, String)>[]; // (katman başlığı, alan, değer)
       var katman = '';
+      // GeoJSON cevabı: features[].properties
+      if (bicim == 'application/json') {
+        try {
+          final j = jsonDecode(t);
+          for (final f in (j is Map ? (j['features'] as List? ?? const []) : const [])) {
+            if (f is! Map) continue;
+            final id = '${f['id'] ?? ''}';
+            final kat = id.contains('.') ? id.substring(0, id.lastIndexOf('.')) : id;
+            final kb = katmanlar[kat] ?? katmanlar.entries.where((e) => e.key.endsWith(':$kat')).map((e) => e.value).firstOrNull ?? kat;
+            for (final e in ((f['properties'] as Map?) ?? const {}).entries) {
+              if (e.value is String) ciftler.add((kb, '${e.key}', e.value as String));
+            }
+          }
+        } catch (_) {}
+      }
       for (final m in RegExp(r'<(?:FeatureInfoCollection|esri_wms:FeatureInfoCollection)[^>]*layername="([^"]*)"|'
               r'<FIELDS\s([^>]*)/?>|'
               r'<(?:\w+:)?FieldName>([^<]*)</(?:\w+:)?FieldName>\s*<(?:\w+:)?FieldValue>([^<]*)</(?:\w+:)?FieldValue>|'
@@ -2169,6 +2238,7 @@ class Analiz {
       }
       if (sonuc.isNotEmpty) break;
     }
+    if (sonuc.isEmpty) planNeden = 'plan servisi boş döndü (${denenen.join(', ')})';
     return sonuc.take(6).toList();
   }
 
@@ -2847,6 +2917,8 @@ node[place~"^(city|town)\$"](around:150000,$a);
 out qt;
 nwr[natural=beach](around:50000,$a);
 out tags center qt;
+nwr[leisure=beach_resort](around:50000,$a);
+out tags center qt;
 nwr[tourism~"^(attraction|museum)\$"][wikidata](around:50000,$a);
 out tags center qt;
 nwr[historic~"^(archaeological_site|castle|ruins)\$"][wikidata](around:50000,$a);
@@ -3485,7 +3557,96 @@ out geom($bb) qt;
     }).join('|');
   }
 
-  static Future<List<Map<String, dynamic>>> _onemliYerler(double lat, double lon) async {
+  // ---- hizmet yedekleri: Google Haritalar yer araması (kullanıcının Google anahtarıyla) ve OpenFreeMap karoları.
+  // Sonuçlar harita kaydı biçimine çevrilir (amenity / shop etiketi + ad + konum); sınıflandırma aynı kurallarla yapılır.
+  static const _googleHizmetTurleri = <(String, String, String, int)>[
+    // (Google türü, etiket, değer, yarıçap m)
+    ('hospital', 'amenity', 'hospital', 30000),
+    ('doctor', 'amenity', 'clinic', 15000),
+    ('pharmacy', 'amenity', 'pharmacy', 15000),
+    ('primary_school', 'amenity', 'school', 10000),
+    ('secondary_school', 'amenity', 'school', 10000),
+    ('school', 'amenity', 'school', 10000),
+    ('supermarket', 'shop', 'supermarket', 10000),
+    ('grocery_store', 'shop', 'convenience', 10000),
+    ('gas_station', 'amenity', 'fuel', 15000),
+    ('police', 'amenity', 'police', 15000),
+    ('post_office', 'amenity', 'post_office', 15000),
+    ('bank', 'amenity', 'bank', 15000),
+    ('veterinary_care', 'amenity', 'veterinary', 15000),
+    ('fire_station', 'amenity', 'fire_station', 15000),
+    ('university', 'amenity', 'university', 30000),
+    ('bus_station', 'amenity', 'bus_station', 30000),
+  ];
+
+  static Future<List> _googleHizmet(double lat, double lon, String? anahtar) async {
+    if (anahtar == null || anahtar.trim().isEmpty) return const [];
+    final sonuc = <Map<String, dynamic>>[];
+    await Future.wait([
+      for (final (gt, k, v, r) in _googleHizmetTurleri)
+        () async {
+          try {
+            final cevap = await http
+                .post(Uri.parse('https://places.googleapis.com/v1/places:searchNearby'),
+                    headers: {
+                      'Content-Type': 'application/json',
+                      'X-Goog-Api-Key': anahtar.trim(),
+                      'X-Goog-FieldMask': 'places.displayName,places.location,places.businessStatus',
+                    },
+                    body: jsonEncode({
+                      'includedTypes': [gt],
+                      'maxResultCount': 3,
+                      'rankPreference': 'DISTANCE',
+                      'languageCode': 'tr',
+                      'locationRestriction': {
+                        'circle': {
+                          'center': {'latitude': lat, 'longitude': lon},
+                          'radius': r.toDouble(),
+                        }
+                      },
+                    }))
+                .timeout(const Duration(seconds: 20));
+            if (cevap.statusCode != 200) return;
+            for (final p in ((jsonDecode(utf8.decode(cevap.bodyBytes)) as Map)['places'] as List? ?? const [])) {
+              if (p is! Map) continue;
+              if (p['businessStatus'] != null && p['businessStatus'] != 'OPERATIONAL') continue;
+              final ad = '${(p['displayName'] as Map?)?['text'] ?? ''}'.trim();
+              final yer = p['location'] as Map?;
+              if (ad.isEmpty || yer == null) continue;
+              // "doktor" türü özel muayenehaneleri de kapsar: yalnızca ASM / sağlık ocağı / sağlık merkezi alınır
+              if (gt == 'doctor' &&
+                  !RegExp(r'asm|aile sağlığı|aile sagligi|sağlık ocağı|saglik ocagi|sağlık merkezi|saglik merkezi|sağlık evi',
+                          caseSensitive: false)
+                      .hasMatch(ad)) {
+                continue;
+              }
+              sonuc.add({
+                'type': 'node',
+                'lat': (yer['latitude'] as num).toDouble(),
+                'lon': (yer['longitude'] as num).toDouble(),
+                'tags': {'name': ad, k: v},
+              });
+            }
+          } catch (_) {}
+        }(),
+    ]);
+    return sonuc;
+  }
+
+  static Future<List> _karoHizmet(double lat, double lon) async {
+    try {
+      final l = await VektorKaro.ogeler(lat, lon, yakinM: 7000, uzakM: 100);
+      // yalnızca adı olan hizmet / dükkân noktaları
+      return [
+        for (final e in l)
+          if (e['type'] == 'node' && (e['tags'] as Map?)?['name'] != null && (e['tags'] as Map)['place'] == null) e
+      ];
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  static Future<List<Map<String, dynamic>>> _onemliYerler(double lat, double lon, [String? googleAnahtar]) async {
     final a = '${lat.toStringAsFixed(6)},${lon.toStringAsFixed(6)}';
     // iki hafif sorgu, aynı anda (ada göre arama yapılmaz: sunucuyu çok yoruyor)
     // harita sunucusu yoğunken bu sorgular 1 dakikayı bulabiliyor: süre dolarsa bir kez daha denenir
@@ -3556,10 +3717,13 @@ out center qt;
     // harita sunucularının hepsi yanıt vermediyse: yedek arama (adıyla, 30 km)
     // hizmet sorgusu tek başına düşse bile (hastane, okul, market...) yedek aramaya geçilir
     if (basarisiz >= 2 || dusen.contains(0)) {
-      var yedek = <dynamic>[];
-      try {
-        yedek = await photonYakin(photonHizmetTesis, lat, lon, 30);
-      } catch (_) {}
+      // üç yedek aynı anda: adıyla arama (Photon), Google Haritalar yer araması, OpenFreeMap harita karoları
+      final yedekler = await Future.wait<List>([
+        photonYakin(photonHizmetTesis, lat, lon, 30).catchError((Object _) => <dynamic>[]),
+        _googleHizmet(lat, lon, googleAnahtar).catchError((Object _) => <dynamic>[]),
+        _karoHizmet(lat, lon),
+      ]);
+      final yedek = [for (final l in yedekler) ...l];
       el.addAll(yedek);
       // hiçbir kaynak cevap vermediyse "boş" değil "alınamadı" sayılır (parsel açılınca yeniden sorulur)
       if (el.isEmpty || (dusen.contains(0) && yedek.isEmpty)) {
