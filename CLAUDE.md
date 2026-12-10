@@ -153,3 +153,5 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
     - Fabrika / sanayi satırında adı (ad, işletmeci, marka) ve ne ürettiği (industrial / product kaydının Türkçesi)
       yazılır; adı da ürünü de olmayan aynı türden ikinci satır yazılmaz.
     - Köy Özeti "Köyde ne var": köyün kendi idari sınırı içinde sayılır (yoksa 1 km), kayıtlı adlar da yazılır.
+    - Komşu ilçenin ili, adres alanlarından il listesiyle eşleşen alandan alınır ("Marmara Bölgesi" il sayılmaz);
+      TÜİK sorusu bir kez daha denenir (yoksa Wikidata'nın eski yılı yazılıyordu: Yenişehir 2018).

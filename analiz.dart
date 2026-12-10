@@ -1305,7 +1305,7 @@ class Analiz {
         hata: hata,
       ));
       try {
-        final komsu = await olc('yakinIlceler', _yakinIlceler(lat0, lon0, ilAd, ilceAd, m));
+        final komsu = await olc('yakinIlceler', _yakinIlceler(lat0, lon0, ilAd, ilceAd, m, ilAdlari));
         m.addAll(komsu);
       } catch (e) {
         teshis['yakinIlceHata'] = '$e';
@@ -2435,7 +2435,8 @@ class Analiz {
   /// Yakındaki önemli ilçeler: 60 km içindeki ilçe merkezlerinden nüfusu (TÜİK) en az 50.000 olanlar,
   /// en yakın 4 tanesi. Parselin kendi ilçesi ve zaten listede olanlar alınmaz.
   static Future<List<Map<String, dynamic>>> _yakinIlceler(
-      double lat, double lon, String ilAd, String ilceAd, List<Map<String, dynamic>> mevcut) async {
+      double lat, double lon, String ilAd, String ilceAd, List<Map<String, dynamic>> mevcut,
+      [List<String> ilAdlari = const []]) async {
     final el = await _overpassGetir('''
 [out:json][timeout:40];
 rel(around:60000,$lat,$lon)[boundary=administrative][admin_level=6][name];
@@ -2504,15 +2505,27 @@ out;
       String? il;
       try {
         final adr = await _adresGeri((a['lat'] as num).toDouble(), (a['lon'] as num).toDouble(), 8) ?? const {};
-        il = (adr['province'] ?? adr['state']) as String?;
+        // adresin hangi alanı il ise o alınır (bazı kayıtlarda "state" bölge adıdır: "Marmara Bölgesi")
+        final ilSluglari = {for (final x in ilAdlari) _slug(x): x};
+        for (final v in adr.values) {
+          final x = ilSluglari[_slug('$v'.replaceAll(RegExp(r'\s*(İli|ili)\s*$'), ''))];
+          if (x != null) {
+            il = x;
+            break;
+          }
+        }
+        il ??= (adr['province'] ?? adr['city'] ?? adr['state']) as String?;
       } catch (_) {}
       await Future.delayed(const Duration(milliseconds: 1100));
       if (il == null) continue;
       il = il.replaceAll(RegExp(r'\s*(İli|ili)\s*$'), '').trim();
       Map<String, dynamic>? n;
-      try {
-        n = await _ilceNufusTuik(il, a['ad'] as String);
-      } catch (_) {}
+      for (var deneme = 0; deneme < 2 && n == null; deneme++) {
+        try {
+          n = await _ilceNufusTuik(il, a['ad'] as String);
+        } catch (_) {}
+        if (n == null && deneme == 0) await Future.delayed(const Duration(seconds: 2));
+      }
       if (n == null) {
         try {
           n = await _nufus(null, a['ad'] as String, il); // yedek: Wikidata
