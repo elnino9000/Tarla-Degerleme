@@ -119,3 +119,8 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
       pist (ör. Bodrum-Imsık) alınmaz. Araç yolundan 1 km'den uzak yerde (ada) araçla süre yazılmaz.
     - Ad yerine genel sözcük ("Beach", "Su birikintisi", "Gölet") ad sayılmaz; birikinti hiç gösterilmez.
     - "En yakın araç yolu" satırındaki yol, yol listesinde ikinci kez yazılmaz.
+    - "Parselin dibinde" yazılan su, Altyapı ve su bölümünde tekrar yazılmaz; su satırının adı suyun kendi adıdır.
+    - Geçmiş / bugün uydu fotoğrafları kilitlidir (sayfa kayarken harita kaymaz); bir dokunuş açar, bir dokunuş kilitler.
+    - Hız sınırı: bir harita sorusu en çok 2,5 dk beklenir; dört sunucu da son 1 dk'da hata verdiyse tek tur denenir;
+      deniz ve göl sorguları aynı anda. Hizmet sorgusu tek başına düşerse de adıyla yedek arama yapılır; o da boşsa
+      hizmetler "alınamadı" sayılır ve parsel açılınca yeniden sorulur.

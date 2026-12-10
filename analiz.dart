@@ -2988,7 +2988,8 @@ out qt;
         }
       } catch (_) {}
     }
-    final l = await _overpassAg(sorgu, sn: sn);
+    // bir harita sorusu ne olursa olsun en çok 2,5 dk beklenir (sıra bekleme dahil): analiz sonsuza uzamasın
+    final l = await _overpassAg(sorgu, sn: sn).timeout(const Duration(seconds: 150));
     if (l.isNotEmpty) {
       _osmBellek[a] = (DateTime.now(), l);
       if (d != null) {
@@ -3067,7 +3068,11 @@ out qt;
     // Hepsi olmazsa 5 / 15 sn arayla tekrar; toplam bekleme 3 dakikayı geçmez.
     final saat = Stopwatch()..start();
     Object? son;
-    for (var tur = 0; tur < 3; tur++) {
+    // dört sunucu da son 1 dakikada hata verdiyse aynı soruyu üç tur bekletmek boşa zaman: tek tur
+    final simdi = DateTime.now();
+    final hepsiDustu =
+        _overpass.every((a) => _sonHata[a] != null && simdi.difference(_sonHata[a]!).inSeconds < 60);
+    for (var tur = 0; tur < (hepsiDustu ? 1 : 3); tur++) {
       if (tur > 0 && saat.elapsed.inSeconds > 180 - sn) break;
       final sira = _sunucuSirasi();
       var bosSayi = 0;
@@ -3080,7 +3085,7 @@ out qt;
         if (bosSayi >= 2) return const []; // iki sunucu boş dediyse gerçekten boştur
       }
       if (bosSayi == 1) return const []; // tek boş cevap var, diğerleri yanıt vermedi: bundan iyisi yok
-      if (tur < 2) await Future.delayed(Duration(seconds: tur == 0 ? 5 : 15));
+      if (tur < 2 && !hepsiDustu) await Future.delayed(Duration(seconds: tur == 0 ? 5 : 15));
     }
     throw Exception(son ?? 'harita sunucularının hiçbiri yanıt vermedi');
   }
@@ -3117,7 +3122,9 @@ out qt;
 
     final sonuc = <String, dynamic>{};
 
-    // ---- deniz: önce uygulamadaki kıyı çizgisinden (internet gerekmez), sonra OpenStreetMap ile kesinleştir
+    // ---- deniz: önce uygulamadaki kıyı çizgisinden (internet gerekmez), sonra OpenStreetMap ile kesinleştir.
+    //      Deniz ve göller aynı anda sorulur (sırayla beklenmez).
+    final denizIs = () async {
     double? neKm;
     try {
       neKm = await _kiyiMesafe(lat, lon);
@@ -3140,27 +3147,7 @@ out qt;
             }
           }
           if (enYakin != null && enYakin <= 50) sonuc['denizKm'] = enYakin;
-        } catch (_) {
-          // harita sunucuları yoğun: biraz bekleyip bir kez daha dene
-          try {
-            await Future.delayed(const Duration(seconds: 6));
-            final bb = kutu((neKm + 3) * 1000);
-            final el = await _overpassGetir('[out:json][timeout:30][bbox:$bb];way[natural=coastline];out geom($bb) qt;',
-                sn: 35);
-            double? enYakin;
-            for (final ham in el) {
-              if (ham is! Map) continue;
-              for (final p in noktalar(ham)) {
-                final d = km(p[0], p[1]);
-                if (enYakin == null || d < enYakin) {
-                  enYakin = d;
-                  sonuc['denizNokta'] = [p[0], p[1]];
-                }
-              }
-            }
-            if (enYakin != null && enYakin <= 50) sonuc['denizKm'] = enYakin;
-          } catch (_) {}
-        }
+        } catch (_) {}
         if (sonuc['denizKm'] == null && neKm <= 50) {
           sonuc['denizKm'] = neKm;
           sonuc['denizYaklasik'] = true; // Natural Earth 1:10M kıyı çizgisi
@@ -3191,6 +3178,7 @@ out qt;
     } catch (e) {
       sonuc['denizHata'] = true;
     }
+    }();
 
     // ---- su kaynakları: adlı baraj / göl / gölet (15 km içi hepsi, ötesi en yakın 3), adlı nehirler (20 km),
     //      10 km içindeki her baraj seddesi (adlı adsız), adsız göller yalnızca gerçek göl boyundaysa (250 m+).
@@ -3348,6 +3336,7 @@ out geom($bb) qt;
       sonuc['golHata'] = true;
       sonuc['goller'] = <Map<String, dynamic>>[];
     }
+    await denizIs;
     return sonuc;
   }
 
@@ -3466,17 +3455,14 @@ out geom($bb) qt;
     // iki hafif sorgu, aynı anda (ada göre arama yapılmaz: sunucuyu çok yoruyor)
     // harita sunucusu yoğunken bu sorgular 1 dakikayı bulabiliyor: süre dolarsa bir kez daha denenir
     var basarisiz = 0;
-    Future<List> dene(Future<List> Function() f) async {
+    final dusen = <int>{};
+    Future<List> dene(Future<List> Function() f, [int no = -1]) async {
       try {
         return await f();
       } catch (_) {
-        await Future.delayed(const Duration(seconds: 5));
-        try {
-          return await f();
-        } catch (_) {
-          basarisiz++;
-          return <dynamic>[];
-        }
+        basarisiz++;
+        dusen.add(no);
+        return <dynamic>[];
       }
     }
 
@@ -3503,7 +3489,7 @@ out geom($bb) qt;
   nwr[public_transport=station][bus=yes](around:30000,$a);
 );
 out center qt;
-''', sn: 70)),
+''', sn: 70), 0),
       // 2) tesisler: haritadaki etiketlerden
       dene(() => _overpassGetir('''
 [out:json][timeout:50];
@@ -3533,12 +3519,17 @@ out center qt;
     ]);
     final el = [...sonuclar[0], ...sonuclar[1], ...sonuclar[2]];
     // harita sunucularının hepsi yanıt vermediyse: yedek arama (adıyla, 30 km)
-    if (basarisiz >= 2) {
+    // hizmet sorgusu tek başına düşse bile (hastane, okul, market...) yedek aramaya geçilir
+    if (basarisiz >= 2 || dusen.contains(0)) {
+      var yedek = <dynamic>[];
       try {
-        el.addAll(await photonYakin(photonHizmetTesis, lat, lon, 30));
+        yedek = await photonYakin(photonHizmetTesis, lat, lon, 30);
       } catch (_) {}
-      // hiçbir kaynak cevap vermediyse "boş" değil "alınamadı" sayılır (sonra yeniden sorulur)
-      if (el.isEmpty) throw Exception('hizmet ve tesis kaynakları yanıt vermedi');
+      el.addAll(yedek);
+      // hiçbir kaynak cevap vermediyse "boş" değil "alınamadı" sayılır (parsel açılınca yeniden sorulur)
+      if (el.isEmpty || (dusen.contains(0) && yedek.isEmpty)) {
+        throw Exception('hizmet kaynakları yanıt vermedi');
+      }
     }
     (String, String)? tur(Map t) {
       final am = t['amenity'], ad = trKucuk('${t['name:tr'] ?? t['name'] ?? ''}');

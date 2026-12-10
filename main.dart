@@ -2422,7 +2422,11 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
           '${mesafe(w['m'])}${'${w['ad'] ?? ''}'.isEmpty ? '' : ' · ${w['ad']}'}'));
     }
     for (final w in (a['sular'] as List? ?? const [])) {
-      l.add(Bilgi(ab, Icons.water_rounded, const Color(0xFF3DD6F5), 'Dere / çay', suYazisi(w as Map)));
+      if (w is! Map || (sayiOku(w['m']) ?? 1e9) <= 50) continue; // "Parselin dibinde" satırında yazılı
+      final ad = '${w['ad'] ?? ''}'.trim();
+      l.add(Bilgi(ab, Icons.water_rounded, const Color(0xFF3DD6F5), ad.isEmpty ? '${w['tur']}' : ad,
+          '${mesafe(w['m'])}${ad.isEmpty ? ' · adı haritada kayıtlı değil' : ' · ${w['tur']}'}'
+          '${w['mevsimlik'] == true ? ' (mevsimlik)' : ''}'));
     }
   }
 
@@ -3093,6 +3097,8 @@ class _Harita extends StatefulWidget {
   final String? karoAdresi; // başka bir uydu kaynağı (ör. Esri arşivi) {z}/{y}/{x}
   final String? kaynakYazisi;
   final double? cevreMetre; // doluysa parselin çevresi bu kadar metre genişletilip uzaktan gösterilir
+  // kilitliyse sayfa kaydırılırken parmak değince harita kaymaz; fotoğrafa bir dokunuş kaydırmayı açar, bir dokunuş kilitler
+  final bool kilitli;
   const _Harita(
       {required this.rings,
       required this.yukseklik,
@@ -3101,13 +3107,15 @@ class _Harita extends StatefulWidget {
       this.altPay = 0,
       this.karoAdresi,
       this.kaynakYazisi,
-      this.cevreMetre});
+      this.cevreMetre,
+      this.kilitli = false});
   @override
   State<_Harita> createState() => _HaritaState();
 }
 
 class _HaritaState extends State<_Harita> {
   bool _uydu = true;
+  bool _acik = false; // kilitli haritada kaydırma açık mı
 
   EdgeInsets _pay(BoxConstraints k) {
     final g = k.maxWidth.isFinite ? k.maxWidth : 360.0;
@@ -3135,8 +3143,14 @@ class _HaritaState extends State<_Harita> {
       child: SizedBox(
         height: widget.yukseklik,
         child: LayoutBuilder(builder: (context, kutu) => Stack(children: [
-          FlutterMap(
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: widget.kilitli && !_acik ? () => setState(() => _acik = true) : null,
+            child: IgnorePointer(
+          ignoring: widget.kilitli && !_acik,
+          child: FlutterMap(
             options: MapOptions(
+              onTap: widget.kilitli ? (_, __) => setState(() => _acik = false) : null,
               initialCameraFit: CameraFit.bounds(
                 bounds: widget.cevreMetre == null
                     ? LatLngBounds.fromPoints(tum)
@@ -3183,6 +3197,26 @@ class _HaritaState extends State<_Harita> {
               ]),
             ],
           ),
+          ),
+          ),
+          // kilit açıkken küçük bir işaret (kilitliyken hiçbir şey görünmez; paylaşılan görsele girmez)
+          if (widget.kilitli && _acik)
+            Positioned(
+              right: 8,
+              bottom: 8,
+              child: GestureDetector(
+                onTap: () => setState(() => _acik = false),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                  decoration: BoxDecoration(color: const Color(0xCC0B1020), borderRadius: BorderRadius.circular(10)),
+                  child: const Row(mainAxisSize: MainAxisSize.min, children: [
+                    Icon(Icons.lock_open_rounded, color: kYesil, size: 15),
+                    SizedBox(width: 5),
+                    Text('Kaydırma açık', style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w900)),
+                  ]),
+                ),
+              ),
+            ),
           if (!widget.sade)
           Positioned(
             top: 10,
@@ -5504,7 +5538,8 @@ Widget? _afisGecmisUydu(Kayit k, Map a) {
                 sade: true,
                 karoAdresi: karo(surum),
                 kaynakYazisi: '',
-                cevreMetre: 350),
+                cevreMetre: 350,
+                kilitli: true),
           ),
           Positioned(
             left: 8,
