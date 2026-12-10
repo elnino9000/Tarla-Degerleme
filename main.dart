@@ -1237,7 +1237,69 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
       _calistir(onBakis: a['onBakis'] == true);
     } else if (_kaynakEksik(a)) {
       _eksikleriTamamla();
+    } else {
+      _koyOzetiOnceden();
     }
+  }
+
+  LatLng? _parselMerkezi() {
+    final tum = halkalar(k.veri['geometry']).expand((r) => r).toList();
+    if (tum.isEmpty) return null;
+    return LatLng(tum.map((e) => e.latitude).reduce((x, y) => x + y) / tum.length,
+        tum.map((e) => e.longitude).reduce((x, y) => x + y) / tum.length);
+  }
+
+  KoyOzetiSayfasi _koyOzetiSayfasi(LatLng mk) {
+    final a = k.analiz;
+    return KoyOzetiSayfasi(
+      il: k.il,
+      ilce: k.ilce,
+      koy: k.mahalleYazi,
+      lat: mk.latitude,
+      lon: mk.longitude,
+      koyNufus: a?['koyNufus'] as Map?,
+      barajlar: [
+        for (final g in (((a?['golDeniz'] as Map?)?['goller'] as List?) ?? const []))
+          if (g is Map &&
+              g['adsiz'] != true &&
+              g['tur'] != 'Nehir / çay' &&
+              (g['sedde'] == true ||
+                  '${g['tur']}${trKucuk('${g['ad']}')}'.contains(RegExp('baraj|Baraj|gölet|Gölet'))))
+            g
+      ],
+      koyMerkezi: () {
+        for (final m in (a?['merkezler'] as List? ?? const [])) {
+          if (m is Map && m['grup'] == 'koy' && sayiOku(m['lat']) != null && sayiOku(m['lon']) != null) {
+            return LatLng(sayiOku(m['lat'])!, sayiOku(m['lon'])!);
+          }
+        }
+        return null;
+      }(),
+      anahtar: Ayarlar.googleAnahtar,
+    );
+  }
+
+  /// Parsel analizi bitince Köy Özeti arka planda hemen başlar: "Köy Özeti"ne basıldığında hazır ya da yarı yolda olur.
+  Future<void> _koyOzetiOnceden() async {
+    final mk = _parselMerkezi();
+    if (mk == null || k.analiz == null) return;
+    final w = _koyOzetiSayfasi(mk);
+    String? anahtar;
+    try {
+      anahtar = await Ayarlar.googleAnahtar();
+    } catch (_) {}
+    KoyOzeti.baslat(
+      googleAnahtar: anahtar,
+      il: w.il,
+      ilce: w.ilce,
+      koy: w.koy,
+      lat: w.lat,
+      lon: w.lon,
+      koyNufus: w.koyNufus,
+      barajlar: w.barajlar,
+      koyLat: w.koyMerkezi?.latitude,
+      koyLon: w.koyMerkezi?.longitude,
+    );
   }
 
   /// Analiz bitti ama bir kaynak o sırada yanıt vermemiş mi (harita, hizmetler, göl / deniz, projeler, merkezler)
@@ -1306,6 +1368,7 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
         });
       }
     }
+    _koyOzetiOnceden();
   }
 
   void _git(String bolum) {
@@ -1402,6 +1465,7 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
         _durum = null;
       });
     }
+    _koyOzetiOnceden();
   }
 
   /// Google Earth: uygulama Türkiye'de Google Play'de yok; doğrudan Google Earth Web açılır,
@@ -1628,33 +1692,7 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
               yazi: 'Köy Özeti',
               ikon: Icons.holiday_village_rounded,
               renk: kKehribar,
-              onTap: () => Navigator.of(context).push(MaterialPageRoute(
-                  builder: (_) => KoyOzetiSayfasi(
-                        il: k.il,
-                        ilce: k.ilce,
-                        koy: k.mahalleYazi,
-                        lat: mk.latitude,
-                        lon: mk.longitude,
-                        koyNufus: a?['koyNufus'] as Map?,
-                        barajlar: [
-                          for (final g in (((a?['golDeniz'] as Map?)?['goller'] as List?) ?? const []))
-                            if (g is Map &&
-                                g['adsiz'] != true &&
-                                g['tur'] != 'Nehir / çay' &&
-                                (g['sedde'] == true ||
-                                    '${g['tur']}${trKucuk('${g['ad']}')}'.contains(RegExp('baraj|Baraj|gölet|Gölet'))))
-                              g
-                        ],
-                        koyMerkezi: () {
-                          for (final m in (a?['merkezler'] as List? ?? const [])) {
-                            if (m is Map && m['grup'] == 'koy' && sayiOku(m['lat']) != null && sayiOku(m['lon']) != null) {
-                              return LatLng(sayiOku(m['lat'])!, sayiOku(m['lon'])!);
-                            }
-                          }
-                          return null;
-                        }(),
-                        anahtar: Ayarlar.googleAnahtar,
-                      ))),
+              onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => _koyOzetiSayfasi(mk))),
             ),
           ],
           bosluk,

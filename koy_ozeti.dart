@@ -212,7 +212,8 @@ class KoyOzeti {
           for (var i = 0; i < kaynaklar.length; i++)
             () async {
               try {
-                parcalar[i] = await kaynaklar[i]();
+                // bir kaynak takılırsa (yanıt vermeyen sunucu) özet onu sonsuza kadar beklemez
+                parcalar[i] = await kaynaklar[i]().timeout(const Duration(minutes: 3));
               } catch (_) {}
               yeni.biten++;
               yeni.kartlar = _birlestir(nufus, parcalar);
@@ -1497,8 +1498,7 @@ out tags center qt;
         topla(q)
     ]);
     final ilceHaberleri = <String>[];
-    for (final q in ['"$ilce" $il', '"$ilce"']) {
-      final x = await _haberAra(q);
+    for (final x in await Future.wait([for (final q in ['"$ilce" $il', '"$ilce"']) _haberAra(q)])) {
       if (x == null) continue;
       for (final m in RegExp(r'<title>([\s\S]*?)</title>').allMatches(x).skip(1)) {
         ilceHaberleri.add(_duz(m.group(1)!));
@@ -1679,40 +1679,54 @@ out qt;
       return DateTime(int.parse(m.group(3)!), _aylar[m.group(2)]!, int.parse(m.group(1)!));
     }
 
-    String? alan;
+    // sayfa 1 hangi adres biçimiyle geliyorsa diğer sayfalar o biçimle, 5'er sayfa aynı anda istenir
+    // (sırayla beklenmez); 3 yıldan eski duyurulara ulaşınca ya da yeni duyuru kalmayınca durulur.
+    void isle(String a, String html) {
+      for (final m in RegExp(r'<a[^>]+href="([^"]*-duyuru-\d+[^"]*)"[^>]*>([\s\S]*?)</a>').allMatches(html)) {
+        var adres = m.group(1)!;
+        if (adres.startsWith('/')) adres = 'https://$a$adres';
+        final baslik = duzMetin(m.group(2)!);
+        if (baslik.length < 15) continue;
+        // tarih: bağlantının hemen çevresindeki "04 Mart 2026" yazısı
+        final cevre = html.substring(math.max(0, m.start - 400), math.min(html.length, m.end + 600));
+        final t = tarihBul(duzMetin(cevre));
+        final o = ogeler[adres];
+        if (o == null) {
+          ogeler[adres] = (baslik, t);
+        } else if (baslik.length > o.$1.length) {
+          ogeler[adres] = (baslik, o.$2 ?? t);
+        }
+      }
+    }
+
     for (final a in alanlar) {
-      for (var sayfa = 1; sayfa <= 15; sayfa++) {
-        String? html;
-        for (final u in ['https://$a/duyurular?page=$sayfa', 'https://$a/duyurular/$sayfa']) {
-          html = await _getir(u, sn: 20);
-          if (html != null && html.contains('-duyuru-')) break;
-          html = null;
+      String Function(int)? bicim;
+      for (final f in <String Function(int)>[
+        (n) => 'https://$a/duyurular?page=$n',
+        (n) => 'https://$a/duyurular/$n',
+      ]) {
+        final html = await _getir(f(1), sn: 20);
+        if (html != null && html.contains('-duyuru-')) {
+          bicim = f;
+          isle(a, html);
+          break;
         }
-        if (html == null) break;
-        alan = a;
-        var yeni = 0;
-        for (final m in RegExp(r'<a[^>]+href="([^"]*-duyuru-\d+[^"]*)"[^>]*>([\s\S]*?)</a>').allMatches(html)) {
-          var adres = m.group(1)!;
-          if (adres.startsWith('/')) adres = 'https://$a$adres';
-          final baslik = duzMetin(m.group(2)!);
-          if (baslik.length < 15) continue;
-          // tarih: bağlantının hemen çevresindeki "04 Mart 2026" yazısı
-          final cevre = html.substring(math.max(0, m.start - 400), math.min(html.length, m.end + 600));
-          final t = tarihBul(duzMetin(cevre));
-          final o = ogeler[adres];
-          if (o == null) {
-            ogeler[adres] = (baslik, t);
-            yeni++;
-          } else if (baslik.length > o.$1.length) {
-            ogeler[adres] = (baslik, o.$2 ?? t);
-          }
+      }
+      if (bicim == null) continue;
+      for (var bas = 2; bas <= 15; bas += 5) {
+        final once = ogeler.length;
+        final sayfalar = await Future.wait([
+          for (var n = bas; n < bas + 5 && n <= 15; n++) _getir(bicim(n), sn: 20),
+        ]);
+        for (final html in sayfalar) {
+          if (html != null && html.contains('-duyuru-')) isle(a, html);
         }
-        if (yeni == 0) break;
+        if (ogeler.length == once) break;
         final enEski = ogeler.values.map((x) => x.$2).whereType<DateTime>().fold<DateTime?>(
             null, (p, q) => p == null || q.isBefore(p) ? q : p);
         if (enEski != null && DateTime.now().difference(enEski).inDays > 365 * 3) break;
       }
-      if (alan != null) break;
+      break;
     }
     if (ogeler.isEmpty) return [];
     (String, String, double)? yerOf(String metin) {

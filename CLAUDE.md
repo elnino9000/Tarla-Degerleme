@@ -110,3 +110,5 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
       (en yakını kalır) tek satıra iner. Satırın değeri etiketini tekrar etmez ("Asfalt yol · Asfalt yol" olmaz).
     - Köy Özeti sayfadan bağımsız sürer (sayfa kapansa / uygulamadan çıkılsa da), kartlar kaynak bittikçe görünür,
       biten özet telefonda 24 saat saklanır.
+      Parsel analizi bitince Köy Özeti kendiliğinden arka planda başlar (tuşa basılınca hazır / yarı yolda olur).
+      Her Köy Özeti kaynağı en çok 3 dk beklenir (takılan kaynak özeti durdurmaz). Duyuru sayfaları 5'er aynı anda.
