@@ -1169,6 +1169,8 @@ class Analiz {
         final p = _nokta(ham, y);
         if (p == null) continue;
         var ad = (t['name:tr'] ?? t['name'] ?? '').toString();
+        // haritada ad yerine genel İngilizce sözcük yazılmışsa ("Beach") ad sayılmaz
+        if (RegExp(r'^(beach|plaj|public beach|sandy beach)$', caseSensitive: false).hasMatch(ad.trim())) ad = '';
         if (ad.isEmpty && t['natural'] == 'beach') ad = 'Plaj';
         if (t['highway'] == 'motorway_junction') {
           final ref = '${t['ref'] ?? ''}'.trim();
@@ -1179,6 +1181,13 @@ class Analiz {
         if (t['natural'] == 'beach') {
           tur = 'Plaj / sahil';
         } else if (t['aeroway'] == 'aerodrome') {
+          // askerî, özel, kapanmış ya da küçük pist (ör. Bodrum-Imsık) yolcu havalimanı sayılmaz
+          final hTur = '${t['aerodrome:type'] ?? t['aerodrome'] ?? ''}'.toLowerCase();
+          if (RegExp('military|private|airfield|gliding|airstrip|disused|abandoned').hasMatch(hTur) ||
+              t.keys.any((k) => k.startsWith('disused') || k.startsWith('abandoned')) ||
+              t['military'] != null) {
+            continue;
+          }
           tur = 'Havalimanı';
         } else if (t['amenity'] == 'ferry_terminal') {
           tur = 'Liman / feribot';
@@ -1196,6 +1205,9 @@ class Analiz {
           'ad': ad,
           'tur': tur,
           if (cins != null) 'cins': cins,
+          if (tur == 'Havalimanı' &&
+              RegExp('international|regional|public').hasMatch('${t['aerodrome:type'] ?? t['aerodrome'] ?? ''}'.toLowerCase()))
+            'havaTuru': true,
           // Türkçe adı haritada işli değilse (ör. "Kargı Han Caravanserai") Wikidata'daki Türkçe adı alınır;
           // Wikidata'daki Türkçe kısa açıklaması ("antik kent" gibi) her yer için alınır
           if (t['wikidata'] != null) 'wikidata': '${t['wikidata']}',
@@ -1206,6 +1218,13 @@ class Analiz {
         });
       }
       ozel.sort((a, b) => (a['kusM'] as double).compareTo(b['kusM'] as double));
+      // havalimanı: türü kayıtlı (uluslararası / bölgesel / kamu) yolcu havalimanı varsa türü belirsiz küçük pistler alınmaz
+      if (ozel.any((o) => o['tur'] == 'Havalimanı' && o['havaTuru'] == true)) {
+        ozel.removeWhere((o) => o['tur'] == 'Havalimanı' && o['havaTuru'] != true);
+      }
+      for (final o in ozel) {
+        o.remove('havaTuru');
+      }
       await _turkceAdlar(ozel);
       for (final yer in yerler) {
         final k = konaklama[yer['ad']];
@@ -3227,7 +3246,14 @@ out geom($bb) qt;
         }
         if (enYakin > 40) continue;
         final boyKm = math.max((maxA - minA) * 110.574, (maxO - minO) * 111.32 * math.cos(lat * math.pi / 180));
-        final ad = suAdiDuzelt((t['name:tr'] ?? t['name'] ?? '').toString().trim());
+        var ad = suAdiDuzelt((t['name:tr'] ?? t['name'] ?? '').toString().trim());
+        // ad yerine genel sözcük yazılmışsa ("Su birikintisi", "Gölet", "Pond") ad sayılmaz; birikinti hiç gösterilmez
+        if (RegExp('birikinti', caseSensitive: false).hasMatch(ad)) continue;
+        if (RegExp(r'^(su|göl|gol|gölet|golet|gölcük|pond|lake|water|reservoir|baraj|dam|sulama göleti)$',
+                caseSensitive: false)
+            .hasMatch(ad)) {
+          ad = '';
+        }
         if (t['waterway'] == 'dam') {
           if (enYakin <= 10) seddeler.add({'ad': ad, 'km': enYakin, 'n': l, 'lat': ep[0], 'lon': ep[1]});
           continue;
@@ -4051,7 +4077,11 @@ out tags center qt;
     if (j == null) throw Exception(hata ?? 'yol süresi alınamadı');
     final sure = (j['durations'] as List).first as List;
     final mesafe = (j['distances'] as List).first as List;
+    final hedefler = j['destinations'] as List? ?? const [];
     for (var i = 0; i < yerler.length; i++) {
+      // yer araç yolundan 1 km'den uzaksa (ada, yolsuz alan) yol tarifi başka bir noktaya gider: süre yazılmaz
+      final kopuk = i + 1 < hedefler.length && ((hedefler[i + 1] as Map?)?['distance'] as num? ?? 0) > 1000;
+      if (kopuk) continue;
       final su = sure[i + 1], me = mesafe[i + 1];
       if (su is num) yerler[i]['dk'] = su / 60.0;
       if (me is num) yerler[i]['yolM'] = me.toDouble();

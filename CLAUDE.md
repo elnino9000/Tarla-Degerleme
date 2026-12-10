@@ -115,3 +115,7 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
     - Konumdaki bölgesel yerlerin altında ne oldukları yazılır: haritadaki kaydın türü (antik kent, tümülüs, kale,
       müze, plaj...) + Wikidata'daki Türkçe kısa açıklama. Vikipedi bağlantısı konmaz (kullanıcı isteği).
     - Parsele 50 m içindeki dere / kanal Parsel bölümünde "Parselin dibinde" satırıyla (türü, adı, metresi) ayrıca yazılır.
+    - Havalimanı: askerî / özel / kapanmış / küçük pist sayılmaz; türü kayıtlı yolcu havalimanı varsa türü belirsiz
+      pist (ör. Bodrum-Imsık) alınmaz. Araç yolundan 1 km'den uzak yerde (ada) araçla süre yazılmaz.
+    - Ad yerine genel sözcük ("Beach", "Su birikintisi", "Gölet") ad sayılmaz; birikinti hiç gösterilmez.
+    - "En yakın araç yolu" satırındaki yol, yol listesinde ikinci kez yazılmaz.

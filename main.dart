@@ -2242,7 +2242,8 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
     l.add(Bilgi(ub, Icons.signpost_rounded, kKehribar, 'En yakın kadastro yolu',
         '${mesafe(e!['kadastroYolM'])}${e['kadastroYolTur'] == null ? '' : ' · ${e['kadastroYolTur']}'}'));
   }
-  // en yakın araç yolu (haritada) ve tapudaki durumu
+  // en yakın araç yolu (haritada) ve tapudaki durumu; aşağıdaki yol listesinde aynı yol bir daha yazılmaz
+  Map? enYakinYol;
   if (e?['durum'] != 'kadastro') {
     final yl = (a['yollar'] as List? ?? const []).whereType<Map>().toList()
       ..sort((p, q) => (sayiOku(p['m']) ?? 0).compareTo(sayiOku(q['m']) ?? 0));
@@ -2255,6 +2256,7 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
               ? ' · tapuda ${nit.isEmpty ? 'bir parselin' : '$nit parselinin'} içinden geçiyor (kadastro yolu değil)'
               : '');
       final ad = '${y0['ad'] ?? ''}';
+      enYakinYol = y0;
       l.add(Bilgi(ub, Icons.route_rounded, kMavi, 'En yakın araç yolu',
           '${mesafe(y0['m'])} · ${y0['tur']}${ad.isEmpty ? '' : ' ($ad)'}$tapu'));
     }
@@ -2269,7 +2271,7 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
   }
   // aynı yol iki satırda yazılmasın: asfalt / ana yol satırı, yol listesindeki aynı yolun tapu durumunu da taşır
   final yolListe = (a['yollar'] as List? ?? const []).whereType<Map>().take(3).toList();
-  final yazilanYol = <Map>{};
+  final yazilanYol = <Map>{if (enYakinYol != null) enYakinYol};
   String tapuDurum(dynamic kad) =>
       kad == true ? ' · kadastro yolu' : (kad == false ? ' · başka parselin içinden geçiyor' : '');
   String yolDegeri(String etiket, Map y) {
