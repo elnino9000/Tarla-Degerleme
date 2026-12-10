@@ -9,6 +9,8 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
+typedef _Oge = (Map<String, Object?>, int, List<List<(double, double)>>, int);
+
 class VektorKaro {
   static String? _sablon;
 
@@ -97,8 +99,8 @@ class VektorKaro {
   }
 
   /// Bir karonun katmanları: katman adı → [(özellikler, geometri tipi, parçalar [[(x,y)...]], kapsam)]
-  static Map<String, List<(Map<String, Object?>, int, List<List<(double, double)>>, int)>> _coz(Uint8List b) {
-    final sonuc = <String, List<(Map<String, Object?>, int, List<List<(double, double)>>, int)>>{};
+  static Map<String, List<_Oge>> _coz(Uint8List b) {
+    final sonuc = <String, List<_Oge>>{};
     for (final (f, _, lb) in _alanlar(b)) {
       if (f != 3) continue;
       final katman = _alanlar(lb as Uint8List);
@@ -219,7 +221,7 @@ class VektorKaro {
 
   static const _anaYol = {'motorway', 'trunk', 'primary', 'secondary', 'tertiary'};
 
-  static void _cevir(Map<String, List<(Map<String, Object?>, int, List<List<(double, double)>>, int)>> k, int z,
+  static void _cevir(Map<String, List<_Oge>> k, int z,
       int tx, int ty, bool sadeceAna, List<Map<String, dynamic>> sonuc, double lat0, double lon0) {
     List<Map<String, double>> noktalar(List<(double, double)> p, int kapsam) => [
           for (final (x, y) in p)
@@ -250,7 +252,7 @@ class VektorKaro {
 
     final adliSinif = <String>{};
     // yol adları / numaraları (ana yollar): aynı yolun adlı kopyası
-    for (final (o, tip, p, kp) in k['transportation_name'] ?? const []) {
+    for (final (o, tip, p, kp) in k['transportation_name'] ?? const <_Oge>[]) {
       final c = '${o['class'] ?? ''}';
       if (!_anaYol.contains(c)) continue;
       final a = ad(o), ref = o['ref'];
@@ -259,7 +261,7 @@ class VektorKaro {
       cizgi({'highway': c, if (a != null) 'name': a, if (ref != null) 'ref': '$ref'}, p, kp);
     }
     // ---- yollar ve demiryolu
-    for (final (o, tip, p, kp) in k['transportation'] ?? const []) {
+    for (final (o, tip, p, kp) in k['transportation'] ?? const <_Oge>[]) {
       final c = '${o['class'] ?? ''}';
       if (sadeceAna && !_anaYol.contains(c.replaceAll('_construction', ''))) continue;
       if (c == 'rail' || c == 'transit') {
@@ -281,7 +283,7 @@ class VektorKaro {
       }, p, kp);
     }
     // ---- yerleşimler
-    for (final (o, tip, p, kp) in k['place'] ?? const []) {
+    for (final (o, tip, p, kp) in k['place'] ?? const <_Oge>[]) {
       final a = ad(o);
       final c = '${o['class'] ?? ''}';
       if (a == null || !const {'village', 'hamlet', 'town', 'city', 'suburb', 'neighbourhood', 'quarter'}.contains(c)) {
@@ -291,12 +293,12 @@ class VektorKaro {
     }
     if (sadeceAna) return;
     // ---- su yolları ve su yüzeyleri
-    for (final (o, tip, p, kp) in k['waterway'] ?? const []) {
+    for (final (o, tip, p, kp) in k['waterway'] ?? const <_Oge>[]) {
       final c = '${o['class'] ?? ''}';
       if (!const {'river', 'stream', 'canal', 'ditch', 'drain'}.contains(c)) continue;
       cizgi({'waterway': c, if (ad(o) != null) 'name': ad(o), if (o['intermittent'] == 1) 'intermittent': 'yes'}, p, kp);
     }
-    for (final (o, tip, p, kp) in k['water'] ?? const []) {
+    for (final (o, tip, p, kp) in k['water'] ?? const <_Oge>[]) {
       final c = '${o['class'] ?? ''}';
       if (c == 'ocean' || c == 'swimming_pool') continue;
       for (final r in p) {
@@ -305,7 +307,7 @@ class VektorKaro {
       }
     }
     // ---- arazi kullanımı ve örtüsü
-    for (final (o, tip, p, kp) in k['landuse'] ?? const []) {
+    for (final (o, tip, p, kp) in k['landuse'] ?? const <_Oge>[]) {
       final c = '${o['class'] ?? ''}';
       final etiket = <String, dynamic>{
         if (const {'industrial', 'quarry', 'landfill', 'cemetery', 'military', 'commercial', 'retail', 'railway'}.contains(c))
@@ -315,7 +317,7 @@ class VektorKaro {
       if (etiket.isEmpty) continue;
       nokta(etiket, p, kp);
     }
-    for (final (o, tip, p, kp) in k['landcover'] ?? const []) {
+    for (final (o, tip, p, kp) in k['landcover'] ?? const <_Oge>[]) {
       final c = '${o['class'] ?? ''}', s = '${o['subclass'] ?? ''}';
       if (c != 'wood' && s != 'forest') continue;
       for (final r in p) {
@@ -324,7 +326,7 @@ class VektorKaro {
       }
     }
     // ---- yerler (hastane, okul, akaryakıt, market, otel...)
-    for (final (o, tip, p, kp) in k['poi'] ?? const []) {
+    for (final (o, tip, p, kp) in k['poi'] ?? const <_Oge>[]) {
       final c = '${o['class'] ?? ''}', s = '${o['subclass'] ?? ''}';
       final a = ad(o);
       final etiket = <String, dynamic>{
@@ -340,7 +342,7 @@ class VektorKaro {
       nokta(etiket, p, kp);
     }
     // ---- yapılar (sayı ve en yakın yapı için)
-    for (final (o, tip, p, kp) in k['building'] ?? const []) {
+    for (final (o, tip, p, kp) in k['building'] ?? const <_Oge>[]) {
       final pp = p.expand((e) => e).toList();
       if (pp.isEmpty) continue;
       final ort = (pp.map((e) => e.$1).reduce((a, b) => a + b) / pp.length, pp.map((e) => e.$2).reduce((a, b) => a + b) / pp.length);
@@ -348,7 +350,7 @@ class VektorKaro {
       sonuc.add({'type': 'way', 'tags': {'building': 'yes'}, 'center': {'lat': la, 'lon': lo}});
     }
     // ---- koruma alanları: parselin noktası sınırın içindeyse (Overpass'taki is_in karşılığı)
-    for (final (o, tip, p, kp) in k['park'] ?? const []) {
+    for (final (o, tip, p, kp) in k['park'] ?? const <_Oge>[]) {
       if (tip != 3) continue;
       final c0 = '${o['class'] ?? ''}';
       if (c0 == 'park' || c0.isEmpty) continue; // şehir parkı koruma alanı değildir
