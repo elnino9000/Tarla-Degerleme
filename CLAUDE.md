@@ -161,3 +161,8 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
       mahalle / köy / semt değil).
     - Coğrafi işaret: ilçe, köy ve il adıyla aranır; ilçesi kayıtlı ürün o ilçede; merkez ilçedeki parselde il adını
       taşıyan ve ilçesi yazılmamış ürünler de gösterilir (Bilecik Merkez → Bilecik Papaz Yahnisi gibi).
+    - Bağlı olduğu köyün merkezi parsele en çok 15 km kuş uçuşu uzakta olabilir; daha uzaktaki aynı adlı yer başka
+      köydür, alınmaz (Hanpaşa / Akhisar: 61 km yazıyordu). Bulunamazsa köy satırı yazılmaz.
+    - Yol uzaklığı kuş uçuşunun 2,5 katından fazlaysa satırda kuş uçuşu da yazılır (dağ / göl dolanması).
+    - Konum, hizmet ve tesis satırına dokununca Google Haritalar'da parselden oraya yol tarifi açılır (yalnızca
+      uygulamada; paylaşılan afiş görseli değişmez).

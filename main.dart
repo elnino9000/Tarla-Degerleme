@@ -2196,8 +2196,9 @@ class Bilgi {
   final Color degerRenk;
   final String? not;
   final Map? ozelYer; // kullanıcının sorguladığı yer (uygulamada silinebilir)
+  final (double, double)? hedef; // dokununca Google Haritalar'da parselden buraya yol tarifi
   const Bilgi(this.bolum, this.ikon, this.renk, this.baslik, this.deger,
-      {this.degerRenk = Colors.white, this.not, this.ozelYer});
+      {this.degerRenk = Colors.white, this.not, this.ozelYer, this.hedef});
 }
 
 const _nufusBolumu = '§nüfus';
@@ -2413,6 +2414,8 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
         ? 'köyün içinde'
         : m['yolM'] != null
             ? '${mesafe(m['yolM'])} (araçla ${sure(m['dk'])})'
+                // yol kuş uçuşunun 2,5 katından uzunsa (dağ, göl, köprü yok) kuş uçuşu da yazılır
+                '${(sayiOku(m['kusM']) ?? 0) > 500 && (sayiOku(m['yolM']) ?? 0) > 2.5 * (sayiOku(m['kusM']) ?? 1e12) ? ' · kuş uçuşu ${mesafe(m['kusM'])}' : ''}'
             : '${mesafe(m['kusM'])} kuş uçuşu';
     final yil = int.tryParse('${n?['yil'] ?? ''}');
     final nufus = n == null
@@ -2456,6 +2459,9 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
           : '${m['ad']}',
       '$uz$nufus${ne.isEmpty ? '' : ' · $ne'}',
       ozelYer: grup == 'ozel' ? m as Map : null,
+      hedef: koyIcinde || sayiOku(m['lat']) == null || sayiOku(m['lon']) == null
+          ? null
+          : (sayiOku(m['lat'])!, sayiOku(m['lon'])!),
     )));
   }
   final gd = a['golDeniz'] as Map?;
@@ -2556,7 +2562,8 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
       if (varolanTur.contains('${x['tur']}')) continue;
       l.add(Bilgi(bolum, hizmetIkon[x['tur']] ?? Icons.factory_rounded, grup == 'hizmet' ? kYesil : kMor,
           '${x['tur']}',
-          '${mesafe((sayiOku(x['km']) ?? 0) * 1000)}${ad.isEmpty ? '' : ' · $ad'}${x['sahip'] == null ? '' : ' (${x['sahip']})'}'));
+          '${mesafe((sayiOku(x['km']) ?? 0) * 1000)}${ad.isEmpty ? '' : ' · $ad'}${x['sahip'] == null ? '' : ' (${x['sahip']})'}',
+          hedef: sayiOku(x['lat']) == null || sayiOku(x['lon']) == null ? null : (sayiOku(x['lat'])!, sayiOku(x['lon'])!)));
     }
   }
 
@@ -2688,7 +2695,7 @@ class _BilgiListesi extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final a = analiz ?? const <String, dynamic>{};
-    final (ozet, icerik, mevki) = afisBolumleri(kayit, p, a, onSorgula: onSorgula, onSil: onSil);
+    final (ozet, icerik, mevki) = afisBolumleri(kayit, p, a, onSorgula: onSorgula, onSil: onSil, uygulama: true);
     final nufus = a['koyNufus'] as Map?;
     // afişle aynı düzen; telefonda rahat okunsun diye yazılar biraz büyük
     return MediaQuery(
@@ -4682,7 +4689,19 @@ Widget _siraliSatir(int no, IconData ikon, Color renk, String ad, String? alt, S
       ]),
     );
 
-Widget _afisKonum(List<Bilgi> l, {void Function(Map)? onSil}) {
+/// Parselden bir yere Google Haritalar yol tarifi (yalnızca bağlantı açar; uygulamaya ek yük yok)
+Future<void> yolTarifiAc((double, double) parsel, (double, double) hedef) async {
+  final u = Uri.parse('https://www.google.com/maps/dir/?api=1'
+      '&origin=${parsel.$1.toStringAsFixed(6)},${parsel.$2.toStringAsFixed(6)}'
+      '&destination=${hedef.$1.toStringAsFixed(6)},${hedef.$2.toStringAsFixed(6)}&travelmode=driving');
+  await launchUrl(u, mode: LaunchMode.externalApplication);
+}
+
+Widget _dokunYol(Widget w, Bilgi b, (double, double)? parsel) => parsel == null || b.hedef == null
+    ? w
+    : GestureDetector(behavior: HitTestBehavior.opaque, onTap: () => yolTarifiAc(parsel, b.hedef!), child: w);
+
+Widget _afisKonum(List<Bilgi> l, {void Function(Map)? onSil, (double, double)? parsel}) {
   Color renk(Bilgi b) {
     if (b.renk == kSoluk) return kSoluk;
     if (b.ikon == Icons.sailing_rounded || b.ikon == Icons.water_rounded) return _afisSu;
@@ -4708,7 +4727,7 @@ Widget _afisKonum(List<Bilgi> l, {void Function(Map)? onSil}) {
           ayr = ayr.substring(arac.end).trim();
         }
         if (ayr.startsWith('·')) ayr = ayr.substring(1).trim();
-        return _siraliSatir(i + 1, b.ikon, r, b.baslik, ayr, uz, sure,
+        return _dokunYol(_siraliSatir(i + 1, b.ikon, r, b.baslik, ayr, uz, sure,
             son: b.ozelYer != null && onSil != null
                 ? GestureDetector(
                     onTap: () => onSil(b.ozelYer!),
@@ -4717,7 +4736,7 @@ Widget _afisKonum(List<Bilgi> l, {void Function(Map)? onSil}) {
                       child: Icon(Icons.close_rounded, color: kSoluk, size: 18),
                     ),
                   )
-                : null);
+                : null), b, parsel);
       }(),
   ]);
 }
@@ -4757,9 +4776,18 @@ Widget _afisSatir(Bilgi b) => Padding(
 /// Afiş ve uygulama aynı düzeni kullanır: üstte özet şeridi, altında bölümler.
 /// [onSorgula] / [onSil] yalnızca uygulamada verilir (uzaklık sorgulama düğmesi, eklenen yeri silme).
 (Widget?, List<Widget>, String?) afisBolumleri(Kayit k, Map<String, dynamic> p, Map a,
-    {VoidCallback? onSorgula, void Function(Map)? onSil}) {
+    {VoidCallback? onSorgula, void Function(Map)? onSil, bool uygulama = false}) {
     // uygulamadaki listenin aynısı: her satır afişte bir yere yerleşir, hiçbiri atlanmaz
   final tum = bilgiListesi(k, p, a);
+  // satıra dokununca yol tarifi yalnızca uygulamada (paylaşılan afiş görseli değişmez)
+  (double, double)? yolParsel;
+  if (uygulama) {
+    final nk = halkalar(k.veri['geometry']).expand((r) => r).toList();
+    if (nk.isNotEmpty) {
+      yolParsel = (nk.map((e) => e.latitude).reduce((x, y) => x + y) / nk.length,
+          nk.map((e) => e.longitude).reduce((x, y) => x + y) / nk.length);
+    }
+  }
     final ozet = <(String, String, String, String?, Color)>[];
     String? mevki;
     final uyarilar = <Bilgi>[], konum = <Bilgi>[];
@@ -4825,7 +4853,7 @@ Widget _afisSatir(Bilgi b) => Padding(
         for (final b in bl.$2) _afisSatir(b),
       ],
       if (nufusVar && nSeri.length >= 2) _afisNufus(nSeri, sira: nufusSirasiYazi(a)),
-      if (konum.isNotEmpty) _afisKonum(konum, onSil: onSil),
+      if (konum.isNotEmpty) _afisKonum(konum, onSil: onSil, parsel: yolParsel),
       if (onSorgula != null && a['bitti'] == true) ...[
         if (konum.isEmpty) _afisBaslik('Konum ve uzaklıklar'),
         Padding(
@@ -4841,7 +4869,7 @@ Widget _afisSatir(Bilgi b) => Padding(
       for (final bl in digerBolumler.where((x) => x.$1 != 'Ulaşım')) ...[
         _afisBaslik(bl.$1),
         if (bl.$1.startsWith('Yakındaki hizmetler') || bl.$1.startsWith('Yakındaki tesisler'))
-          _afisHizmetIzgarasi(bl.$2, tesis: bl.$1.startsWith('Yakındaki tesisler'))
+          _afisHizmetIzgarasi(bl.$2, tesis: bl.$1.startsWith('Yakındaki tesisler'), parsel: yolParsel)
         else
           for (final b in bl.$2) _afisSatir(b),
       ],
@@ -5988,7 +6016,7 @@ const _hizmetRengi = {
   'Üniversite': Color(0xFFB57BFF),
 };
 
-Widget _afisHizmetIzgarasi(List<Bilgi> l, {bool tesis = false}) {
+Widget _afisHizmetIzgarasi(List<Bilgi> l, {bool tesis = false, (double, double)? parsel}) {
   return Padding(
     padding: const EdgeInsets.only(top: 2, bottom: 4),
     child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -5999,7 +6027,7 @@ Widget _afisHizmetIzgarasi(List<Bilgi> l, {bool tesis = false}) {
           final uzak = j < 0 ? b.deger : b.deger.substring(0, j);
           final yer = j < 0 ? null : b.deger.substring(j + 3);
           final renk = tesis ? const Color(0xFFFF7A85) : (_hizmetRengi[b.baslik] ?? kYesil);
-          return _siraliSatir(i + 1, b.ikon, renk, b.baslik, yer, uzak, null, tesis: tesis);
+          return _dokunYol(_siraliSatir(i + 1, b.ikon, renk, b.baslik, yer, uzak, null, tesis: tesis), b, parsel);
         }(),
     ]),
   );

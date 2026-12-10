@@ -2007,9 +2007,12 @@ class Analiz {
     }
 
     const tumYer = {'village', 'hamlet', 'neighbourhood', 'suburb', 'quarter', 'town', 'city'};
-    var koy = adla(mahalleAd, tumYer, 30000);
+    // Parselin tapuda bağlı olduğu köyün merkezi parsele en çok 15 km kuş uçuşu uzakta olabilir. Daha uzaktaki
+    // aynı adlı yer başka bir köydür (Hanpaşa / Akhisar kontrolü: 61 km yazıyordu). Bulunamazsa satır yazılmaz.
+    const koyEnFazla = 15000.0;
+    var koy = adla(mahalleAd, tumYer, koyEnFazla);
     final ikinciAd = adParantez(mahalleAd);
-    if (koy == null && ikinciAd != null) koy = adla(ikinciAd, tumYer, 30000);
+    if (koy == null && ikinciAd != null) koy = adla(ikinciAd, tumYer, koyEnFazla);
     for (final q in [
       '$mahalleAd, $ilceAd, $ilAd',
       '${adSade(mahalleAd)}, $ilceAd, $ilAd',
@@ -2017,7 +2020,7 @@ class Analiz {
       '${adSade(mahalleAd)}, $ilceAd',
     ]) {
       if (koy != null) break;
-      final n = await adresle(q, 40000);
+      final n = await adresle(q, koyEnFazla);
       // adres servisi başka bir yeri verirse kullanma: adı eşleşmeli
       if (n != null &&
           (_ayniAd('${n['ad']}', mahalleAd) || (ikinciAd != null && _ayniAd('${n['ad']}', ikinciAd)))) {
@@ -3966,6 +3969,8 @@ out center qt;
           'grup': g.$1,
           'tur': g.$2,
           'km': km,
+          'lat': la,
+          'lon': lo,
           'ad': '${t['name:tr'] ?? t['name'] ?? ''}',
           if (_sahiplik(t) != null) 'sahip': _sahiplik(t),
         };
