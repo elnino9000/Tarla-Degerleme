@@ -26,6 +26,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'analiz.dart';
 import 'gorunum3b.dart';
+import 'ilerleme.dart';
 import 'koy_ozeti.dart';
 
 void main() {
@@ -1071,7 +1072,7 @@ class _AnaSayfaState extends State<AnaSayfa> {
               alignment: Alignment.center,
               child: _Kart(
                 child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  const CircularProgressIndicator(color: kYesil),
+                  const SizedBox(width: 240, child: IlerlemeCubugu()),
                   const SizedBox(height: 16),
                   Text(_durum ?? 'Bekle...',
                       style: const TextStyle(
@@ -1214,6 +1215,7 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
 
   bool _calisiyor = false;
   String? _durum;
+  double? _oran;
   int _sn = 0;
   Timer? _saat;
   List<Emsal> _emsaller = [];
@@ -1253,6 +1255,7 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
     final eski = Map<String, dynamic>.from(k.analiz!);
     setState(() {
       _calisiyor = true;
+      _oran = 0;
       _durum = 'Eksik kalan bilgiler yeniden soruluyor...';
     });
     try {
@@ -1267,6 +1270,9 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
         onBakis: true,
         durum: (d) {
           if (mounted) setState(() => _durum = d);
+        },
+        ilerleme: (o) {
+          if (mounted) setState(() => _oran = o);
         },
       );
       if (TkgmNokta.durdu) return;
@@ -1331,6 +1337,7 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
     });
     setState(() {
       _calisiyor = true;
+      _oran = 0;
       _durum = 'Analiz başlıyor...';
     });
     ArkaPlan.baslat('${k.mahalleYazi} · ${adaParselYazi(k.ada, k.parsel)}');
@@ -1368,6 +1375,9 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
         },
         durum: (s) {
           if (mounted) setState(() => _durum = s);
+        },
+        ilerleme: (o) {
+          if (mounted) setState(() => _oran = o);
         },
       );
     } catch (e) {
@@ -1670,7 +1680,7 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
               ),
             ]),
           bosluk,
-          if (_calisiyor) ...[_IlerlemeKarti(durum: '${_durum ?? 'Analiz ediliyor...'}  ($_sn sn)'), bosluk],
+          if (_calisiyor) ...[_IlerlemeKarti(durum: _durum ?? 'Analiz ediliyor...', oran: _oran, sn: _sn), bosluk],
           if (!_calisiyor && a?['onBakis'] == true) ...[
             _KucukDugme(
               yazi: 'Tam analiz yap',
@@ -1699,6 +1709,7 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
                     ekler: a == null ? const [] : _katmanlar(a)))),
           ),
           bosluk,
+          if (!_calisiyor && a?['sureler'] is Map) ...[_SureKarti(a!['sureler'] as Map), bosluk],
         ],
       ),
     );
@@ -3151,29 +3162,107 @@ class _Baslik extends StatelessWidget {
 }
 
 class _IlerlemeKarti extends StatelessWidget {
-  final String? durum;
-  const _IlerlemeKarti({required this.durum});
+  final String durum;
+  final double? oran;
+  final int sn;
+  const _IlerlemeKarti({required this.durum, required this.oran, required this.sn});
   @override
   Widget build(BuildContext context) {
+    final sure = sn >= 60 ? '${sn ~/ 60} dk ${sn % 60} sn' : '$sn sn';
     return _Kart(
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
-          const SizedBox(
-              width: 26,
-              height: 26,
-              child: CircularProgressIndicator(color: kYesil, strokeWidth: 3)),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Text(durum ?? 'Analiz ediliyor...',
-                style: const TextStyle(
-                    fontSize: 16, fontWeight: FontWeight.w800, color: Colors.white)),
+          const Icon(Icons.travel_explore_rounded, color: kYesil, size: 26),
+          const SizedBox(width: 10),
+          const Expanded(
+            child: Text('Analiz yapılıyor',
+                style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: Colors.white)),
           ),
+          Text(sure, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: kSoluk)),
         ]),
-        const SizedBox(height: 8),
-        const Text(
-            'Tapu Kadastro sunucusunu yormamak için sorgular aralıklı yapılır; 1 dakika kadar sürebilir.',
-            style: TextStyle(fontSize: 13, color: kSoluk, fontWeight: FontWeight.w700)),
+        const SizedBox(height: 14),
+        IlerlemeCubugu(oran: oran),
+        const SizedBox(height: 4),
+        Text(durum, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: Colors.white)),
       ]),
+    );
+  }
+}
+
+/// Analizin hangi adımı ne kadar sürdü (yavaşlığın nereden geldiğini görmek için; afişe girmez).
+class _SureKarti extends StatelessWidget {
+  final Map sureler;
+  const _SureKarti(this.sureler);
+  static const _adlar = {
+    'harita': 'Harita (yollar, dereler, çevre)',
+    'bolge': 'Bölge haritası (köyler, merkezler)',
+    'egim': 'Eğim',
+    'tkgmKenarCevre': 'Tapu: kenarlar ve çevre parseller',
+    'deger': 'Yakındaki projeler',
+    'onemliYerler': 'Hizmetler ve tesisler',
+    'gecmisUydu': 'Eski uydu görüntüleri',
+    'golDeniz': 'Göl, baraj, deniz',
+    'merkezAdres': 'İl, ilçe, köy merkezleri',
+    'yakinIlceler': 'Yakındaki ilçeler',
+    'rota': 'Yol süreleri',
+    'koyHatti': 'Tapu: köye doğru ölçüm',
+    'nufusTuik': 'Köy nüfusu',
+    'ilceNufus': 'İlçe nüfusu',
+    'nufus': 'Köy nüfusu (yedek)',
+    'cevreDuzeniPlani': 'Çevre düzeni planı',
+  };
+  static String _yaz(int sn) => sn >= 60 ? '${sn ~/ 60} dk ${sn % 60} sn' : '$sn sn';
+  @override
+  Widget build(BuildContext context) {
+    final toplam = (sureler['toplam'] as num?)?.toInt();
+    final satirlar = [
+      for (final e in sureler.entries)
+        if (_adlar.containsKey(e.key) && e.value is num) (_adlar[e.key]!, (e.value as num).toInt())
+    ]..sort((a, b) => b.$2.compareTo(a.$2));
+    if (toplam == null || satirlar.isEmpty) return const SizedBox.shrink();
+    final enUzun = satirlar.first.$2 == 0 ? 1 : satirlar.first.$2;
+    return _Kart(
+      child: Theme(
+        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+        child: ExpansionTile(
+          tilePadding: EdgeInsets.zero,
+          childrenPadding: EdgeInsets.zero,
+          iconColor: Colors.white,
+          collapsedIconColor: kSoluk,
+          leading: const _Simge(Icons.timer_rounded, kMavi, boy: 34),
+          title: Text('Analiz süresi: ${_yaz(toplam)}',
+              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: Colors.white)),
+          subtitle: Text('Tapu sorgusu: ${sureler['tkgmSorgu'] ?? 0}',
+              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: kSoluk)),
+          children: [
+            const SizedBox(height: 6),
+            for (final (ad, sn) in satirlar)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  Row(children: [
+                    Expanded(
+                        child: Text(ad,
+                            style: const TextStyle(
+                                fontSize: 15, fontWeight: FontWeight.w800, color: Colors.white))),
+                    Text(_yaz(sn),
+                        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: kSoluk)),
+                  ]),
+                  const SizedBox(height: 4),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(4),
+                    child: LinearProgressIndicator(
+                      value: sn / enUzun,
+                      minHeight: 6,
+                      backgroundColor: kYuzey2,
+                      color: sn / enUzun > 0.6 ? kKehribar : kMavi,
+                    ),
+                  ),
+                ]),
+              ),
+          ],
+        ),
+      ),
     );
   }
 }

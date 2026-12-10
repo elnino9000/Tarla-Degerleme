@@ -20,6 +20,8 @@ import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'ilerleme.dart';
+
 import 'analiz.dart';
 import 'main.dart' show ArkaPlan;
 
@@ -2041,15 +2043,7 @@ class _KoyOzetiSayfasiState extends State<KoyOzetiSayfasi> {
           ),
         ]),
         const SizedBox(height: 10),
-        ClipRRect(
-          borderRadius: BorderRadius.circular(6),
-          child: LinearProgressIndicator(
-            value: toplam == 0 ? null : biten / toplam,
-            minHeight: 7,
-            backgroundColor: const Color(0xFF1C2244),
-            color: const Color(0xFF2EE6A6),
-          ),
-        ),
+        IlerlemeCubugu(oran: toplam == 0 ? null : biten / toplam),
         const SizedBox(height: 10),
         const Text('Uygulamadan çıkabilirsin, tarama arka planda sürer.',
             style: TextStyle(color: Color(0xFFA3AAD6), fontWeight: FontWeight.w800, fontSize: 14)),

@@ -630,6 +630,7 @@ class Analiz {
     bool onBakis = false,
     DurumBildir? durum,
     void Function(Map<String, dynamic>)? ara,
+    void Function(double)? ilerleme,
   }) async {
     final s = <String, dynamic>{
       'surum': 44,
@@ -666,12 +667,33 @@ class Analiz {
     final saat = Stopwatch()..start();
     final sureler = <String, int>{};
     s['sureler'] = sureler;
+    // ilerleme: gerçekten biten işlerin oranı + harcanan tapu sorgusu oranı (tahmini süre yok); geri gitmez
+    const beklenen = {
+      'harita', 'bolge', 'egim', 'tkgmKenarCevre', 'deger', 'onemliYerler', 'gecmisUydu', 'golDeniz',
+      'merkezAdres', 'yakinIlceler', 'rota', 'cevreDuzeniPlani', 'nufusTuik', 'ilceNufus',
+    };
+    final biten = <String>{};
+    var sonOran = 0.0;
+    void oranBildir() {
+      if (ilerleme == null) return;
+      final tkButce = onBakis ? 3 : TkgmNokta.butce;
+      final tk = (TkgmNokta.sorguSayisi / tkButce).clamp(0.0, 1.0);
+      final o = ((biten.length + tk * 6) / (beklenen.length + 6)).clamp(0.0, 0.98);
+      if (o > sonOran) {
+        sonOran = o;
+        ilerleme(o);
+      }
+    }
+
+    final oranSaati = Timer.periodic(const Duration(milliseconds: 700), (_) => oranBildir());
     Future<T> olc<T>(String ad, Future<T> f) async {
       final bas = saat.elapsedMilliseconds;
       try {
         return await f;
       } finally {
         sureler[ad] = ((saat.elapsedMilliseconds - bas) / 1000).round();
+        if (beklenen.contains(ad)) biten.add(ad);
+        oranBildir();
       }
     }
 
@@ -680,10 +702,30 @@ class Analiz {
     // ---- aynı anda başlayan işler
     // sorgular sunucuya 40 sn süre veriyor: uygulama da cevabı en az o kadar bekler (önceden 15 sn'de kesiliyordu)
     // harita sunucuları hiç yanıt vermezse yedek: OpenFreeMap vektör karoları (aynı OpenStreetMap verisi)
+    // karolar en baştan aynı anda indirilir: harita sunucuları pes ederse ayrıca beklenmez
+    final fKaro = VektorKaro.ogeler(lat0, lon0).then<List<Map<String, dynamic>>?>((v) => v, onError: (Object e) {
+      teshis['karoHata'] = '$e';
+      return null;
+    });
     final fOsm = olc('harita', _overpassGetir(_sorgu(lat0, lon0), sn: 55).catchError((Object e) async {
-      teshis['haritaYedek'] = 'vektör karo: $e';
-      return <dynamic>[...await VektorKaro.ogeler(lat0, lon0)];
+      final k = await fKaro;
+      if (k == null) throw e;
+      teshis['haritaYedek'] = 'vektör karo (harita sunucuları: $e)';
+      return <dynamic>[...k];
     }));
+    // merkezlere bağlı olmayan resmi sorgular da en baştan başlar (sırayla beklenmez)
+    final fPlan = olc('cevreDuzeniPlani', _cevreDuzeniPlani(ilAd, lat0, lon0))
+        .then<List<Map<String, dynamic>>?>((v) => v, onError: (Object e) {
+      teshis['planHata'] = '$e';
+      return null;
+    });
+    final fKoyTuik = olc('nufusTuik', _nufusTuik(ilAd, ilceAd, mahalleAd)).then<Map<String, dynamic>?>(
+        (v) => v, onError: (Object e) {
+      teshis['nufusTuikHata'] = '$e';
+      return null;
+    });
+    final fIlceTuik = olc('ilceNufus', _ilceNufusTuik(ilAd, ilceAd)).then<Map<String, dynamic>?>(
+        (v) => v, onError: (Object e) => null);
     final fBolge = olc('bolge', _overpassGetir(_bolgeSorgu(lat0, lon0), sn: 55));
     final fEgim = olc('egim', _egim(y, parsel, googleAnahtar));
     final fTkgm = olc('tkgmKenarCevre',
@@ -1233,11 +1275,7 @@ class Analiz {
       }
 
       // önce TÜİK ADNKS (en güncel yıl), yoksa eski kaynaklar
-      try {
-        s['koyNufus'] = await olc('nufusTuik', _nufusTuik(ilAd, ilceAd, mahalleAd));
-      } catch (e) {
-        teshis['nufusTuikHata'] = '$e';
-      }
+      s['koyNufus'] = await fKoyTuik;
       if (s['koyNufus'] == null) try {
         s['koyNufus'] = await olc('nufus', _nufus(
             koy.isNotEmpty ? koy.first['wikidata'] as String? : null, mahalleAd, ilceAd));
@@ -1247,7 +1285,7 @@ class Analiz {
       s['koyNufus'] ??= haritaNufus(koy.isNotEmpty ? koy.first : null);
       s['ilceNufus'] = haritaNufus(ilce.isNotEmpty ? ilce.first : null);
       try {
-        final t = await _ilceNufusTuik(ilAd, ilceAd);
+        final t = await fIlceTuik;
         if (t != null) {
           final liste = t.remove('liste') as Map<String, List<List<dynamic>>>;
           s['ilceNufus'] = t;
@@ -1315,12 +1353,8 @@ class Analiz {
             ilce.isNotEmpty ? ilce.first['wikidata'] as String? : null, ilceAd, ilAd);
       } catch (_) {}
       // resmi çevre düzeni planı: parselin noktasındaki plan kararı (sit ise sit satırında da)
-      try {
-        final plan = await olc('cevreDuzeniPlani', _cevreDuzeniPlani(ilAd, lat0, lon0));
-        if (plan.isNotEmpty) s['plan'] = plan;
-      } catch (e) {
-        teshis['planHata'] = '$e';
-      }
+      final plan = await fPlan;
+      if (plan != null && plan.isNotEmpty) s['plan'] = plan;
       yayinla();
     }();
 
@@ -1562,6 +1596,8 @@ class Analiz {
     final gu = await fGecmis;
     if (gu != null) s['gecmisUydu'] = gu;
     _uyarilar(s);
+    oranSaati.cancel();
+    ilerleme?.call(1);
     sureler['toplam'] = (saat.elapsedMilliseconds / 1000).round();
     sureler['tkgmSorgu'] = TkgmNokta.sorguSayisi;
     teshis['tkgmAsama'] = Map<String, int>.from(TkgmNokta.asamaSayac);
@@ -2843,7 +2879,68 @@ out qt;
   static Future<List> overpassSorgu(String sorgu, {int sn = 15}) => _overpassGetir(sorgu, sn: sn);
   static double kmArasi(double a1, double o1, double a2, double o2) => _kmArasi(a1, o1, a2, o2);
 
+  // ---- harita cevabı önbelleği: aynı sorgu (aynı yer) 7 gün içinde yeniden sorulmaz; yalnızca dolu cevaplar saklanır.
+  // Ön bakıştan sonra "Tam analiz", eksik tamamlama ve Köy Özeti aynı harita bilgisini sunucuları beklemeden alır.
+  static final _osmBellek = <String, (DateTime, List)>{};
+  static const _osmOmur = Duration(days: 7);
+
+  static String _ozet(String metin) {
+    var a = 0x811c9dc5, b = 0x01000193 ^ 0x5bd1e995;
+    for (final c in utf8.encode(metin)) {
+      a = ((a ^ c) * 0x01000193) & 0xffffffff;
+      b = ((b ^ c) * 0x01000193 + 7) & 0xffffffff;
+    }
+    return '${a.toRadixString(16)}${b.toRadixString(16)}${metin.length}';
+  }
+
+  static Future<Directory?> _osmKlasor() async {
+    try {
+      final d = Directory('${(await getApplicationSupportDirectory()).path}/harita_onbellek');
+      if (!await d.exists()) await d.create(recursive: true);
+      return d;
+    } catch (_) {
+      return null;
+    }
+  }
+
   static Future<List> _overpassGetir(String sorgu, {int sn = 15}) async {
+    final a = _ozet(sorgu);
+    final m = _osmBellek[a];
+    if (m != null && DateTime.now().difference(m.$1) < _osmOmur) return m.$2;
+    final d = await _osmKlasor();
+    if (d != null) {
+      try {
+        final f = File('${d.path}/$a.json');
+        if (await f.exists()) {
+          final zaman = await f.lastModified();
+          if (DateTime.now().difference(zaman) < _osmOmur) {
+            final l = jsonDecode(await f.readAsString()) as List;
+            _osmBellek[a] = (zaman, l);
+            return l;
+          }
+          await f.delete();
+        }
+      } catch (_) {}
+    }
+    final l = await _overpassAg(sorgu, sn: sn);
+    if (l.isNotEmpty) {
+      _osmBellek[a] = (DateTime.now(), l);
+      if (d != null) {
+        () async {
+          try {
+            await File('${d.path}/$a.json').writeAsString(jsonEncode(l));
+            // eskiyen dosyalar silinir
+            await for (final e in d.list()) {
+              if (e is File && DateTime.now().difference(await e.lastModified()) > _osmOmur) await e.delete();
+            }
+          } catch (_) {}
+        }();
+      }
+    }
+    return l;
+  }
+
+  static Future<List> _overpassAg(String sorgu, {int sn = 15}) async {
     // İlk iki sunucu aynı anda sorulur. Dolu ilk cevap kullanılır; BOŞ cevap tek sunucudan gelirse kabul edilmez,
     // ikinci sunucunun cevabı beklenir (bazı yedek sunucular eksik veriyle boş dönebiliyor). İkisi de olmazsa yedek
     // sunucular sırayla denenir; hepsi olmazsa 3 sn sonra bir tur daha.

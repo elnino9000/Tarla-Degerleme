@@ -82,7 +82,10 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
     boş cevap ikinci sunucuyla teyit edilir. Ana harita sorgusu hiç gelmezse OpenFreeMap vektör karoları (aynı
     OpenStreetMap verisi: yollar, dereler, göller, köyler, yerler, sanayi / ocak / orman alanları, koruma alanları;
     elektrik ve boru hatları bu kaynakta yoktur). Hizmet / tesis sorguları gelmezse Photon adres aramasında adıyla arama.
-    Uzun bekleme kabul edilir (kullanıcı: eksiksiz tarama öncelikli). Yol süresi: iki yol tarifi sunucusu.
+    Uzun bekleme kabul edilir (kullanıcı: eksiksiz tarama öncelikli).
+    Hız (bilgi kaybetmeden): harita karoları ana sorguyla aynı anda iner; plan / nüfus sorguları en baştan başlar;
+    dolu harita cevapları 7 gün saklanır (ön bakış → tam analiz, eksik tamamlama, Köy Özeti yeniden sormaz).
+    Yükleme çubuğu yalnızca gerçekten biten işlerin oranıyla dolar; parsel sayfasının altında adım adım analiz süresi. Yol süresi: iki yol tarifi sunucusu.
     Adres: Nominatim → Photon. Yükseklik: Google → OpenTopoData → Open-Meteo. İklim: Open-Meteo → NASA POWER.
     Nüfus: TÜİK (nufusune) → Wikidata (yıllık seri) → harita etiketi. Haberler: Google Haberler → Bing Haberler.
     Uydu karosu: Esri → Google. Sayfa isteklerinde geçici sunucu hatası bir kez daha denenir.
