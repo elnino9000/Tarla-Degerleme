@@ -94,3 +94,15 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
     Harita sorguları sunucuya verilen süre kadar beklenir (ana sorgu 55 sn). Yer adları karşılaştırılırken boşluk,
     tire, Türkçe harf ve "köyü / mahallesi" eki farkı sayılmaz. Karşılaştırma tablosunda bilgisi olmayan hücre "—",
     hiçbir parselde bilgisi olmayan satır gösterilmez.
+16. **Kontrolden çıkan dersler (Kızıldağ / Manavgat kontrolü, Aralık 2026) — tüm parseller için geçerli:**
+    - Otoyol çıkışı yalnızca trafiğe AÇIK otoyolun (highway=motorway / motorway_link) üzerindeki kavşaksa yazılır;
+      yapımı süren otoyolun kavşağı konumda "çıkış" diye yazılmaz (projelerde "yapımı süren" olarak kalır).
+    - Haritada Türkçe adı (name:tr) işli olmayıp yabancı adla kayıtlı yerlere Wikidata'daki Türkçe ad yazılır.
+    - Tapudaki köy adı Türkçe harf hatalıysa (ı/i, ör. "Kizildağ") ve haritadaki köy kaydı aynı adın doğru
+      yazılışıysa ekranda o yazılır; başka türlü ad değiştirilmez.
+    - Su adlarında "Baraji" → "Barajı", "X Barajı Gölü" → "X Barajı".
+    - Aynı yol / aynı proje iki satırda yazılmaz: asfalt / ana yol satırı yol listesindeki aynı yolun tapu durumunu
+      taşır; projelerde aynı adlı parçalar, adlı parçanın 1 km içindeki adsız parçaları ve aynı yolun kavşak kolları
+      (en yakını kalır) tek satıra iner. Satırın değeri etiketini tekrar etmez ("Asfalt yol · Asfalt yol" olmaz).
+    - Köy Özeti sayfadan bağımsız sürer (sayfa kapansa / uygulamadan çıkılsa da), kartlar kaynak bittikçe görünür,
+      biten özet telefonda 24 saat saklanır.
