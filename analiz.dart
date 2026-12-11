@@ -3771,7 +3771,7 @@ out geom($bb) qt;
                     },
                     body: jsonEncode({
                       'includedTypes': [gt],
-                      'maxResultCount': 3,
+                      'maxResultCount': 6,
                       'rankPreference': 'DISTANCE',
                       'languageCode': 'tr',
                       'locationRestriction': {
@@ -3801,6 +3801,7 @@ out geom($bb) qt;
                 'lat': (yer['latitude'] as num).toDouble(),
                 'lon': (yer['longitude'] as num).toDouble(),
                 'tags': {'name': ad, k: v},
+                'kaynak': 'google',
               });
             }
           } catch (_) {}
@@ -3928,6 +3929,14 @@ out geom($bb) qt;
       }
     }
 
+    // ÜÇ BAĞIMSIZ KAYNAK (kullanıcı isteği): harita (OpenStreetMap) + Overture (Meta / Microsoft / Foursquare) +
+    // Google Haritalar her zaman birlikte sorulur. Bir yer ancak en az İKİ kaynakta aynı türle, birbirine yakın
+    // konumda çıkarsa yazılır (aşağıda "doğrulama").
+    final fBagimsiz = Future.wait<List>([
+      OvertureYer.hizmetler(lat, lon, km: 12)
+          .then<List>((v) => [for (final x in v) {...x, 'kaynak': 'overture'}], onError: (Object _) => <dynamic>[]),
+      _googleHizmet(lat, lon, googleAnahtar).catchError((Object _) => <dynamic>[]),
+    ]);
     final sonuclar = await Future.wait([
       // 1) hizmetler: haritadaki etiketlerden
       dene(() => _overpassGetir('''
@@ -3979,17 +3988,19 @@ nwr[name~"${_adDesenSunucu()}",i][!highway][!"addr:street"][!place][!waterway][!
 out center qt;
 ''', sn: 70)),
     ]);
-    final el = [...sonuclar[0], ...sonuclar[1], ...sonuclar[2]];
-    // harita sunucularının hepsi yanıt vermediyse: yedek arama (adıyla, 30 km)
-    // hizmet sorgusu tek başına düşse bile (hastane, okul, market...) yedek aramaya geçilir
+    final el = [
+      for (final x in [...sonuclar[0], ...sonuclar[1], ...sonuclar[2]])
+        if (x is Map) {...x, 'kaynak': 'osm'}
+    ];
+    final bagimsiz = await fBagimsiz;
+    final overtureGeldi = bagimsiz[0].isNotEmpty, googleGeldi = bagimsiz[1].isNotEmpty;
+    el.addAll([...bagimsiz[0], ...bagimsiz[1]]);
+    // harita sunucularının hepsi yanıt vermediyse: haritanın kendi yedekleri (aynı OpenStreetMap verisi)
     if (basarisiz >= 2 || dusen.contains(0)) {
-      // dört yedek aynı anda: adıyla arama (Photon), Google Haritalar yer araması, OpenFreeMap karoları, Overture Maps
       final yedekler = await Future.wait<List>([
-        photonYakin(photonHizmetTesis, lat, lon, 30).catchError((Object _) => <dynamic>[]),
-        _googleHizmet(lat, lon, googleAnahtar).catchError((Object _) => <dynamic>[]),
-        _karoHizmet(lat, lon),
-        // Overture Maps (Meta / Microsoft / Foursquare işletme kayıtları, anahtarsız) — 10 km
-        OvertureYer.hizmetler(lat, lon, km: 10).then<List>((v) => v, onError: (Object _) => <dynamic>[]),
+        photonYakin(photonHizmetTesis, lat, lon, 30)
+            .then<List>((v) => [for (final x in v) if (x is Map) {...x, 'kaynak': 'osm'}], onError: (Object _) => <dynamic>[]),
+        _karoHizmet(lat, lon).then<List>((v) => [for (final x in v) if (x is Map) {...x, 'kaynak': 'osm'}]),
       ]);
       final yedek = [for (final l in yedekler) ...l];
       el.addAll(yedek);
@@ -3998,7 +4009,8 @@ out center qt;
         throw Exception('hizmet kaynakları yanıt vermedi');
       }
     }
-    final yedektenHizmet = dusen.contains(0);
+    // ikiden az kaynak yanıt verdiyse doğrulama yapılamaz: sonuç eksik sayılır, parsel açılınca yeniden sorulur
+    final yedektenHizmet = dusen.contains(0) || !overtureGeldi || (!googleGeldi && googleAnahtar != null && googleAnahtar.trim().isNotEmpty);
     (String, String)? tur(Map t) {
       final am = t['amenity'], ad = trKucuk('${t['name:tr'] ?? t['name'] ?? ''}');
       if (am == 'hospital' || t['healthcare'] == 'hospital') {
@@ -4102,6 +4114,7 @@ out center qt;
     }
 
     final adaylar = <(Map<String, dynamic>, (String, String), double, double)>[];
+    final kaynakOf = <int, String>{};
     for (final e in el) {
       if (e is! Map) continue;
       final t = e['tags'] is Map ? Map<String, dynamic>.from(e['tags']) : <String, dynamic>{};
@@ -4110,7 +4123,42 @@ out center qt;
       final la = (e['lat'] ?? (e['center'] is Map ? e['center']['lat'] : null)) as num?;
       final lo = (e['lon'] ?? (e['center'] is Map ? e['center']['lon'] : null)) as num?;
       if (la == null || lo == null) continue;
+      kaynakOf[adaylar.length] = '${e['kaynak'] ?? 'osm'}';
       adaylar.add((t, g, la.toDouble(), lo.toDouble()));
+    }
+    // DOĞRULAMA: aday, BAŞKA bir kaynaktaki aynı türden kayda yakınsa (nokta yerler 300 m; santral, ocak, çöplük,
+    // askerî alan, fabrika gibi geniş alanlar 1,5 km) ya da adları ortak bir özel sözcük taşıyıp 1 km içindeyse
+    // doğrulanmış sayılır. Doğrulanmayan aday yazılmaz.
+    const genisTur = {
+      'Enerji santrali', 'Rüzgar santrali (RES)', 'Rüzgar türbini (RES)', 'Güneş enerjisi santrali (GES)',
+      'Hidroelektrik santrali', 'Termik santral', 'Doğalgaz santrali', 'Jeotermal santral', 'Biyogaz / biyokütle santrali',
+      'Maden / taş ocağı', 'Çöplük / döküm alanı', 'Askeri alan', 'Fabrika', 'Hurda / geri dönüşüm', 'Üniversite',
+      'Hastane', 'Pazar yeri',
+    };
+    const genelSoz = {
+      'market', 'marketi', 'eczane', 'eczanesi', 'okulu', 'ilkokulu', 'ortaokulu', 'lisesi', 'camii', 'şubesi',
+      'bankası', 'hastanesi', 'devlet', 'sağlık', 'merkezi', 'aile', 'ocağı', 'petrol', 'akaryakıt', 'istasyonu',
+      'müdürlüğü', 'mahallesi', 'köyü', 'türkiye', 'cumhuriyeti', 'anadolu', 'özel', 'sanayi', 'ticaret', 'limited',
+    };
+    Set<String> sozler(Map t) => {
+          for (final w in trKucuk('${t['name:tr'] ?? t['name'] ?? ''}').split(RegExp(r'[^a-zçğıöşüâîû0-9]+')))
+            if (w.length >= 4 && !genelSoz.contains(w)) w
+        };
+    final dogrulandi = <int>{};
+    for (var i = 0; i < adaylar.length; i++) {
+      final (ti, gi, lai, loi) = adaylar[i];
+      final si = sozler(ti);
+      for (var j = 0; j < adaylar.length; j++) {
+        if (i == j || kaynakOf[i] == kaynakOf[j]) continue;
+        final (tj, gj, laj, loj) = adaylar[j];
+        if (gi.$2 != gj.$2) continue;
+        final d = _kmArasi(lai, loi, laj, loj);
+        final sinir = genisTur.contains(gi.$2) ? 1.5 : 0.3;
+        if (d <= sinir || (d <= 1.0 && si.intersection(sozler(tj)).isNotEmpty)) {
+          dogrulandi.add(i);
+          break;
+        }
+      }
     }
     // türü yazılı santrallerin konumu: aynı sahayı saran türü yazısız "santral" kaydı ikinci kez yazılmaz
     final turluSantral = [
@@ -4118,7 +4166,9 @@ out center qt;
         if (x.$1['power'] == 'plant' && x.$2.$2 != 'Enerji santrali' && x.$2.$2 != 'Trafo merkezi') (x.$3, x.$4)
     ];
     final enYakin = <String, Map<String, dynamic>>{};
-    for (final (t, g, la, lo) in adaylar) {
+    for (var i = 0; i < adaylar.length; i++) {
+      if (!dogrulandi.contains(i)) continue;
+      final (t, g, la, lo) = adaylar[i];
       if (g.$2 == 'Enerji santrali' && turluSantral.any((p) => _kmArasi(la, lo, p.$1, p.$2) < 2)) continue;
       final km = _kmArasi(lat, lon, la, lo);
       if (!_degereEtkiler(g.$2, km * 1000)) continue;

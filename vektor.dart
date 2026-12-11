@@ -537,6 +537,14 @@ class OvertureYer {
     if (var_('supermarket') || var_('hypermarket')) return ('shop', 'supermarket');
     if (var_('grocery') || var_('convenience')) return ('shop', 'convenience');
     if (var_('bank') && !var_('atm') && !var_('blood_bank')) return ('amenity', 'bank');
+    // tesisler (iki kaynakla doğrulama için): santral, maden / taş ocağı, çöplük, geri dönüşüm, fabrika, askerî alan
+    if (var_('power_plant') || var_('power_station') || (var_('energy') && var_('plant'))) return ('power', 'plant');
+    if (var_('quarry') || var_('mining') || var_('mine')) return ('landuse', 'quarry');
+    if (var_('landfill') || var_('waste_management') || var_('waste_disposal')) return ('landuse', 'landfill');
+    if (var_('recycling')) return ('amenity', 'recycling');
+    if (var_('slaughterhouse') || var_('abattoir')) return ('industrial', 'slaughterhouse');
+    if (var_('military')) return ('landuse', 'military');
+    if (var_('factory') || var_('manufactur') || var_('industrial')) return ('man_made', 'works');
     // sağlık merkezi / klinik türünden yalnızca ASM, sağlık ocağı, sağlık merkezi (özel muayenehane değil)
     if ((var_('medical') || var_('clinic') || var_('health') || var_('doctor') || var_('family_practice')) &&
         RegExp(r'asm|aile sağlığı|aile sagligi|sağlık ocağı|saglik ocagi|sağlık merkezi|saglik merkezi|sağlık evi',
