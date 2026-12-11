@@ -3277,6 +3277,10 @@ class _HaritaState extends State<_Harita> {
                         : 'https://a.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png'),
                 // Esri arşivinin eski sürümlerinde 18-19. yakınlıkta fotoğraf yok (gri "veri yok" karesi gelir);
                 // arşivde fotoğrafı doğrulanan yakınlık 17: arşiv karoları oradan büyütülerek gösterilir
+                // Arşiv sürümü fotoğrafını yalnızca 17. yakınlıkta taşır; daha uzak yakınlıklarda (15-16) o sürümün
+                // karesi boş gri gelir (Söke / Gönen'de geçmiş fotoğraflar gri çıkıyordu). Bu yüzden arşiv karoları her
+                // yakınlıkta 17'den alınıp küçültülerek gösterilir.
+                minNativeZoom: widget.karoAdresi != null ? 17 : 0,
                 maxNativeZoom: widget.karoAdresi != null ? 17 : 19,
                 maxZoom: 20,
               ),
@@ -5674,7 +5678,7 @@ Widget? _afisGecmisUydu(Kayit k, Map a) {
                 sade: true,
                 karoAdresi: karo(surum),
                 kaynakYazisi: '',
-                cevreMetre: 350,
+                cevreMetre: 200,
                 kilitli: true),
           ),
           Positioned(

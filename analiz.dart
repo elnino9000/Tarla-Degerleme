@@ -4153,7 +4153,7 @@ out center qt;
       final v = doluOnbellek[surum];
       if (v != null) return v;
       var sonuc = true;
-      for (final (zz, r, c) in [(z, row, col), (z - 1, row >> 1, col >> 1)]) {
+      for (final (zz, r, c) in [(z, row, col)]) {
         try {
           final t = await http
               .get(Uri.parse('https://wayback.maptiles.arcgis.com/arcgis/rest/services/World_Imagery/WMTS/1.0.0/'
