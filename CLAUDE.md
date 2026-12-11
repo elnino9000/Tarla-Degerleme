@@ -214,3 +214,25 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
     - Otoyol kavşağı kullanıcıya "otoyol giriş-çıkışı" diye yazılır: "Susurluk otoyol giriş-çıkışı" ve altında
       hangi otoyolun üzerinde olduğu ("O-5 İstanbul-İzmir Otoyolu üzerinde"); çıkış numarası yazılmaz.
     - Aynı havalimanının askerî üs kaydı ayrı satır olmaz (aynı ICAO kodu bir kez).
+22. **Yenidoğan (Söke / Aydın) kontrolünden çıkan dersler:**
+    - Arşiv (geçmiş) uydu fotoğrafı sürümü fotoğrafı yalnızca 17. yakınlıkta taşır; 15-16'da boş gri kare gelir.
+      Arşiv karoları her yakınlıkta 17'den alınıp küçültülür (minNativeZoom = maxNativeZoom = 17).
+    - Adı yalnızca seddesinde kayıtlı göletler de sayılır (adlı sedde 40 km, adsız sedde 10 km).
+    - Yakın ilçelerden, aynı adı taşıyan iskele / plaj satırı yüzünden ilçe düşmez; il merkezi satırı varken onu
+      oluşturan merkez ilçe (Efeler) ayrı satır olmaz. Adı yalnızca yer adı olan iskele: "Kuşadası feribot iskelesi".
+    - "College" üniversite değildir; rehabilitasyon / özel eğitim / halk eğitim merkezi, kurs okul değildir;
+      adı sağlık ocağı / ASM olan kayıt hastane değildir; akvaryum / pet shop veteriner değildir; lokanta / dükkân
+      kaydı adındaki sözcükten tesis sayılmaz ("Ali Baba Çöpşiş" çöplük değil). Ad zaten "Özel / Devlet" diyorsa
+      parantez tekrar yazılmaz. Kadastro yolu asfaltsa asfalt satırı tekrar yazılmaz. "Çevre (3 km)"da 3 km'den uzak satır olmaz.
+    - Köy Özeti: büyükşehir köyleri için yazılan 6360 sayılı kanun cümlesi "köy hakkında" değildir; bölge
+      yatırımı haberlerinde ilçe / il merkezinin genel haberleri alınmaz, komşu yer adı "… köyü / mahallesi" diye
+      geçmeli ("Cumhuriyet Bayramı" Cumhuriyet Mahallesi değil); "(?)" notlu ya da yapı adı taşıyan doğa kaydı alınmaz.
+23. **ÜÇ KAYNAK — EN AZ İKİSİ TUTMALI (kullanıcı isteği, genel kural):**
+    - Hizmetler ve tesisler: OpenStreetMap + Overture (Meta / Microsoft / Foursquare) + Google Haritalar HER ZAMAN
+      birlikte sorulur. Bir yer, başka bir kaynakta aynı türle 300 m içinde (geniş alanlar 1,5 km) ya da ortak
+      özel adla 1 km içinde çıkmazsa yazılmaz. İkiden az kaynak yanıt verirse sonuç eksik sayılır, yeniden sorulur.
+    - Konum: havalimanı = harita + DHMİ; tarihi yer = harita + Wikidata (konumu 5 km içinde); plaj, iskele, OSB,
+      otoyol giriş-çıkışı = harita + Google Haritalar ad araması (3 km içinde ortak özel sözcük). Doğrulanmayan yazılmaz.
+    - Nüfus: köy = TÜİK yayını (nufusune) + Wikidata + harita kaydı; ilçe = TÜİK yayını + nufusu.com + Wikidata /
+      harita. Aynı yıl için %1 (yılsız harita kaydında %2) içinde en az iki kaynak tutmazsa nüfus yazılmaz.
+    - Köy Özeti haberleri: aynı olay en az iki ayrı yayında çıkmamışsa yazılmaz (köken haberleri dahil).

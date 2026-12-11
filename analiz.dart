@@ -1348,6 +1348,12 @@ class Analiz {
       final icaoGor = <String>{};
       ozel.removeWhere((o) => o['tur'] == 'Havalimanı' && !icaoGor.add('${o['icao']}'));
       await _turkceAdlar(ozel);
+      // tarihi / turistik yer: Wikidata kaydı gerçekten var ve konumu tutuyor olmalı (harita + Wikidata = iki kaynak)
+      ozel.removeWhere((o) =>
+          o.remove('_dogrulanamadi') == true || (o['tur'] == 'Tarihi / turistik yer' && o.remove('_wikidataVar') != true));
+      for (final o in ozel) {
+        o.remove('_wikidataVar');
+      }
       for (final yer in yerler) {
         final k = konaklama[yer['ad']];
         if (k != null) yer['konaklama'] = k;
@@ -1420,20 +1426,34 @@ class Analiz {
       }
 
       // önce TÜİK ADNKS (en güncel yıl), yoksa eski kaynaklar
-      s['koyNufus'] = await fKoyTuik;
-      if (s['koyNufus'] == null) try {
-        s['koyNufus'] = await olc('nufus', _nufus(
+      // ÜÇ KAYNAK: TÜİK yayını (nufusune) + Wikidata + harita kaydı. Değer en az iki kaynakta tutmazsa yazılmaz.
+      final tuikKoy = await fKoyTuik;
+      Map<String, dynamic>? wdKoy;
+      try {
+        wdKoy = await olc('nufus', _nufus(
             koy.isNotEmpty ? koy.first['wikidata'] as String? : null, mahalleAd, ilceAd, lat: lat0, lon: lon0));
       } catch (e) {
         teshis['nufusHata'] = '$e';
       }
-      s['koyNufus'] ??= haritaNufus(koy.isNotEmpty ? koy.first : null);
-      s['ilceNufus'] = haritaNufus(ilce.isNotEmpty ? ilce.first : null);
+      final osmKoy = haritaNufus(koy.isNotEmpty ? koy.first : null);
+      if (_nufusTutar(tuikKoy, [wdKoy, osmKoy])) {
+        s['koyNufus'] = tuikKoy;
+      } else if (tuikKoy == null && _nufusTutar(wdKoy, [osmKoy])) {
+        s['koyNufus'] = wdKoy;
+      } else {
+        s['koyNufus'] = null;
+        teshis['koyNufusDogrulanamadi'] =
+            'TÜİK: ${tuikKoy?['nufus']} (${tuikKoy?['yil']}) · Wikidata: ${wdKoy?['nufus']} (${wdKoy?['yil']}) · harita: ${osmKoy?['nufus']}';
+      }
+      final osmIlce = haritaNufus(ilce.isNotEmpty ? ilce.first : null);
+      final fIlceIkinci = _ilceNufusIkinci(ilAd, ilceAd);
+      s['ilceNufus'] = null;
       try {
         final t = await fIlceTuik;
         if (t != null) {
           final liste = t.remove('liste') as Map<String, List<List<dynamic>>>;
-          s['ilceNufus'] = t;
+          // ilçe nüfusu: TÜİK yayını + nufusu.com + harita kaydı; en az iki kaynak tutmalı
+          if (_nufusTutar(t, [await fIlceIkinci, osmIlce])) s['ilceNufus'] = t;
           // köyün / mahallenin ilçedeki nüfus sırası (aynı sayfadan, ek sorgu yok)
           final hedef = _slug(adSade(mahalleAd));
           for (final e in liste.entries) {
@@ -1460,14 +1480,17 @@ class Analiz {
         // (Eskiden il merkezinin adresinden ilçe adı çıkarılıyordu: Çanakkale'de "Kemalpaşa Mahallesi" gibi bir
         //  mahalle adı gelip nüfusu 1.615 yazılıyordu. Bu kaynak kaldırıldı.)
         final adlar = _merkezIlceler[_slug(ilAd)] ?? const ['Merkez'];
+        // her merkez ilçenin nüfusu iki kaynakta (TÜİK yayını + nufusu.com, yoksa Wikidata) tutmalı
         Future<Map<String, dynamic>?> ilceN(String a) async {
+          final ikinci = _ilceNufusIkinci(ilAd, a);
+          final wd = _nufus(null, a == 'Merkez' ? ilAd : a, ilAd, ilce: true).catchError((Object _) => null);
           for (var deneme = 0; deneme < 2; deneme++) {
             final t = await _ilceNufusTuik(ilAd, a).catchError((Object _) => null);
-            if (t != null) return t;
+            if (t != null) return _nufusTutar(t, [await ikinci, await wd]) ? t : null;
             await Future.delayed(const Duration(seconds: 2));
           }
-          // yedek: Wikidata — yalnızca kaydı gerçekten ilçe olan öğe (mahalle / köy alınmaz)
-          return _nufus(null, a == 'Merkez' ? ilAd : a, ilAd, ilce: true).catchError((Object _) => null);
+          final w = await wd;
+          return _nufusTutar(w, [await ikinci]) ? w : null;
         }
         final sonuc = await Future.wait([for (final a in adlar) ilceN(a)]);
         if (sonuc.every((x) => x != null)) {
@@ -1486,9 +1509,10 @@ class Analiz {
         }
       } catch (_) {}
       if (s['ilceNufus'] == null) try {
-        s['ilceNufus'] = await _nufus(
+        final w = await _nufus(
             ilce.isNotEmpty ? ilce.first['wikidata'] as String? : null, ilceAd, ilAd,
             ilce: true, lat: lat0, lon: lon0, km: 60);
+        if (_nufusTutar(w, [await fIlceIkinci, osmIlce])) s['ilceNufus'] = w;
       } catch (_) {}
       // resmi çevre düzeni planı: parselin noktasındaki plan kararı (sit ise sit satırında da)
       final plan = await fPlan;
@@ -1730,6 +1754,12 @@ class Analiz {
     await fEgimBitti;
     s['golDeniz'] = await fGolDeniz;
     s['deger'] = await fDeger;
+    // konumdaki plaj / iskele / OSB / otoyol giriş-çıkışı: ikinci kaynakla doğrulama
+    if (s['merkezler'] is List) {
+      try {
+        await _konumDogrula(s['merkezler'] as List, googleAnahtar);
+      } catch (_) {}
+    }
     final on = await fOnemli;
     // Şube adı yer adı taşıyorsa ("Ziraat Bankası Gönen/Balıkesir Şubesi") kayıt o yerin 7 km içinde olmalı;
     // adındaki yerlerin hiçbirine yakın değilse kaydın konumu yanlıştır (adres eşlemesi hatası): alınmaz
@@ -2569,7 +2599,12 @@ out;
         final il = a['ad'] as String;
         final adlar = _merkezIlceler[_slug(il)] ?? const ['Merkez'];
         final nl = await Future.wait([
-          for (final x in adlar) _ilceNufusTuik(il, x).catchError((Object _) => null),
+          for (final x in adlar)
+            () async {
+              final t = await _ilceNufusTuik(il, x).catchError((Object _) => null);
+              // her merkez ilçe iki kaynakta tutmalı (TÜİK yayını + nufusu.com)
+              return _nufusTutar(t, [await _ilceNufusIkinci(il, x)]) ? t : null;
+            }(),
         ]);
         if (nl.any((x) => x == null)) continue;
         var top = 0, yil = 9999;
@@ -2616,12 +2651,15 @@ out;
         } catch (_) {}
         if (n == null && deneme == 0) await Future.delayed(const Duration(seconds: 2));
       }
-      if (n == null) {
-        try {
-          n = await _nufus(null, a['ad'] as String, il,
-              ilce: true, lat: a['lat'] as double?, lon: a['lon'] as double?, km: 20); // yedek: Wikidata (yalnızca ilçe kaydı)
-        } catch (_) {}
-      }
+      // ilçe nüfusu iki kaynakta tutmalı: TÜİK yayını (nufusune) + nufusu.com, yoksa Wikidata (yalnızca ilçe kaydı)
+      final ikinci = await _ilceNufusIkinci(il, a['ad'] as String);
+      Map<String, dynamic>? wd;
+      try {
+        wd = await _nufus(null, a['ad'] as String, il,
+            ilce: true, lat: a['lat'] as double?, lon: a['lon'] as double?, km: 20);
+      } catch (_) {}
+      if (n != null && !_nufusTutar(n, [ikinci, wd])) n = null;
+      if (n == null && _nufusTutar(wd, [ikinci])) n = wd;
       final nufus = (n?['nufus'] as num?)?.toInt();
       if (nufus == null || nufus < 50000) continue;
       sonuc.add({...a, 'grup': 'komsuIlce', 'il': il, 'nufus': nufus, 'nufusYil': n!['yil']});
@@ -2630,6 +2668,62 @@ out;
   }
 
   /// İlçe nüfusu: TÜİK ADNKS (nufusune.com ilçe sayfası), en güncel yıl.
+  /// NÜFUSUN İKİNCİ KAYNAĞI: nufusu.com ilçe sayfası ("Söke nüfusu 2025 yılına göre 123.843").
+  static Future<Map<String, dynamic>?> _ilceNufusIkinci(String il, String ilce) async {
+    final ilS = _slug(il).replaceAll('-', ''), ilceS0 = _slug(ilce).replaceAll('-', '');
+    final ilceS = ilceS0.contains('merkez') ? 'merkez' : ilceS0;
+    if (ilS.isEmpty || ilceS.isEmpty) return null;
+    try {
+      final r = await http.get(Uri.parse('https://www.nufusu.com/ilce/${ilceS}_$ilS-nufusu'), headers: const {
+        'User-Agent': 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124 Mobile Safari/537.36',
+      }).timeout(const Duration(seconds: 15));
+      if (r.statusCode != 200) return null;
+      final html = utf8.decode(r.bodyBytes, allowMalformed: true);
+      final m = RegExp(r'nüfusu\s+(\d{4})\s+yılına göre\s+([\d.]+)').firstMatch(html);
+      if (m == null) return null;
+      return {'nufus': int.parse(m.group(2)!.replaceAll('.', '')), 'yil': m.group(1)};
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// ÜÇ KAYNAK DOĞRULAMASI (nüfus): [ana] kaynağın değeri, öteki kaynaklardan en az birinde AYNI YIL için %1 farkla
+  /// (yılı yazılı olmayan harita kaydında herhangi bir yılla %2 farkla) tutmalı. Tutmazsa nüfus yazılmaz.
+  static bool _nufusTutar(Map? ana, List<Map?> digerleri) {
+    if (ana == null) return false;
+    Map<int, int> seri(Map m) {
+      final l = <int, int>{};
+      final s0 = m['seri'];
+      if (s0 is Map) {
+        for (final e in s0.entries) {
+          final y = int.tryParse('${e.key}'), v = (e.value as num?)?.toInt();
+          if (y != null && v != null) l[y] = v;
+        }
+      }
+      final y = int.tryParse('${m['yil'] ?? ''}'), v = (m['nufus'] as num?)?.toInt();
+      if (y != null && v != null) l[y] = v;
+      if (m['oncekiYil'] != null && m['onceki'] is num) {
+        l[int.parse('${m['oncekiYil']}')] = (m['onceki'] as num).toInt();
+      }
+      return l;
+    }
+
+    final a = seri(ana);
+    if (a.isEmpty) return false;
+    for (final d in digerleri) {
+      if (d == null) continue;
+      final b = seri(d);
+      for (final e in b.entries) {
+        final x = a[e.key];
+        if (x != null && x > 0 && (x - e.value).abs() / x <= 0.01) return true;
+      }
+      // yılı yazılı olmayan kayıt (harita etiketi): herhangi bir yılla %2
+      final v = (d['nufus'] as num?)?.toInt();
+      if (v != null && '${d['yil'] ?? ''}'.isEmpty && a.values.any((x) => x > 0 && (x - v).abs() / x <= 0.02)) return true;
+    }
+    return false;
+  }
+
   static Future<Map<String, dynamic>?> _ilceNufusTuik(String il, String ilce) async {
     final ilS = _slug(il);
     var ilceS = _slug(ilce);
@@ -3006,7 +3100,7 @@ out tags qt;
             Uri.https('www.wikidata.org', '/w/api.php', {
               'action': 'wbgetentities',
               'ids': parca.join('|'),
-              'props': 'labels|descriptions',
+              'props': 'labels|descriptions|claims',
               'languages': 'tr',
               'format': 'json',
             }),
@@ -3014,6 +3108,15 @@ out tags qt;
         if (r.statusCode != 200) continue;
         final e = (jsonDecode(utf8.decode(r.bodyBytes))['entities'] as Map?) ?? const {};
         for (final x in l) {
+          // İKİNCİ KAYNAK: Wikidata kaydının konumu haritadaki yerle tutmalı (5 km); tutmazsa bağlantı yanlış
+          final k = (e[x['wikidata']]?['claims']?['P625'] as List?)?.firstOrNull?['mainsnak']?['datavalue']?['value'];
+          if (k is Map && k['latitude'] is num && x['lat'] is double &&
+              _kmArasi(x['lat'] as double, x['lon'] as double, (k['latitude'] as num).toDouble(),
+                      (k['longitude'] as num).toDouble()) >
+                  5) {
+            x['_dogrulanamadi'] = true;
+          }
+          if (e[x['wikidata']] != null) x['_wikidataVar'] = true;
           final ad = e[x['wikidata']]?['labels']?['tr']?['value'];
           if (x['adWikidata'] == true && ad is String && ad.trim().isNotEmpty) x['ad'] = ad.trim();
           final ac = e[x['wikidata']]?['descriptions']?['tr']?['value'];
@@ -3065,6 +3168,73 @@ out tags qt;
     if (v('tourism') == 'attraction') return 'Gezilecek yer';
     if (h.isNotEmpty) return 'Tarihi yer';
     return null;
+  }
+
+  /// KONUM İKİNCİ KAYNAK DOĞRULAMASI (plaj, iskele, organize sanayi, otoyol giriş-çıkışı): yerin adı Google
+  /// Haritalar'da (kullanıcının anahtarıyla) aranır; aynı yerin 3 km içinde ortak özel sözcüklü bir kaydı çıkarsa
+  /// doğrulanmış sayılır. Doğrulanamayan yer yazılmaz. Havalimanı (DHMİ listesi) ve tarihi yerler (Wikidata)
+  /// ikinci kaynağını kendisi taşır.
+  static Future<void> _konumDogrula(List merkezler, String? anahtar) async {
+    const sorulacak = {'Plaj / sahil', 'Liman / feribot', 'Organize sanayi', 'Otoyol bağlantısı'};
+    final hedef = [for (final m in merkezler) if (m is Map && m['grup'] == 'bolge' && sorulacak.contains(m['etiket'])) m];
+    if (hedef.isEmpty) return;
+    if (anahtar == null || anahtar.trim().isEmpty) {
+      merkezler.removeWhere((m) => hedef.contains(m));
+      return;
+    }
+    const genel = {
+      'plaj', 'plajı', 'sahil', 'sahili', 'beach', 'feribot', 'iskele', 'iskelesi', 'terminal', 'terminali', 'liman',
+      'limanı', 'organize', 'sanayi', 'bölgesi', 'otoyol', 'otoyolu', 'giriş', 'çıkışı', 'giriş-çıkışı', 'gişe',
+      'gişeleri', 'kavşağı', 'kavşak',
+    };
+    Set<String> soz(String a) =>
+        {for (final w in trKucuk(a).split(RegExp(r'[^a-zçğıöşüâîû0-9]+'))) if (w.length >= 4 && !genel.contains(w)) w};
+    final dogru = <Map>{};
+    await Future.wait([
+      for (final m in hedef)
+        () async {
+          final ad = '${m['ad']}'.replaceAll(RegExp(r'\s*\(([^)]*)\)'), r' $1');
+          final aranan = m['etiket'] == 'Otoyol bağlantısı'
+              ? '${ad.replaceAll(RegExp('otoyol giriş-çıkışı', caseSensitive: false), '').trim()} otoyol gişeleri'
+              : ad;
+          final s0 = soz(ad);
+          if (s0.isEmpty) return;
+          try {
+            final r = await http
+                .post(Uri.parse('https://places.googleapis.com/v1/places:searchText'),
+                    headers: {
+                      'Content-Type': 'application/json',
+                      'X-Goog-Api-Key': anahtar.trim(),
+                      'X-Goog-FieldMask': 'places.displayName,places.location',
+                    },
+                    body: jsonEncode({
+                      'textQuery': aranan,
+                      'languageCode': 'tr',
+                      'maxResultCount': 5,
+                      'locationBias': {
+                        'circle': {
+                          'center': {'latitude': m['lat'], 'longitude': m['lon']},
+                          'radius': 3000.0,
+                        }
+                      },
+                    }))
+                .timeout(const Duration(seconds: 20));
+            if (r.statusCode != 200) return;
+            for (final p in ((jsonDecode(utf8.decode(r.bodyBytes)) as Map)['places'] as List? ?? const [])) {
+              final yer = (p as Map)['location'] as Map?;
+              final gAd = '${(p['displayName'] as Map?)?['text'] ?? ''}';
+              if (yer == null) continue;
+              final d = _kmArasi(m['lat'] as double, m['lon'] as double, (yer['latitude'] as num).toDouble(),
+                  (yer['longitude'] as num).toDouble());
+              if (d <= 3 && soz(gAd).intersection(s0).isNotEmpty) {
+                dogru.add(m);
+                return;
+              }
+            }
+          } catch (_) {}
+        }(),
+    ]);
+    merkezler.removeWhere((m) => hedef.contains(m) && !dogru.contains(m));
   }
 
   /// DHMİ yolcu trafiği istatistiği (2025 Aralık sonu): yıl içinde en az 20.000 yolcusu olan havalimanları (ICAO).

@@ -698,6 +698,7 @@ class KoyOzeti {
     final rss = await _haberAra('"$ad" $ilce (muhacir OR yörük OR çerkez OR pomak OR boşnak OR gürcü OR alevi OR manav OR türkmen OR mübadil)');
     if (rss != null) {
       final koyKalibi = RegExp('(^|[^a-zçğıöşüâîû])${RegExp.escape(koyAd)}\\s?(köy|mahalle)');
+      final adaylar = <(String, String, DateTime?, String)>[];
       for (final m in RegExp(r'<item>([\s\S]*?)</item>').allMatches(rss)) {
         final it = m.group(1)!;
         String al(String e) => _duz(RegExp('<$e[^>]*>([\\s\\S]*?)</$e>').firstMatch(it)?.group(1) ?? '');
@@ -711,9 +712,24 @@ class KoyOzeti {
         try {
           t = HttpDate.parse(al('pubDate'));
         } catch (_) {}
-        satirlar.add(OzetSatir(baslik,
+        adaylar.add((baslik, _k(kaynak), t, al('link')));
+      }
+      // iki yayın doğrulaması: aynı haber (başlık sözcüklerinin yarısı ortak) en az iki ayrı yayında çıkmış olmalı
+      Set<String> soz(String b) => {for (final w in _k(b).split(RegExp(r'[^a-zçğıöşüâîû0-9]+'))) if (w.length >= 4) w};
+      final yazilan = <String>{};
+      for (final x in adaylar) {
+        final a = soz(x.$1);
+        final yayin = {
+          for (final y in adaylar)
+            if (a.isNotEmpty && soz(y.$1).isNotEmpty &&
+                a.intersection(soz(y.$1)).length / math.min(a.length, soz(y.$1).length) >= 0.5)
+              y.$2
+        }..removeWhere((k) => k.isEmpty);
+        if (yayin.length < 2 || !yazilan.add(_k(x.$1))) continue;
+        final t = x.$3;
+        satirlar.add(OzetSatir(x.$1,
             alt: t == null ? null : '${t.day.toString().padLeft(2, '0')}.${t.month.toString().padLeft(2, '0')}.${t.year}',
-            url: al('link'),
+            url: x.$4,
             etiket: 'Haber'));
         if (satirlar.length >= 6) break;
       }
@@ -960,6 +976,7 @@ hakkında nerede bilgi bilgiler özellikleri nasıl gidilir haberleri
     String buyukBas(String w) => w.isEmpty ? w : '${w[0] == 'i' ? 'İ' : w[0].toUpperCase()}${w.substring(1)}';
     final adlar = <String, List<Map>>{};
     for (final h in haberler) {
+      if (h['iki'] != true) continue; // kooperatif haberi de iki ayrı yayında çıkmış olmalı
       final m = re.firstMatch(_k(h['baslik'] as String));
       if (m == null) continue;
       final ara = '${m.group(1) ?? ''}${m.group(2) ?? ''}'.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty);
@@ -1666,12 +1683,18 @@ out tags center qt;
         if (kaynak.isNotEmpty && baslik.endsWith(' - $kaynak')) {
           baslik = baslik.substring(0, baslik.length - kaynak.length - 3);
         }
-        if (!gorulen.add(baslik)) continue;
+        if (!gorulen.add(baslik)) {
+          // aynı başlık başka bir yayında da çıkmış: yayın sayısına eklenir (iki yayın doğrulaması için)
+          for (final h in ham) {
+            if (h['baslik'] == baslik) (h['yayinlar'] as Set<String>).add(_k(kaynak));
+          }
+          continue;
+        }
         DateTime? tarih;
         try {
           tarih = HttpDate.parse(al('pubDate'));
         } catch (_) {}
-        ham.add({'baslik': baslik, 'kaynak': kaynak, 'url': al('link'), 'tarih': tarih});
+        ham.add({'baslik': baslik, 'kaynak': kaynak, 'url': al('link'), 'tarih': tarih, 'yayinlar': <String>{_k(kaynak)}});
       }
     }
 
@@ -1697,6 +1720,22 @@ out tags center qt;
         ilceHaberleri.add(_duz(m.group(1)!));
       }
     }
+    // İKİ YAYIN DOĞRULAMASI (kullanıcı isteği): bir haber ancak aynı olay en az iki ayrı yayında çıktıysa yazılır.
+    // Aynı olay = başlıkların özel sözcüklerinin en az yarısı ortak (aynı başlık da sayılır).
+    Set<String> sozler(String b) =>
+        {for (final w in _k(b).split(RegExp(r'[^a-zçğıöşüâîû0-9]+'))) if (w.length >= 4) _govde(w)};
+    final sozOnbellek = [for (final h in ham) sozler(h['baslik'] as String)];
+    for (var i = 0; i < ham.length; i++) {
+      final yayin = <String>{...(ham[i]['yayinlar'] as Set<String>)};
+      for (var j = 0; j < ham.length && yayin.length < 2; j++) {
+        if (i == j) continue;
+        final a = sozOnbellek[i], b = sozOnbellek[j];
+        if (a.isEmpty || b.isEmpty) continue;
+        if (a.intersection(b).length / math.min(a.length, b.length) >= 0.5) yayin.addAll(ham[j]['yayinlar'] as Set<String>);
+      }
+      yayin.removeWhere((x) => x.isEmpty);
+      ham[i]['iki'] = yayin.length >= 2;
+    }
     final simdi = DateTime.now();
     final yatirim = <(String?, Map<String, dynamic>)>[];
     final fest = <Map<String, dynamic>>[], afet = <Map<String, dynamic>>[];
@@ -1715,7 +1754,7 @@ out tags center qt;
       final eski = t != null && simdi.difference(t).inDays > 365 * 8;
       if (anildi(h['baslik'] as String, koyAd)) {
         koyHaberi.add(h);
-        if (eski) continue;
+        if (eski || h['iki'] != true) continue;
         if (_festival.hasMatch(b) && !_olumsuzHaber.hasMatch(b)) {
           fest.add(h);
         } else if (_afet.hasMatch(b) && !b.contains('tatbikat')) {
@@ -1728,7 +1767,8 @@ out tags center qt;
         continue;
       }
       // bölge: 10 km içindeki başka bir köy / mahallenin yatırım haberi
-      if (eski || _afet.hasMatch(b) || _su.any(b.contains) || !_yatirimIsaret.hasMatch(b) || _olumsuzHaber.hasMatch(b)) {
+      if (eski || h['iki'] != true || _afet.hasMatch(b) || _su.any(b.contains) || !_yatirimIsaret.hasMatch(b) ||
+          _olumsuzHaber.hasMatch(b)) {
         continue;
       }
       // komşu köy / mahalle: adı "… köyü / mahallesi" diye geçmeli ("Cumhuriyet Bayramı" Cumhuriyet Mahallesi değildir);
