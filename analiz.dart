@@ -1211,6 +1211,7 @@ class Analiz {
       final ozel = <Map<String, dynamic>>[];
       final konaklama = <String, int>{};
       String? sonYerAd;
+      Map<String, dynamic>? sonKavsak; // kavşak kaydından hemen sonra üzerinde olduğu otoyolun kaydı gelir
       for (final ham in bolge) {
         if (ham is! Map) continue;
         final t = ham['tags'] is Map ? Map<String, dynamic>.from(ham['tags']) : <String, dynamic>{};
@@ -1223,6 +1224,21 @@ class Analiz {
         if (t['place'] != null && ham['type'] == 'node') {
           yerEkle(ham, t);
           sonYerAd = (t['name:tr'] ?? t['name'] ?? '').toString();
+          continue;
+        }
+        // otoyol kaydı: bir önceki kavşağın hangi otoyolda olduğu ("O-5 İstanbul-İzmir Otoyolu")
+        if (ham['type'] == 'way' && t['highway'] == 'motorway') {
+          final k = sonKavsak;
+          sonKavsak = null;
+          if (k != null) {
+            final ref = '${t['ref'] ?? ''}'.trim();
+            final adO = '${t['name:tr'] ?? t['name'] ?? ''}'.trim();
+            final otoyol = [
+              if (ref.isNotEmpty && !adO.contains(ref)) ref,
+              if (adO.isNotEmpty) adO,
+            ].join(' ');
+            if (otoyol.isNotEmpty) k['cins'] = '${otoyol.contains(RegExp('otoyol', caseSensitive: false)) ? otoyol : '$otoyol otoyolu'} üzerinde';
+          }
           continue;
         }
         final p = _nokta(ham, y);
@@ -1276,9 +1292,11 @@ class Analiz {
           }
           if (enYakin != null) ad = 'Feribot iskelesi (${enYakin['ad']})';
         }
+        // otoyol kavşağı = otoyola girilip çıkılan yer. Kullanıcıya anlaşılır yazılır: "Susurluk otoyol
+        // giriş-çıkışı" ve altında hangi otoyolun üzerinde olduğu (çıkış numarası yazılmaz)
         if (t['highway'] == 'motorway_junction') {
-          final ref = '${t['ref'] ?? ''}'.trim();
-          ad = ad.isEmpty ? (ref.isEmpty ? 'Otoyol çıkışı' : 'Otoyol çıkışı $ref') : '$ad otoyol çıkışı';
+          final kAd = ad.replaceAll(RegExp(r'\s*(kavşağı|kavşak|gişeleri|gişesi|çıkışı|bağlantısı)\s*$', caseSensitive: false), '').trim();
+          ad = kAd.isEmpty ? 'Otoyol giriş-çıkışı' : '$kAd otoyol giriş-çıkışı';
         }
         if (ad.isEmpty) continue;
         String? tur;
@@ -1289,6 +1307,8 @@ class Analiz {
           // Haritadaki tür etiketine güvenilmez: İstanbul Atatürk "public" kayıtlı ama 2019'dan beri yolcu
           // uçuşu yok; Çanakkale ve Koca Seyit türsüz / "civil" kayıtlı ama tarifeli uçuşu var.
           if (!_yolcuHavalimani.contains('${t['icao'] ?? ''}'.trim().toUpperCase())) continue;
+          // aynı pistin askerî üs kaydı (ör. "Yenişehir Hava Meydan Komutanlığı") havalimanı satırı olmaz
+          if (t['military'] != null) continue;
           tur = 'Havalimanı';
         } else if (t['amenity'] == 'ferry_terminal') {
           tur = 'Liman / feribot';
@@ -1302,10 +1322,12 @@ class Analiz {
         if (tur == null) continue;
         final ll = y.geri(p);
         final cins = _yerCinsi(t);
+        final kavsak = t['highway'] == 'motorway_junction';
         ozel.add({
           'ad': ad,
           'tur': tur,
-          if (plajNotu != null) 'cins': 'Plaj · $plajNotu' else if (cins != null) 'cins': cins,
+          if (plajNotu != null) 'cins': 'Plaj · $plajNotu' else if (cins != null && !kavsak) 'cins': cins,
+          if (tur == 'Havalimanı') 'icao': '${t['icao']}'.trim().toUpperCase(),
           // Türkçe adı haritada işli değilse (ör. "Kargı Han Caravanserai") Wikidata'daki Türkçe adı alınır;
           // Wikidata'daki Türkçe kısa açıklaması ("antik kent" gibi) her yer için alınır
           if (t['wikidata'] != null) 'wikidata': '${t['wikidata']}',
@@ -1314,9 +1336,12 @@ class Analiz {
           'lat': ll.latitude,
           'lon': ll.longitude,
         });
+        sonKavsak = kavsak ? ozel.last : null;
       }
       ozel.sort((a, b) => (a['kusM'] as double).compareTo(b['kusM'] as double));
       // aynı havalimanının iki kaydı (sivil + askerî alan) tek satır: aynı ICAO kodu bir kez
+      final icaoGor = <String>{};
+      ozel.removeWhere((o) => o['tur'] == 'Havalimanı' && !icaoGor.add('${o['icao']}'));
       await _turkceAdlar(ozel);
       for (final yer in yerler) {
         final k = konaklama[yer['ad']];
@@ -3058,8 +3083,12 @@ out tags center qt;
 nwr[landuse=industrial][name~"Organize|OSB",i](around:60000,$a);
 out tags center qt;
 way[highway~"^motorway(_link)?\$"](around:60000,$a)->.acikOtoyol;
-node(w.acikOtoyol)[highway=motorway_junction];
-out qt;
+node(w.acikOtoyol)[highway=motorway_junction]->.kavsak;
+foreach.kavsak->.k(
+  .k out qt;
+  way(bn.k)[highway=motorway];
+  out tags 1;
+);
 ''';
   }
 
@@ -3971,7 +4000,7 @@ out center qt;
       if (am == 'bus_station' || (t['public_transport'] == 'station' && t['bus'] == 'yes')) {
         return ('hizmet', 'Otobüs terminali');
       }
-      if (t['highway'] == 'motorway_junction') return ('hizmet', 'Otoyol bağlantısı');
+      if (t['highway'] == 'motorway_junction') return ('hizmet', 'Otoyol giriş-çıkışı');
       if (t['landuse'] == 'quarry') return ('tesis', 'Maden / taş ocağı');
       if (t['power'] == 'plant') {
         // haritada santral diye işaretlenmiş TEİAŞ trafo merkezleri (adı "... TM") santral değildir
@@ -4356,7 +4385,7 @@ out tags center qt;
             rw == 'construction' ? 'Yapımda' : 'Planlı',
             '', km);
       } else if (hw == 'motorway_junction') {
-        ekle(tesisler, 'Otoyol / ana yol kavşağı', ad, 'Mevcut',
+        ekle(tesisler, 'Otoyol giriş-çıkışı', ad, 'Mevcut',
             '', km);
       } else if (rw == 'station' || rw == 'halt') {
         ekle(tesisler, 'Tren istasyonu', ad, 'Mevcut', '', km);

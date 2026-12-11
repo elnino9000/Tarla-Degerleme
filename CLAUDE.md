@@ -204,3 +204,13 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
       "Sağlık ocağı / ASM" değildir, ayrı satır "Sağlık evi". Şube adındaki yer (Gönen Şubesi) kaydın 7 km
       yakınında değilse konum yanlıştır, alınmaz.
     - Geçmiş uydu fotoğrafı: seçilen arşiv sürümünün karesi indirilip bakılır; boş (gri) kareyse başka sürüm.
+21. **Ulaşım tek bakışta anlaşılır (kullanıcı isteği):**
+    - İlk satır her zaman KADASTRO (tapudaki) yolu: "Kadastro yoluna cephe: 45 metre · parsel tapudaki yola bitişik"
+      ya da "En yakın kadastro yolu: 350 metre · parsel tapudaki yola bitişik değil"; ön bakışta "tam analizde ölçülür".
+    - Sonra yalnızca EN YAKIN araç yolu (kadastro satırındaki yolun kendisi değilse), tapu durumu sade sözle:
+      "187 metre · toprak yol · tapuda yol değil, tarla parselinin içinden geçiyor". Başka tarla yolu seçenekleri
+      listelenmez. Sonra en yakın asfalt yol ve (farklıysa) en yakın ana yol.
+    - Yol numarasındaki Karayolları kesim eki yazılmaz ("D200-03" → "D200").
+    - Otoyol kavşağı kullanıcıya "otoyol giriş-çıkışı" diye yazılır: "Susurluk otoyol giriş-çıkışı" ve altında
+      hangi otoyolun üzerinde olduğu ("O-5 İstanbul-İzmir Otoyolu üzerinde"); çıkış numarası yazılmaz.
+    - Aynı havalimanının askerî üs kaydı ayrı satır olmaz (aynı ICAO kodu bir kez).
