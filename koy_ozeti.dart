@@ -207,7 +207,7 @@ class KoyOzeti {
       // her kaynak en çok 3 dk beklenir (analizden gelecek bilgiyi bekleme süresi buna dahil değil)
       Future<List<OzetKart>> sinir(Future<List<OzetKart>> f) => f.timeout(const Duration(minutes: 3));
       final kaynaklar = <Future<List<OzetKart>> Function()>[
-        () => sinir(_vikipedi(il, ilce, koy, koyAd)),
+        () => sinir(_vikipedi(il, ilce, koy, koyAd, lat, lon)),
         () => sinir(_cografiIsaret(il, ilce, koyAd)),
         () => sinir(_cevre(lat, lon)),
         () => sinir(_buyukTesisler(lat, lon)),
@@ -219,7 +219,7 @@ class KoyOzeti {
           return sinir(_barajDoluluk(bj ?? const []));
         },
         () => sinir(_iklimKarti(koy, lat, lon)),
-        () => sinir(_kokenAra(il, ilce, koy, koyAd)),
+        () => sinir(_kokenAra(il, ilce, koy, koyAd, lat, lon)),
         () async {
           await gF;
           return sinir(_koydeNeVar(kla ?? lat, klo ?? lon));
@@ -473,7 +473,36 @@ class KoyOzeti {
   }
 
   // ------------------------------------------------ Vikipedi: yalnızca köyün kendi maddesi (köken, geçim, köy hakkında)
-  static Future<List<OzetKart>> _vikipedi(String il, String ilce, String koy, String koyAd) async {
+  /// Vikipedi maddesi gerçekten bu köyün mü (ad benzerliği 3. aşama): maddenin Wikidata kaydındaki konum köy
+  /// noktasına en çok 15 km olmalı; konum kaydı yoksa bağlı olduğu birim bu ilçe olmalı. İkisi de yoksa alınmaz.
+  static Future<bool> _vikiKonumTutar(String dil, String baslik, String ilce, double lat, double lon) async {
+    try {
+      final pp = await _getir('https://$dil.wikipedia.org/w/api.php?action=query&prop=pageprops&format=json&redirects=1'
+          '&titles=${Uri.encodeQueryComponent(baslik)}');
+      final sayfalar = (pp == null ? null : jsonDecode(pp)['query']?['pages'] as Map?) ?? const {};
+      final qid = sayfalar.isEmpty ? null : (sayfalar.values.first['pageprops'] as Map?)?['wikibase_item'];
+      if (qid == null) return false;
+      final wd = await _getir('https://www.wikidata.org/w/api.php?action=wbgetentities&ids=$qid&props=claims&format=json');
+      final iddia = (wd == null ? null : jsonDecode(wd)['entities']?[qid]?['claims'] as Map?) ?? const {};
+      final k = (iddia['P625'] as List?)?.firstOrNull?['mainsnak']?['datavalue']?['value'];
+      if (k is Map && k['latitude'] is num && k['longitude'] is num) {
+        return Analiz.kmArasi(lat, lon, (k['latitude'] as num).toDouble(), (k['longitude'] as num).toDouble()) <= 15;
+      }
+      final ustler = [
+        for (final c in (iddia['P131'] as List?) ?? const []) c['mainsnak']?['datavalue']?['value']?['id']
+      ].whereType<String>().toList();
+      if (ustler.isEmpty) return false;
+      final lb = await _getir('https://www.wikidata.org/w/api.php?action=wbgetentities&ids=${ustler.join('|')}'
+          '&props=labels&languages=tr&format=json');
+      final ent = (lb == null ? null : jsonDecode(lb)['entities'] as Map?) ?? const {};
+      final ilceK = _k(adSade(ilce));
+      return ent.values.any((e) => _kelime(_k('${e['labels']?['tr']?['value'] ?? ''}'), ilceK));
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<List<OzetKart>> _vikipedi(String il, String ilce, String koy, String koyAd, double lat, double lon) async {
     final ara = await _getir('https://tr.wikipedia.org/w/api.php?action=query&list=search&format=json&srlimit=6'
         '&srsearch=${Uri.encodeQueryComponent('$koyAd ${adSade(ilce)}')}');
     if (ara == null) return [];
@@ -489,6 +518,7 @@ class KoyOzeti {
       }
     }
     if (baslik == null) return [];
+    if (!await _vikiKonumTutar('tr', baslik, ilce, lat, lon)) return [];
     final ham = await _getir('https://tr.wikipedia.org/w/api.php?action=query&prop=extracts|pageprops&explaintext=1'
         '&format=json&redirects=1&titles=${Uri.encodeQueryComponent(baslik)}');
     if (ham == null) return [];
@@ -573,6 +603,10 @@ class KoyOzeti {
         // merkez ilçedeki parsel: ilçesi yazılmamış ya da "Merkez" olan, il adını taşıyan ürünler şehrin ürünüdür
         final merkezUrunu = merkezIlce && (ilceKaydi.isEmpty || ilceKaydi == 'merkez') && ad.contains(_k(adSade(il)));
         if (!ilceTut && !merkezUrunu && !ad.contains(_k(adSade(ilce))) && !ad.contains(koyAd)) continue;
+        // ad benzerliği: ürünün ilçesi kayıtlı ve başka ilçeyse (aynı adlı başka köy / yer) alınmaz
+        if (ilceKaydi.isNotEmpty && !ilceTut && !merkezUrunu && !(merkezIlce && ilceKaydi == 'merkez')) continue;
+        if (!ilceTut && !merkezUrunu && !ad.contains(_k(adSade(ilce))) &&
+            !RegExp('(^|[^a-zçğıöşüâîû])${RegExp.escape(koyAd)}(\$|[^a-zçğıöşüâîû])').hasMatch(ad)) continue;
         bulunan[(e['id'] as num).toInt()] = e;
       }
     }
@@ -613,7 +647,7 @@ class KoyOzeti {
     'armenian': 'Ermeni', 'greek': 'Rum', 'assyrian': 'Süryani', 'balkan': 'Balkan göçmeni',
   };
 
-  static Future<List<OzetKart>> _kokenAra(String il, String ilce, String koy, String koyAd) async {
+  static Future<List<OzetKart>> _kokenAra(String il, String ilce, String koy, String koyAd, double lat, double lon) async {
     final ad = koy.replaceAll(RegExp(r'\s*\(.*?\)'), '').replaceAll(RegExp(r'\s+(Köyü|Mahallesi)$'), '').trim();
     final satirlar = <OzetSatir>[];
     // 1) Türkçe Vikipedi: köy adını ve bir köken kelimesini aynı cümlede anan sayfalar (ilçe maddesi, listeler)
@@ -632,8 +666,7 @@ class KoyOzeti {
         if (c.length > 400 || !_kelime(k, koyAd) || !_kokenTr.any((w) => _kelime(k, w))) continue;
         // aynı adlı başka köyün cümlesi alınmaz ("Gündoğdu, Kürtün – Gümüşhane ili...": "kürt" sözcüğü de
         // "Kürtün" yer adından eşleşiyordu). Cümlede bu köyün ilçesi ya da ili geçmeli ve başka il geçmemeli.
-        if (_baskaIl(' $k ', il)) continue;
-        if (!_kelime(k, _k(adSade(ilce))) && !_kelime(k, _k(adSade(il))) && !_k(b).contains(_k(adSade(ilce)))) continue;
+        if (!ayniKoy(c, koyAd, ilce, il, baglam: b)) continue;
         // köken sözcüğü bir yer adının parçası olmamalı ("manav" ⊂ "Manavgat", "kürt" ⊂ "Kürtün")
         if (!_kokenTr.any((w) => RegExp('(^|[^a-zçğıöşüâîû])${RegExp.escape(w)}(\$|[^a-zçğıöşüâîû]|ler|lar|lerin|ların|lere|lara|ce|ca|çe|ça|dır|dir)').hasMatch(k))) continue;
         satirlar.add(OzetSatir('«${c.trim()}»',
@@ -647,7 +680,8 @@ class KoyOzeti {
         '&redirects=1&titles=${Uri.encodeQueryComponent('$ad, $ilce')}');
     final enSayfa = (en == null ? null : jsonDecode(en)['query']?['pages'] as Map?)?.values.firstOrNull;
     final enMetin = '${enSayfa?['extract'] ?? ''}';
-    if (enMetin.isNotEmpty && _k(enMetin).contains(_k(ilce))) {
+    if (enMetin.isNotEmpty && _k(enMetin).contains(_k(adSade(ilce))) &&
+        await _vikiKonumTutar('en', '$ad, $ilce', ilce, lat, lon)) {
       for (final c in enMetin.split(RegExp(r'(?<=[.!?])\s+|\n+'))) {
         final k = c.toLowerCase();
         final bul = _kokenEn.entries.where((e) => k.contains(e.key)).map((e) => e.value).toSet();
@@ -670,7 +704,7 @@ class KoyOzeti {
         if (kaynak.isNotEmpty && baslik.endsWith(' - $kaynak')) baslik = baslik.substring(0, baslik.length - kaynak.length - 3);
         final b = ' ${_k(baslik)} ';
         if (!koyKalibi.hasMatch(b) || !_kokenTr.any((w) => _kelime(b, w))) continue;
-        if (_baskaIl(b, il) || (!_kelime(b, _k(adSade(ilce))) && !_kelime(b, _k(adSade(il))))) continue;
+        if (!ayniKoy(baslik, koyAd, ilce, il)) continue;
         DateTime? t;
         try {
           t = HttpDate.parse(al('pubDate'));
@@ -743,6 +777,69 @@ hakkında nerede bilgi bilgiler özellikleri nasıl gidilir haberleri
       'rize,sakarya,samsun,siirt,sinop,sivas,tekirdağ,tokat,trabzon,tunceli,şanlıurfa,uşak,van,yozgat,zonguldak,'
       'aksaray,bayburt,karaman,kırıkkale,batman,şırnak,bartın,ardahan,ığdır,yalova,karabük,kilis,osmaniye,düzce';
 
+  /// Türkiye'deki ilçe adları (Wikidata "Türkiye'nin ilçeleri", Aralık 2026). Ad benzerliği doğrulamasının
+  /// 3. aşamasında kullanılır: köy adının hemen yanında başka bir ilçe adı geçiyorsa haber o ilçedeki aynı adlı köyündür.
+  static const _ilceler = 'abana,acıgöl,acıpayam,adaklı,adalar,adapazarı,adilcevaz,adıyaman,afyonkarahisar,afşin,ahlat,ahmetli,ahırlı,akdağmadeni,akdeniz,akhisar,akkuş,akkışla,akpınar,aksaray,akseki,aksu,akyaka,akyazı,akyurt,akçaabat,akçadağ,akçakale,akçakent,akçakoca,akören,akıncılar,akşehir,alaca,alacakaya,aladağ,alanya,alaplı,alaçam,alaşehir,aliağa,almus,alpu,altunhisar,altıeylül,altındağ,altınekin,altınova,altıntaş,altınyayla,altınözü,alucra,amasra,amasya,anamur,andırın,antakya,araban,araklı,aralık,arapgir,araç,ardahan,ardanuç,ardeşen,arguvan,arhavi,arife,arifiye,armutlu,arnavutköy,arpaçay,arsuz,artova,artuklu,artvin,arıcak,asarcık,aslanapa,atabey,atakum,ataşehir,atkaracalar,avanos,avcılar,ayancık,ayaş,aybastı,aydıncık,aydıntepe,ayrancı,ayvacık,ayvalık,azdavay,ağaçören,ağlasun,ağlı,ağrı,ağın,aşkale,babadağ,babaeski,bafra,bahçe,bahçelievler,bahçesaray,bahşılı,baklan,bakırköy,balya,balâ,balçova,balıkesir,balışeyh,banaz,bandırma,bartın,baskil,batman,battalgazi,bayat,bayburt,baykan,bayraklı,bayramiç,bayrampaşa,bayramören,bayındır,bağcılar,bağlar,başakşehir,başiskele,başkale,başmakçı,başyayla,başçiftlik,bekilli,belen,bergama,besni,beyağaç,beydağ,beykoz,beylikdüzü,beylikova,beyoğlu,beypazarı,beytüşşebap,beyşehir,beşikdüzü,beşiktaş,beşiri,biga,bigadiç,bilecik,bingöl,birecik,bismil,bitlis,bodrum,bolu,bolvadin,bor,bornova,borçka,boyabat,bozcaada,bozdoğan,bozkurt,bozkır,bozova,boztepe,bozyazı,bozüyük,boğazkale,boğazlıyan,buca,bucak,buharkent,bulancak,bulanık,buldan,burdur,burhaniye,bünyan,büyükorhan,büyükçekmece,canik,ceyhan,ceylanpınar,cide,cihanbeyli,cizre,cumayeri,daday,dadaşkent,dalaman,damal,darende,dargeçit,darıca,datça,dazkırı,defne,delice,demirci,demirköy,demirözü,demre,denizli,derbent,derebucak,derecik,dereli,derepazarı,derik,derince,derinkuyu,dernekpazarı,develi,devrek,devrekani,dicle,didim,digor,dikili,dikmen,dilovası,dinar,divriği,diyadin'in,dodurga,domaniç,doğanhisar,doğankent,doğanyol,doğanyurt,doğanşar,doğanşehir,doğubayazıt,dulkadiroğlu,dumlupınar,durağan,dursunbey,dörtdivan,dörtyol,düzce,düziçi,düzköy,eceabat,edirne,edremit,efeler,eflani,ekinözü,elazığ,elbeyli,elbistan,eldivan,eleşkirt,elmadağ,elmalı,emet,emirdağ,emirgazi,enez,erbaa,erciş,erdek,erdemli,erenler,ereğli,erfelek,ergani,ergene,ermenek,eruh,erzin,erzincan,erzurum,esenler,esenyurt,eskil,eskipazar,espiye,etimesgut,evciler,evren,eynesil,ezine,eğil,eğirdir,eşme,fatih,fatsa,feke,felahiye,ferizli,fethiye,finike,foça,fındıklı,gaziemir,gaziosmanpaşa,gazipaşa,gebze,gediz,gelendost,gelibolu,gemerek,gemlik,genç,gercüş,gerede,gerger,germencik,gerze,gevaş,geyve,giresun,göksun,gökçeada,gökçebey,gölbaşı,gölcük,göle,gölhisar,gölköy,gölmarmara,gölova,gölpazarı,gölyaka,gömeç,gönen,gördes,görele,göynücek,göynük,güce,gülağaç,gülnar,gülyalı,gülşehir,gümüşhacıköy,gümüşhane,gümüşova,gündoğmuş,güneysu,güneysınır,güngören,günyüzü,gürgentepe,güroymak,gürpınar,gürsu,gürün,güzelbahçe,güzelyurt,güçlükonak,hacıbektaş,hacılar,hadim,hafik,hakkâri,halfeti,halkapınar,hamamözü,hamur,han,hanak,hani,hanönü,harmancık,harran,hasanbeyli,hasankeyf,hasköy,hassa,havran,havsa,havza,haymana,hayrabolu,hayrat,hazro,hekimhan,hemşin,hendek,hilvan,hisarcık,hizan,hocalar,honaz,hopa,horasan,hozat,hüyük,hınıs,ılgın,ılıca,ısparta,ığdır,kabadüz,kabataş,kadirli,kadıköy,kadınhanı,kadışehri,kahramanmaraş,kahta,kale,kalecik,kalkandere,kaman,kandıra,kangal,kapaklı,karabağlar,karaburun,karabük,karacabey,karacasu,karadeniz ereğli,karahallı,karaisalı,karakeçili,karakoyunlu,karakoçan,karaman,karamanlı,karamürsel,karapürçek,karapınar,karasu,karatay,karataş,karayazı,karaçoban,karesi,kargı,karkamış,karpuzlu,kars,kartal,kartepe,karşıyaka,kastamonu,kavak,kayapınar,kaynarca,kaynaşlı,kazan,kazımkarabekir,kağıthane,kağızman,kaş,keban,keles,kelkit,kemah,kemaliye,kemalpaşa,kemer,kepez,kepsut,keskin,kestel,keçiborlu,keçiören,keşan,keşap,kilimli,kilis,kiraz,kocaali,kocaköy,kocasinan,kofçaz,konak,korgan,korgun,korkut,korkuteli,kovancılar,koyulhisar,kozaklı,kozan,kozlu,kozluk,koçarlı,kula,kulp,kulu,kuluncak,kumlu,kumluca,kumru,kurtalan,kurucaşile,kurşunlu,kuyucak,kuşadası,köprübaşı,köprüköy,körfez,köse,köyceğiz,köşk,küre,kürtün,kütahya,küçükçekmece,kıbrıscık,kınık,kırkağaç,kırklareli,kırıkhan,kırıkkale,kırşehir,kızılcahamam,kızıltepe,kızılören,kızılırmak,ladik,lalapaşa,lapseki,laçin,lice,lüleburgaz,maden,mahmudiye,malatya,malazgirt,malkara,maltepe,mamak,manavgat,manisa,manyas,marmara,marmara ereğlisi,marmaris,mazgirt,mazıdağı,maçka,mecitözü,melikgazi,menderes,menemen,mengen,menteşe,meram,meriç,merkez,merkezefendi,merzifon,mesudiye,mezitli,midyat,mihalgazi,mihalıççık,milas,mucur,mudanya,mudurnu,muradiye,murgul,musabeyli,mustafakemalpaşa,mutki,muğla,muş,nallıhan,narlıdere,narman,nazilli,nazımiye,nevşehir,niksar,nilüfer,nizip,nurdağı,nurhak,nusaybin,odunpazarı,of,oltu,olur,ondokuzmayıs,ordu,orhaneli,orhangazi,orta,ortaca,ortahisar,ortaköy,osmancık,osmaneli,osmangazi,osmaniye,otlukbeli,ovacık,oğuzeli,oğuzlar,palandöken,palu,pamukkale,pamukova,pasinler,patnos,payas,pazar,pazarcık,pazarlar,pazaryeri,pazaryolu,pehlivanköy,pendik,pertek,pervari,perşembe,piraziz,polateli,polatlı,posof,pozantı,pursaklar,pülümür,pütürge,pınarbaşı,pınarhisar,refahiye,reyhanlı,reşadiye,rize,safranbolu,saimbeyli,salihli,salıpazarı,samandağ,samsat,sancaktepe,sandıklı,sapanca,saray,saraydüzü,saraykent,sarayköy,sarayönü,saruhanlı,sarıcakaya,sarıgöl,sarıkamış,sarıkaya,sarıoğlan,sarıveliler,sarıyahşi,sarıyer,sarız,sarıçam,sason,savaştepe,savur,seben,seferihisar,selendi,selim,selçuk,selçuklular,senirkent,serdivan,serik,serinhisar,seydikemer,seydiler,seydişehir,seyhan,seyitgazi,siirt,silifke,silivri,silopi,silvan,simav,sinanpaşa,sincan,sincik,sinop,sivas,sivaslı,siverek,sivrice,sivrihisar,solhan,soma,sorgun,sulakyurt,sultanbeyli,sultandağı,sultangazi,sultanhanı,sultanhisar,suluova,sulusaray,sumbas,sungurlu,sur,suruç,susurluk,susuz,suşehri,söke,söğüt,söğütlü,süleymanpaşa,süloğlu,sütçüler,sındırgı,talas,taraklı,tarsus,tatvan,tavas,tavşanlı,taşkent,taşköprü,taşlıçay,taşmış,taşova,tefenni,tekkeköy,tekman,tepebaşı,tercan,termal,terme,tillo'nun,tire,tirebolu,tokat,tomarza,tonya,toprakkale,torbalı,toroslar,tortum,torul,tosya,tufanbeyli,tunceli,turgutlu,turhal,tut,tutak,tuzla,tuzluca,tuzlukçu,tuşpa,türkeli,türkoğlu,ula,ulaş,ulubey,uluborlu,uludere,ulukışla,ulus,urla,uzundere,uzunköprü,uğurludağ,vakfıkebir,van,varto,vezirköprü,viranşehir,vize,yahyal,yahşihan,yakakent,yakutiye,yalova,yalvaç,yalıhüyük,yapraklı,yatağan,yavuzeli,yayladağı,yayladere,yazıhan,yağlıdere,yenice,yenifakılı,yenimahalle,yenipazar,yeniçağa,yenişarbademli,yenişehir,yerköy,yeşilhisar,yeşilli,yeşilova,yeşilyurt,yomra,yozgat,yumurtalık,yunak,yunusemre,yusufeli,yüksekova,yüreğir,yıldırım,yıldızeli,yığılca,zara,zeytinburnu,zile,zonguldak,çal,çaldıran,çamardı,çamaş,çameli,çamlıdere,çamlıhemşin,çamoluk,çan,çanakkale,çanakçı,çandır,çankaya,çankırı,çardak,çarşamba,çarşıbaşı,çat,çatak,çatalca,çatalpınar,çatalzeytin,çavdarhisar,çavdır,çay,çaybaşı,çaycuma,çayeli,çaykara,çayıralan,çayırlı,çayırova,çağlayancerit,çekerek,çelebi,çelikhan,çeltik,çeltikçi,çemişgezek,çerkezköy,çerkeş,çermik,çeşme,çifteler,çiftlik,çiftlikköy,çilimli,çine,çivril,çiçekdağı,çiğli,çobanlar,çorlu,çubuk,çukurca,çukurova,çumra,çüngüş,çıldır,çınar,çınarcık,ödemiş,ömerli,özalp,özvatan,ümraniye,ünye,ürgüp,üsküdar,üzümlü,ibradı,idil,ihsangazi,ihsaniye,ikizce,ikizdere,iliç,ilkadım,imamoğlu,imranlı,incesu,incirliova,inebolu,inegöl,inhisar,inönü,ipsala,iscehisar,iskenderun,iskilip,islahiye,ispir,ivrindi,iyidere,izmit,iznik,şabanözü,şahinbey,şalpazarı,şaphane,şarkikaraağaç,şarköy,şarkışla,şavşat,şebinkarahisar,şefaatli,şehitkâmil,şehzadeler,şemdinli,şenkaya,şenpazar,şereflikoçhisar,şile,şiran,şirvan'ın,şişli,şuhut,şırnak';
+  static final Set<String> _ilceSet = _ilceler.split(',').toSet();
+
+  /// AD BENZERLİĞİ DOĞRULAMASI (genel kural, 3 aşama). Bir metin (haber başlığı, Vikipedi cümlesi, duyuru)
+  /// yalnızca üç aşamanın üçünü de geçerse BU köyü anlatıyor sayılır:
+  ///  1) Tam ad: köy adı tam kelime olarak geçer ("Gündoğdu", "Gündoğdu Köyü", "Gündoğdu'da"); başka bir kelimenin
+  ///     parçası (Gündoğdular) ya da kişi soyadı ("Ahmet Gündoğdu": önünde büyük harfli ad, arkasında köy /
+  ///     mahalle sözü yok) sayılmaz.
+  ///  2) Bağ: metinde bu köyün İLÇESİ ya da İLİ de geçer (merkez ilçede il adı). [baglam] verilirse (sayfa başlığı,
+  ///     duyurunun açılan metni) ilçe / il orada da aranabilir.
+  ///  3) Çelişki yok: metinde başka bir İL geçmez; köy adının 3 kelime yakınında ya da "ilçesi" sözüyle başka bir
+  ///     İLÇE adı geçmez ("Bucak Gündoğdu Köyü", "Kürtün ilçesine bağlı Gündoğdu").
+  /// Şüphede metin alınmaz: yanlış köyün bilgisi göstermektense hiç göstermemek tercih edilir.
+  static bool ayniKoy(String metin, String koyAd, String ilce, String il, {String baglam = '', bool bagSart = true}) {
+    final k = ' ${_k(metin)} ';
+    final ad = _k(adSade(koyAd));
+    final ilceK = _k(adSade(ilce)), ilK = _k(adSade(il));
+    const h = 'a-zçğıöşüâîû';
+    // 1) tam ad
+    final adRe = RegExp('(^|[^$h])${RegExp.escape(ad)}(?=\$|[^$h]|köy|mahalle)');
+    if (!adRe.hasMatch(k)) return false;
+    // soyadı ayıklama: "Ahmet Gündoğdu" gibi önünde büyük harfli bir ad olan ve arkasında köy / mahalle sözü
+    // olmayan geçişler köy sayılmaz; en az bir geçiş köy olarak geçmeli.
+    final ham = metin.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+    final adKelime0 = ad.split(' ');
+    var koyGecisi = false;
+    for (var i = 0; i < ham.length; i++) {
+      final w = _k(ham[i].split(RegExp("['’`]")).first).replaceAll(RegExp('[^$h]'), '');
+      if (w != adKelime0.first) continue;
+      final son = i + adKelime0.length < ham.length ? _k(ham[i + adKelime0.length]) : '';
+      final once = i > 0 ? ham[i - 1].replaceAll(RegExp(r'[^A-Za-zÇĞİÖŞÜÂÎÛçğıöşüâîû]'), '') : '';
+      final onceK = _k(once);
+      if (son.startsWith('köy') || son.startsWith('mahalle') || ham[i].contains(RegExp("['’`]")) ||
+          once.isEmpty || !RegExp(r'^[A-ZÇĞİÖŞÜ]').hasMatch(once) || onceK == ilceK || onceK == ilK ||
+          i == 0) {
+        koyGecisi = true;
+        break;
+      }
+    }
+    if (!koyGecisi) return false;
+    // 2) bağ
+    bool ilceVar(String x) => (ilceK != 'merkez' && _kelime(x, ilceK)) || _kelime(x, ilK);
+    if (bagSart && !ilceVar(k) && !ilceVar(' ${_k(baglam)} ')) return false;
+    // 3) çelişki
+    if (_baskaIl(k, il)) return false;
+    final kelimeler = k.split(RegExp('[^$h]+')).where((w) => w.isNotEmpty).toList();
+    final adKelime = ad.split(' ');
+    final kendi = {ilceK, ilK, ...adKelime};
+    for (var i = 0; i < kelimeler.length; i++) {
+      final w = kelimeler[i];
+      // ilçe adı ekli de olabilir: "bucak'ın", "kürtün'e" → kesme işaretinde ayrılmış gövde aranır
+      if (!_ilceSet.contains(w) || kendi.contains(w)) continue;
+      final sonraki = i + 1 < kelimeler.length ? kelimeler[i + 1] : '';
+      if (sonraki.startsWith('ilçe')) return false;
+      for (var j = math.max(0, i - 3); j <= math.min(kelimeler.length - 1, i + 3); j++) {
+        if (kelimeler[j] == adKelime.first) return false;
+      }
+    }
+    return true;
+  }
+
   /// Başlık başka bir ili anıyorsa (ör. "Bayburt Değirmencik Köyü") aynı adlı başka köyün haberidir.
   static bool _baskaIl(String b, String ilAd) {
     final il = _k(adSade(ilAd));
@@ -763,6 +860,8 @@ hakkında nerede bilgi bilgiler özellikleri nasıl gidilir haberleri
         if (k.length < 3) continue;
         final g = _govde(k);
         if (_genel.contains(g) || _genel.contains(k) || yer.contains(g) || g.startsWith(koyAd)) continue;
+        // yer adları (il / ilçe) konu sayılmaz: "Bucak" köyle anılan bir konu değil, başka ilçenin adıdır
+        if (_ilceSet.contains(k) || _iller.split(',').contains(k)) continue;
         s.add((g, k));
       }
     }
@@ -1586,7 +1685,7 @@ out tags center qt;
     // köy adıyla birlikte ilçe veya il adı geçer. Aynı adı taşıyan kişi (soyadı) haberleri alınmaz.
     // Aynı adlı köy çok olabilir (Gündoğdu: Bucak, Kürtün, Manavgat... ). Başlıkta köy adıyla birlikte bu köyün
     // İLÇESİ ya da İLİ geçmezse haber alınmaz ("Bucak Gündoğdu Köyü..." Burdur'daki köyün haberidir).
-    bool anildi(String b, String ad) => _kelime(b, ad) && (_kelime(b, _k(ilceAd)) || _kelime(b, _k(ilAd)));
+    bool anildi(String baslik, String ad) => ayniKoy(baslik, ad, ilce, il);
     String kmYaz(double k) => k < 1 ? '${(k * 1000).round()} metre' : '${k.toStringAsFixed(1).replaceAll('.', ',')} km';
     final koyHaberi = <Map<String, dynamic>>[];
     for (final h in ham) {
@@ -1594,7 +1693,7 @@ out tags center qt;
       if (_baskaIl(b, il)) continue;
       final t = h['tarih'] as DateTime?;
       final eski = t != null && simdi.difference(t).inDays > 365 * 8;
-      if (anildi(b, koyAd)) {
+      if (anildi(h['baslik'] as String, koyAd)) {
         koyHaberi.add(h);
         if (eski) continue;
         if (_festival.hasMatch(b) && !_olumsuzHaber.hasMatch(b)) {
@@ -1613,7 +1712,7 @@ out tags center qt;
         continue;
       }
       for (final y in yakin) {
-        if (anildi(b, y.$2)) {
+        if (anildi(h['baslik'] as String, y.$2)) {
           yatirim.add(('${y.$1} · ${kmYaz(y.$3)}', h));
           break;
         }
@@ -1803,12 +1902,20 @@ out qt;
       break;
     }
     if (ogeler.isEmpty) return [];
-    (String, String, double)? yerOf(String metin) {
-      final k = ' ${_k(metin)} ';
-      for (final y in yerler) {
-        if (RegExp('(^|[^a-zçğıöşüâîû])${RegExp.escape(y.$2)}\\s?(köy|mahalle|belde|mevki)').hasMatch(k)) return y;
+    // ad benzerliği doğrulaması: adın geçtiği cümle 3 aşamayı geçmeli (ilçe / il bağı başlıkta ya da duyuru metninde)
+    (String, String, double)? yerOf(String metin, {String baglam = ''}) {
+      for (final cumle in metin.split(RegExp(r'(?<=[.!?;])\s+'))) {
+        final k = ' ${_k(cumle)} ';
+        for (final y in yerler) {
+          if (!RegExp('(^|[^a-zçğıöşüâîû])${RegExp.escape(y.$2)}\\s?(köy|mahalle|belde|mevki)').hasMatch(k)) continue;
+          if (ayniKoy(cumle, y.$2, ilce, il, baglam: '$metin $baglam')) return y;
+        }
       }
       return null;
+    }
+    bool adGeciyor(String metin) {
+      final k = ' ${_k(metin)} ';
+      return yerler.any((y) => RegExp('(^|[^a-zçğıöşüâîû])${RegExp.escape(y.$2)}\\s?(köy|mahalle|belde|mevki)').hasMatch(k));
     }
 
     // başlıkta köy adı yoksa ama ilçe geçiyorsa (eski biçim "… ili BİGA, ilcesi ÇED OLUMLU") duyuru açılıp okunur
@@ -1817,14 +1924,14 @@ out qt;
     for (final e in ogeler.entries) {
       var metin = e.value.$1;
       var y = yerOf(metin);
-      if (y == null && _kelime(_k(metin), ilceK) && acilan < 25) {
+      if (y == null && (_kelime(_k(metin), ilceK) || adGeciyor(metin)) && acilan < 25) {
         acilan++;
         final d = await _getir(e.key, sn: 20);
         if (d != null) {
           final h1 = RegExp(r'<h1[^>]*>([\s\S]*?)</h1>').firstMatch(d)?.group(1);
           final govde = duzMetin(d.substring(
               math.max(0, d.indexOf('<h1')), math.min(d.length, math.max(0, d.indexOf('<h1')) + 6000)));
-          y = yerOf(govde);
+          y = yerOf(govde, baglam: metin);
           if (y != null) {
             final cumle = RegExp(r'[^.]*?(planlanan|yapılması|kurulması|tescil)[^.]*\.').firstMatch(govde)?.group(0);
             metin = (cumle ?? (h1 == null ? metin : duzMetin(h1))).trim();

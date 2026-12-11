@@ -173,3 +173,18 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
       köken sözcüğü bir yer adının parçası olamaz ("manav" ⊂ Manavgat, "kürt" ⊂ Kürtün).
     - Köyde ne var: eczane (amenity / healthcare = pharmacy) "Sağlık evi / ocağı" değil "Eczane"dir.
     - Yüzde kartlarında yuvarlanınca %0 olan "Diğer" satırı yazılmaz.
+19. **AD BENZERLİĞİ — KESİN DOĞRULAMA (genel kural, her kaynak ve her parsel için).** Türkiye'de aynı adı taşıyan
+    çok köy / ilçe vardır (Gündoğdu, Yeniköy, Aksu...). Ad ile bulunan HİÇBİR bilgi tek eşleşmeyle alınmaz;
+    şu aşamaların hepsini geçmeyen bilgi gösterilmez (şüphede gösterilmez; yanlış köyün bilgisi olmaz):
+    - **Metin (haber başlığı, Vikipedi cümlesi, duyuru) — `KoyOzeti.ayniKoy`, 3 aşama:**
+      1) Tam ad: köy adı tam kelime geçer; başka kelimenin parçası ya da kişi soyadı ("Ahmet Gündoğdu") sayılmaz.
+      2) Bağ: aynı metinde (ya da sayfa başlığında / duyurunun açılan metninde) bu köyün İLÇESİ ya da İLİ geçer.
+      3) Çelişki yok: metinde başka İL geçmez; köy adının 3 kelime yakınında ya da "ilçesi" sözüyle başka bir
+         İLÇE adı geçmez (Türkiye ilçe listesi kodda). Yer adları (il / ilçe) "Haberlerde köy" konusu olamaz.
+    - **Kayıt (Vikipedi maddesi, Wikidata öğesi):** 1) ad tutar, 2) bağlı olduğu ilçe / il tutar, 3) konumu tutar
+      (köy için 15 km; ilçe için 20–60 km). Konum kaydı yoksa köy öğesi alınmaz (Vikipedi maddesinde üst birim
+      bu ilçe olmalı).
+    - **Harita yeri (köy merkezi vb.):** ad + tür + uzaklık sınırı (15 km) birlikte tutmalı.
+    - **Coğrafi işaret:** il tutmalı; ilçesi kayıtlı ve başka ilçeyse ad benzerliğiyle alınmaz.
+    - **Resmi duyuru:** adın geçtiği cümle 3 aşamayı geçmeli; ilçe başlıkta yoksa duyuru açılıp metinde aranır.
+    Yeni bir kaynak eklenirken de ad ile eşleşen her bilgi bu aşamalardan geçirilir.

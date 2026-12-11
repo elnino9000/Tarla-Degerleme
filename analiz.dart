@@ -1360,7 +1360,7 @@ class Analiz {
       s['koyNufus'] = await fKoyTuik;
       if (s['koyNufus'] == null) try {
         s['koyNufus'] = await olc('nufus', _nufus(
-            koy.isNotEmpty ? koy.first['wikidata'] as String? : null, mahalleAd, ilceAd));
+            koy.isNotEmpty ? koy.first['wikidata'] as String? : null, mahalleAd, ilceAd, lat: lat0, lon: lon0));
       } catch (e) {
         teshis['nufusHata'] = '$e';
       }
@@ -1424,7 +1424,8 @@ class Analiz {
       } catch (_) {}
       if (s['ilceNufus'] == null) try {
         s['ilceNufus'] = await _nufus(
-            ilce.isNotEmpty ? ilce.first['wikidata'] as String? : null, ilceAd, ilAd, ilce: true);
+            ilce.isNotEmpty ? ilce.first['wikidata'] as String? : null, ilceAd, ilAd,
+            ilce: true, lat: lat0, lon: lon0, km: 60);
       } catch (_) {}
       // resmi çevre düzeni planı: parselin noktasındaki plan kararı (sit ise sit satırında da)
       final plan = await fPlan;
@@ -2523,7 +2524,8 @@ out;
       }
       if (n == null) {
         try {
-          n = await _nufus(null, a['ad'] as String, il, ilce: true); // yedek: Wikidata (yalnızca ilçe kaydı)
+          n = await _nufus(null, a['ad'] as String, il,
+              ilce: true, lat: a['lat'] as double?, lon: a['lon'] as double?, km: 20); // yedek: Wikidata (yalnızca ilçe kaydı)
         } catch (_) {}
       }
       final nufus = (n?['nufus'] as num?)?.toInt();
@@ -2637,7 +2639,9 @@ out;
     };
   }
 
-  static Future<Map<String, dynamic>?> _nufus(String? qid, String ad, String ust, {bool ilce = false}) async {
+  static Future<Map<String, dynamic>?> _nufus(String? qid, String ad, String ust,
+      {bool ilce = false, double? lat, double? lon, double km = 15}) async {
+    final aramayla = qid == null;
     const ua = {'User-Agent': 'TarlaAnaliz/1.0 (kisisel kullanim)', 'Accept': 'application/json'};
     var id = qid;
     if (id == null) {
@@ -2691,6 +2695,16 @@ SELECT ?item WHERE {
     if (r.statusCode != 200) return null;
     final j = jsonDecode(utf8.decode(r.bodyBytes));
     final ent = (j['entities'] as Map).values.first as Map;
+    // AD BENZERLİĞİ 3. AŞAMA: adla bulunan öğe (ad + üst birim tuttu) konumla da doğrulanır. Aynı adlı başka
+    // köy / ilçe (Aksu-Antalya / Aksu-Isparta) alınmaz. Köy için konum kaydı yoksa da alınmaz.
+    if (aramayla && lat != null && lon != null) {
+      final k = (ent['claims']?['P625'] as List?)?.firstOrNull?['mainsnak']?['datavalue']?['value'];
+      if (k is Map && k['latitude'] is num && k['longitude'] is num) {
+        if (_kmArasi(lat, lon, (k['latitude'] as num).toDouble(), (k['longitude'] as num).toDouble()) > km) return null;
+      } else if (!ilce) {
+        return null;
+      }
+    }
     // ilçe nüfusu sorulduysa bulunan öğe gerçekten ilçe olmalı (aynı adlı mahalle / köy / semt alınmaz)
     if (ilce) {
       final ac = trKucuk('${ent['descriptions']?['tr']?['value'] ?? ''} ${ent['descriptions']?['en']?['value'] ?? ''}');
