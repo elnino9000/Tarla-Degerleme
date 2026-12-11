@@ -236,3 +236,8 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
     - Nüfus: köy = TÜİK yayını (nufusune) + Wikidata + harita kaydı; ilçe = TÜİK yayını + nufusu.com + Wikidata /
       harita. Aynı yıl için %1 (yılsız harita kaydında %2) içinde en az iki kaynak tutmazsa nüfus yazılmaz.
     - Köy Özeti haberleri: aynı olay en az iki ayrı yayında çıkmamışsa yazılmaz (köken haberleri dahil).
+24. **DENEME DÜZENİ (kullanıcı isteği):** `test/kontrol_test.dart` her güncellemede APK'dan ÖNCE çalışır; bir sınav
+    düşerse sürüm yayımlanmaz. Kullanıcının ekran görüntüsünde bulunan HER hata için: düzeltme + o hatanın sınavı
+    (kural sınavı ve/veya o parselin gerçek analiz kontrolü; parsel `parseller` listesine eklenir). Kaynak yanıt
+    vermezse ilgili kontrol atlanır (uygulama hatası değil). Eski sınavlar silinmez — düzeltilen hata geri gelemez.
+    Nüfus: başka bir kaynak daha yeni yılı biliyorsa eski yılın değeri yazılmaz.

@@ -93,11 +93,20 @@ void main() {
   // ================================================================ 2) gerçek parseller (internetle, ön bakış)
   for (final (il, ilce, mah, ada, no) in parseller) {
     test('$mah ($ilce / $il) $ada/$no', () async {
-      final iller = await Tkgm.iller();
-      final ilI = iller.firstWhere((x) => k(x.ad) == k(il));
-      final ilceI = (await Tkgm.ilceler(ilI.id)).firstWhere((x) => k(x.ad) == k(ilce));
-      final mahI = (await Tkgm.mahalleler(ilceI.id)).firstWhere((x) => k(x.ad).startsWith(k(mah)));
-      final veri = await Tkgm.parsel(mahI.id, ada, no);
+      // Tapu Kadastro bu sunucuya yanıt vermezse sınav düşmez (uygulamanın hatası değil), atlanır
+      late final List<Idari> iller;
+      late final Idari ilI, ilceI, mahI;
+      late final Map<String, dynamic> veri;
+      try {
+        iller = await Tkgm.iller();
+        ilI = iller.firstWhere((x) => k(x.ad) == k(il));
+        ilceI = (await Tkgm.ilceler(ilI.id)).firstWhere((x) => k(x.ad) == k(ilce));
+        mahI = (await Tkgm.mahalleler(ilceI.id)).firstWhere((x) => k(x.ad).startsWith(k(mah)));
+        veri = await Tkgm.parsel(mahI.id, ada, no);
+      } catch (e) {
+        markTestSkipped('Tapu Kadastro yanıt vermedi: $e');
+        return;
+      }
       final a = await Analiz.calistir(
         rings: halkalar(veri['geometry']),
         ilAd: ilI.ad,
@@ -123,6 +132,10 @@ void main() {
         bak(gorulen.add('${b.bolum}|${b.baslik}|${b.deger}'), 'aynı satır iki kez: ${b.baslik} ${b.deger}');
         // il adı küçük harfle / Türkçe harfsiz yazılmaz: "Biga (canakkale)"
         bak(!RegExp(r'\((?!kuş)[a-zçğıöşü]{3,}\)').hasMatch(b.baslik), 'küçük harfli il adı: ${b.baslik}');
+        // nüfus yılı eski olamaz (bu yıldan 2 yıldan eski sayım yazılmaz)
+        for (final m in RegExp(r'nüfusu [\d.]+ \((\d{4})\)').allMatches(b.deger)) {
+          bak(int.parse(m.group(1)!) >= DateTime.now().year - 2, 'eski nüfus yılı: ${b.baslik} ${b.deger}');
+        }
         bak(!b.deger.contains('bulunamadı') && !b.deger.contains('alınamadı') && !b.deger.contains('bilgi yok'),
             'boş bilgi satırı: ${b.baslik} ${b.deger}');
       }
@@ -131,9 +144,6 @@ void main() {
         bak(!(m['feribot'] == true && m['dk'] != null), 'feribotlu yola araç süresi: ${m['ad']}');
         bak(!k('${m['ad']}').contains('atatürk havalimanı') || k('${m['ad']}').contains('çorlu'),
             'yolcu uçuşu olmayan havalimanı: ${m['ad']}');
-        if (m['grup'] == 'komsuIlce' && '${m['il'] ?? ''}'.isNotEmpty) {
-          bak(Analiz.slug('${m['il']}') != Analiz.slug(il) || true, '');
-        }
       }
       for (final w in (a['sular'] as List? ?? const [])) {
         if (w is Map && '${w['ad'] ?? ''}'.isNotEmpty) {

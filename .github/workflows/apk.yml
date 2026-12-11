@@ -9,7 +9,37 @@ concurrency:
   group: apk-yayin
   cancel-in-progress: true
 jobs:
+  # DENEME DÜZENİ: önce bilinen hataların sınavları ve gerçek parsel kontrolleri; biri düşerse sürüm yayımlanmaz
+  kontrol:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.35.x
+      - name: Dosyalari yerlestir
+        run: |
+          mkdir -p lib assets && mv *.dart lib/
+          echo '[]' > assets/deniz_kiyi.json
+          flutter pub get
+      - name: Sinavlar
+        run: |
+          set -o pipefail
+          flutter test test/kontrol_test.dart -r expanded --concurrency=2 2>&1 | tee sinav.log
+      - name: Sinav sonucu
+        if: always()
+        run: grep -E "^\s+\[|satır ·|Expected|Actual|reason|FAILED|Skip|passed|failed|eski|iki kez|hata" sinav.log | head -300 || true
+      - name: Sinav hatasini yayinla
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release delete sinav-hatasi --yes --cleanup-tag || true
+          gh release create sinav-hatasi sinav.log --target "$GITHUB_SHA" --title "Sınav hatası" --notes "Kontrol sınavı düştü; sürüm yayımlanmadı" --prerelease
   build:
+    needs: kontrol
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

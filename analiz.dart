@@ -2691,6 +2691,12 @@ out;
   /// (yılı yazılı olmayan harita kaydında herhangi bir yılla %2 farkla) tutmalı. Tutmazsa nüfus yazılmaz.
   static bool _nufusTutar(Map? ana, List<Map?> digerleri) {
     if (ana == null) return false;
+    // başka bir kaynak daha yeni bir yılı biliyorsa eski yılın değeri yazılmaz (Gönen "73.829 (2018)" çıkıyordu)
+    final anaYil = int.tryParse('${ana['yil'] ?? ''}');
+    if (anaYil != null &&
+        digerleri.any((d) => d != null && (int.tryParse('${d['yil'] ?? ''}') ?? 0) > anaYil)) {
+      return false;
+    }
     Map<int, int> seri(Map m) {
       final l = <int, int>{};
       final s0 = m['seri'];
