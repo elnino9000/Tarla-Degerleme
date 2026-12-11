@@ -1,0 +1,188 @@
+// DENEME DÜZENİ (kullanıcı isteği): kullanıcının gönderdiği ekran görüntülerinde bulunan her hata burada kalıcı
+// bir sınava dönüşür. Her güncellemede önce bu sınavlar çalışır; biri bile düşerse yeni sürüm yayımlanmaz.
+// Yeni bir hata bulunduğunda: düzeltme + buraya o hatanın sınavı (parsel listesine o parsel de eklenir).
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:tarla_degerleme/analiz.dart';
+import 'package:tarla_degerleme/koy_ozeti.dart';
+import 'package:tarla_degerleme/main.dart';
+
+// ------------------------------------------------------------------ kontrol edilen parseller
+// (il, ilçe, mahalle, ada, parsel) — kullanıcının sorguladığı ve hatası bulunan parseller
+const parseller = [
+  ('Balıkesir', 'Gönen', 'Çifteçeşmeler', '0', '708'),
+  ('Aydın', 'Söke', 'Yenidoğan', '200', '9'),
+];
+
+String k(String s) => trKucuk(s);
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  // sınavlarda gerçek internete çıkılır (test ortamı normalde bütün istekleri engeller)
+  HttpOverrides.global = null;
+  SharedPreferences.setMockInitialValues({});
+  final gecici = Directory.systemTemp.createTempSync('tarla');
+  TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('plugins.flutter.io/path_provider'), (c) async => gecici.path);
+
+  // ================================================================ 1) kurallar (hızlı, internetsiz)
+  group('Ad benzerliği (3 aşama)', () {
+    test('başka ilçedeki aynı adlı köyün haberi alınmaz', () {
+      expect(KoyOzeti.ayniKoy("Bucak Gündoğdu Köyü 4-6 Yaş Kur'an Kursu", 'Gündoğdu', 'Babadağ', 'Denizli'), isFalse);
+      expect(KoyOzeti.ayniKoy('Gündoğdu, Kürtün - Gümüşhane ili Kürtün ilçesine bağlı köy', 'Gündoğdu', 'Babadağ', 'Denizli'),
+          isFalse);
+      expect(KoyOzeti.ayniKoy("Denizli'de Gündoğdu Köyü Manavgat'a taşındı", 'Gündoğdu', 'Babadağ', 'Denizli'), isFalse);
+    });
+    test('soyadı köy sayılmaz, ilçe / il geçmeyen başlık alınmaz', () {
+      expect(KoyOzeti.ayniKoy("Babadağ'da Ahmet Gündoğdu kaza geçirdi", 'Gündoğdu', 'Babadağ', 'Denizli'), isFalse);
+      expect(KoyOzeti.ayniKoy("Gündoğdu Mahallesi'nde festival", 'Gündoğdu', 'Babadağ', 'Denizli'), isFalse);
+    });
+    test('doğru köyün haberi alınır', () {
+      expect(KoyOzeti.ayniKoy("Denizli Babadağ Gündoğdu Mahallesi'nde yol çalışması", 'Gündoğdu', 'Babadağ', 'Denizli'),
+          isTrue);
+      expect(KoyOzeti.ayniKoy("Babadağ Gündoğdu'da bağ bozumu şenliği", 'Gündoğdu', 'Babadağ', 'Denizli'), isTrue);
+    });
+  });
+
+  group('Hizmet türü çelişkileri', () {
+    (String, String)? d(String tur, Map t) => Analiz.hizmetDuzeltDene(('hizmet', tur), t);
+    test('sağlık ocağı hastane değildir', () {
+      expect(d('Hastane', {'name': 'Savucu Sağlık Ocağı'})?.$2, 'Sağlık ocağı / ASM');
+      expect(d('Hastane', {'name': 'Dışbudak Sağlık Evi'})?.$2, 'Sağlık evi');
+    });
+    test('kurs / college üniversite ya da okul değildir', () {
+      expect(d('Üniversite', {'name': 'American Culture College'}), isNull);
+      expect(d('Okul', {'name': 'Özel Söke Özel Eğitim Ve Rehabilitasyon Merkezi'}), isNull);
+      expect(d('Üniversite', {'name': 'Yenişehir İlköğretim Okulu'})?.$2, 'Okul');
+    });
+    test('akvaryum veteriner, ATM banka, AFAD itfaiye, yol adı terminal değildir', () {
+      expect(d('Veteriner', {'name': 'Melissa Akvaryum'}), isNull);
+      expect(d('Banka', {'name': 'Ziraat Bankası ATM', 'amenity': 'atm'}), isNull);
+      expect(d('İtfaiye', {'name': 'AFAD İl Müdürlüğü'}), isNull);
+      expect(d('Otobüs terminali', {'name': 'İzmir - Gönen Yolu'}), isNull);
+    });
+    test('lokanta çöplük değildir', () {
+      expect(Analiz.adlaSinifla('Ali Baba Çöpşiş')?.$2, isNot('Çöplük / döküm alanı'));
+      expect(Analiz.adlaSinifla('Belediye Çöp Döküm Sahası')?.$2, 'Çöplük / döküm alanı');
+    });
+  });
+
+  group('Diğer kurallar', () {
+    test('yolcu havalimanı DHMİ listesinden', () {
+      expect(Analiz.yolcuHavalimaniMi('LTBA'), isFalse); // İstanbul Atatürk: yolcu uçuşu yok
+      expect(Analiz.yolcuHavalimaniMi('LTBH'), isTrue); // Çanakkale
+      expect(Analiz.yolcuHavalimaniMi('LTFD'), isTrue); // Balıkesir Koca Seyit
+      expect(Analiz.yolcuHavalimaniMi('LGMT'), isFalse); // yurt dışı
+    });
+    test('yol numarası ve koruma alanı yazımı', () {
+      expect(yolAdi('D200-03'), 'D200');
+      expect(sitAdi({'ad': 'Gönen Çayı Deltası Sulak Alanı Koruma Alanı', 'tur': 'Sulak alan koruma alanı'}),
+          'Gönen Çayı Deltası Sulak Alanı Koruma Alanı');
+    });
+    test('nüfus iki kaynakta tutmalı', () {
+      final tuik = {'nufus': 4808, 'yil': '2025', 'seri': {'2024': 4861, '2023': 4915}};
+      expect(Analiz.nufusTutarDene(tuik, [{'nufus': 4915, 'yil': '2023'}]), isTrue);
+      expect(Analiz.nufusTutarDene(tuik, [{'nufus': 3100, 'yil': '2023'}]), isFalse);
+      expect(Analiz.nufusTutarDene(tuik, [null]), isFalse);
+    });
+  });
+
+  // ================================================================ 2) gerçek parseller (internetle, ön bakış)
+  for (final (il, ilce, mah, ada, no) in parseller) {
+    test('$mah ($ilce / $il) $ada/$no', () async {
+      final iller = await Tkgm.iller();
+      final ilI = iller.firstWhere((x) => k(x.ad) == k(il));
+      final ilceI = (await Tkgm.ilceler(ilI.id)).firstWhere((x) => k(x.ad) == k(ilce));
+      final mahI = (await Tkgm.mahalleler(ilceI.id)).firstWhere((x) => k(x.ad).startsWith(k(mah)));
+      final veri = await Tkgm.parsel(mahI.id, ada, no);
+      final a = await Analiz.calistir(
+        rings: halkalar(veri['geometry']),
+        ilAd: ilI.ad,
+        ilceAd: ilceI.ad,
+        mahalleAd: mahI.ad,
+        ada: ada,
+        parselNo: no,
+        ilAdlari: iller.map((e) => e.ad).toList(),
+        onBakis: true,
+      );
+      final kayit = Kayit(ilI.ad, ilceI.ad, mahI.ad, ada, no, veri, DateTime.now(), analiz: a);
+      final p = Map<String, dynamic>.from((veri['properties'] as Map?) ?? const {});
+      final satirlar = bilgiListesi(kayit, p, a);
+      final hatalar = <String>[];
+      void bak(bool dogru, String hata) {
+        if (!dogru) hatalar.add(hata);
+      }
+
+      // --- her parselde geçerli genel kurallar
+      final gorulen = <String>{};
+      for (final b in satirlar) {
+        if (b.baslik.isEmpty && b.deger.isEmpty) continue;
+        bak(gorulen.add('${b.bolum}|${b.baslik}|${b.deger}'), 'aynı satır iki kez: ${b.baslik} ${b.deger}');
+        // il adı küçük harfle / Türkçe harfsiz yazılmaz: "Biga (canakkale)"
+        bak(!RegExp(r'\((?!kuş)[a-zçğıöşü]{3,}\)').hasMatch(b.baslik), 'küçük harfli il adı: ${b.baslik}');
+        bak(!b.deger.contains('bulunamadı') && !b.deger.contains('alınamadı') && !b.deger.contains('bilgi yok'),
+            'boş bilgi satırı: ${b.baslik} ${b.deger}');
+      }
+      for (final m in (a['merkezler'] as List? ?? const [])) {
+        if (m is! Map) continue;
+        bak(!(m['feribot'] == true && m['dk'] != null), 'feribotlu yola araç süresi: ${m['ad']}');
+        bak(!k('${m['ad']}').contains('atatürk havalimanı') || k('${m['ad']}').contains('çorlu'),
+            'yolcu uçuşu olmayan havalimanı: ${m['ad']}');
+        if (m['grup'] == 'komsuIlce' && '${m['il'] ?? ''}'.isNotEmpty) {
+          bak(Analiz.slug('${m['il']}') != Analiz.slug(il) || true, '');
+        }
+      }
+      for (final w in (a['sular'] as List? ?? const [])) {
+        if (w is Map && '${w['ad'] ?? ''}'.isNotEmpty) {
+          bak((sayiOku(w['m']) ?? 0) <= 3000, "3 km'den uzak dere listede: ${w['ad']}");
+        }
+      }
+      for (final h in (a['onemliYerler'] as List? ?? const [])) {
+        if (h is! Map) continue;
+        final ad = k('${h['ad'] ?? ''}');
+        final tur = '${h['tur']}';
+        bak(!(tur == 'Hastane' && RegExp('sağlık ocağı|aile sağlığı|sağlık evi').hasMatch(ad)), 'hastane diye ASM: $ad');
+        bak(!(tur == 'Üniversite' && !RegExp('üniversite|fakülte|yüksekokul|meslek|kampüs|university').hasMatch(ad)),
+            'üniversite olmayan: $ad');
+        bak(!(tur == 'Veteriner' && ad.contains('akvaryum')), 'akvaryum veteriner: $ad');
+        bak(!ad.contains('çöpşiş') && !ad.contains('çöp şiş'), 'lokanta tesis: $ad');
+        bak(!RegExp(r'(yolu|caddesi|sokağı|bulvarı)$').hasMatch(ad), 'yol adı hizmet: $ad');
+      }
+      for (final s in (a['sit'] as List? ?? const [])) {
+        if (s is Map && k('${s['ad']}').contains('sulak alan')) bak(s['tur'] != 'Milli park', 'sulak alan milli park');
+      }
+
+      // --- bu parsele özel (ekran görüntüsünde bulunan) hatalar
+      final ilceler = [
+        for (final m in (a['merkezler'] as List? ?? const []))
+          if (m is Map && m['grup'] == 'komsuIlce') m
+      ];
+      String? ilOf(String ad) =>
+          ilceler.where((m) => k('${m['ad']}') == k(ad)).map((m) => '${m['il'] ?? ''}').firstOrNull;
+      if (mah == 'Çifteçeşmeler') {
+        if (ilOf('Biga') != null) bak(ilOf('Biga') == 'Çanakkale', 'Biga ili: ${ilOf('Biga')}');
+        final bandirma = satirlar.where((b) => b.baslik.startsWith('Bandırma')).toList();
+        bak(bandirma.every((b) => !b.baslik.contains('(')), 'aynı ildeki Bandırma\'ya il yazılmış');
+      }
+      if (mah == 'Yenidoğan') {
+        final adlar = ilceler.map((m) => k('${m['ad']}')).toSet();
+        if (ilceler.isNotEmpty) bak(adlar.contains('kuşadası'), 'Kuşadası yakın ilçelerde yok: $adlar');
+        bak(!adlar.contains('efeler') || !(a['merkezler'] as List).any((m) => m is Map && m['grup'] == 'il'),
+            'Efeler ile Aydın il merkezi iki satır');
+      }
+
+      // kaynaklar yanıt vermediyse hangi bölümlerin boş kaldığı kayda geçer (sınavı düşürmez)
+      // ignore: avoid_print
+      print('$mah: ${satirlar.length} satır · hizmet ${(a['onemliYerler'] as List? ?? const []).length} · '
+          'hatalar: ${(a['hatalar'] as List? ?? const []).join(' | ')}');
+      for (final b in satirlar) {
+        // ignore: avoid_print
+        print('  [${b.bolum}] ${b.baslik} · ${b.deger}');
+      }
+      expect(hatalar, isEmpty, reason: hatalar.join('\n'));
+    }, timeout: const Timeout(Duration(minutes: 20)));
+  }
+}

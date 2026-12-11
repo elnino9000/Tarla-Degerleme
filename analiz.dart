@@ -3997,6 +3997,11 @@ out geom($bb) qt;
   // Kontrolden çıkan dersler: "Toki İlköğretim Okulu" üniversite değildir; "ING ATM" banka şubesi değildir;
   // "Trafik Polisi Kontrol Noktası" karakol değildir; "İl Afet Acil Durum Müdürlüğü" itfaiye değildir;
   // "Diş Hastanesi" genel hastane değildir (ağız ve diş sağlığı ayrı satır).
+  /// Deneme düzeni (test/kontrol_test.dart) için dışarıya açık kapılar.
+  static (String, String)? hizmetDuzeltDene((String, String)? g, Map t) => _hizmetDuzelt(g, t);
+  static bool yolcuHavalimaniMi(String icao) => _yolcuHavalimani.contains(icao.trim().toUpperCase());
+  static bool nufusTutarDene(Map? ana, List<Map?> digerleri) => _nufusTutar(ana, digerleri);
+
   static (String, String)? _hizmetDuzelt((String, String)? g, Map t) {
     if (g == null || g.$1 != 'hizmet') return g;
     final ad = trKucuk('${t['name:tr'] ?? t['name'] ?? ''}');
