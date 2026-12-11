@@ -4158,7 +4158,7 @@ nwr[name~"${_adDesenSunucu()}",i][!highway][!"addr:street"][!place][!waterway][!
 out center qt;
 ''', sn: 70)),
     ]);
-    final el = [
+    final el = <dynamic>[
       for (final x in [...sonuclar[0], ...sonuclar[1], ...sonuclar[2]])
         if (x is Map) {...x, 'kaynak': 'osm'}
     ];
