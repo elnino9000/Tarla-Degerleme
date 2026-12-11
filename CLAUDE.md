@@ -166,3 +166,10 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
     - Yol uzaklığı kuş uçuşunun 2,5 katından fazlaysa satırda kuş uçuşu da yazılır (dağ / göl dolanması).
     - Konum, hizmet ve tesis satırına dokununca Google Haritalar'da parselden oraya yol tarifi açılır (yalnızca
       uygulamada; paylaşılan afiş görseli değişmez).
+18. **Gündoğdu (Babadağ / Denizli) kontrolünden çıkan dersler — tüm parseller için geçerli:**
+    - Köy adı yaygın olabilir (Gündoğdu: Bucak, Kürtün, Manavgat...). Köy haberi sayılması için başlıkta köy adıyla
+      birlikte bu köyün İLÇESİ ya da İLİ geçmelidir; "köyü / mahallesi" tek başına yetmez (11. maddeyi daraltır).
+    - Köken cümlesi: başka il geçen cümle alınmaz; cümlede (ya da sayfa başlığında) bu köyün ilçesi / ili geçmeli;
+      köken sözcüğü bir yer adının parçası olamaz ("manav" ⊂ Manavgat, "kürt" ⊂ Kürtün).
+    - Köyde ne var: eczane (amenity / healthcare = pharmacy) "Sağlık evi / ocağı" değil "Eczane"dir.
+    - Yüzde kartlarında yuvarlanınca %0 olan "Diğer" satırı yazılmaz.

@@ -630,6 +630,12 @@ class KoyOzeti {
       for (final c in metin.split(RegExp(r'(?<=[.!?])\s+|\n+'))) {
         final k = _k(c);
         if (c.length > 400 || !_kelime(k, koyAd) || !_kokenTr.any((w) => _kelime(k, w))) continue;
+        // aynı adlı başka köyün cümlesi alınmaz ("Gündoğdu, Kürtün – Gümüşhane ili...": "kürt" sözcüğü de
+        // "Kürtün" yer adından eşleşiyordu). Cümlede bu köyün ilçesi ya da ili geçmeli ve başka il geçmemeli.
+        if (_baskaIl(' $k ', il)) continue;
+        if (!_kelime(k, _k(adSade(ilce))) && !_kelime(k, _k(adSade(il))) && !_k(b).contains(_k(adSade(ilce)))) continue;
+        // köken sözcüğü bir yer adının parçası olmamalı ("manav" ⊂ "Manavgat", "kürt" ⊂ "Kürtün")
+        if (!_kokenTr.any((w) => RegExp('(^|[^a-zçğıöşüâîû])${RegExp.escape(w)}(\$|[^a-zçğıöşüâîû]|ler|lar|lerin|ların|lere|lara|ce|ca|çe|ça|dır|dir)').hasMatch(k))) continue;
         satirlar.add(OzetSatir('«${c.trim()}»',
             alt: b, url: 'https://tr.wikipedia.org/wiki/${Uri.encodeComponent(b.replaceAll(' ', '_'))}'));
         if (satirlar.length >= 3) break;
@@ -664,6 +670,7 @@ class KoyOzeti {
         if (kaynak.isNotEmpty && baslik.endsWith(' - $kaynak')) baslik = baslik.substring(0, baslik.length - kaynak.length - 3);
         final b = ' ${_k(baslik)} ';
         if (!koyKalibi.hasMatch(b) || !_kokenTr.any((w) => _kelime(b, w))) continue;
+        if (_baskaIl(b, il) || (!_kelime(b, _k(adSade(ilce))) && !_kelime(b, _k(adSade(il))))) continue;
         DateTime? t;
         try {
           t = HttpDate.parse(al('pubDate'));
@@ -966,7 +973,7 @@ out geom;
           serit: true,
           cubuklar: [
             for (final e in buyukler) (e.value.$1, sayim[e.key] / toplam, yuzde(sayim[e.key]), e.value.$3),
-            if (kalan > 0) ('Diğer', kalan / toplam, yuzde(kalan), const Color(0xFF6F78A8)),
+            if (kalan / toplam >= 0.005) ('Diğer', kalan / toplam, yuzde(kalan), const Color(0xFF6F78A8)),
           ])
     ];
   }
@@ -1043,8 +1050,9 @@ out tags center qt;
         final r = t['religion'];
         return r == 'christian' ? 'Kilise' : r == 'jewish' ? 'Sinagog' : 'Cami';
       }
+      // eczane (amenity=pharmacy ya da healthcare=pharmacy) sağlık ocağı sayılmaz
+      if (am == 'pharmacy' || t['healthcare'] == 'pharmacy' || '${t['shop'] ?? ''}' == 'chemist') return 'Eczane';
       if (am == 'clinic' || am == 'doctors' || t['healthcare'] != null) return 'Sağlık evi / ocağı';
-      if (am == 'pharmacy') return 'Eczane';
       if (am == 'cafe') return 'Kahvehane';
       if (am == 'restaurant') return 'Lokanta';
       if (am == 'post_office') return 'PTT';
@@ -1576,9 +1584,9 @@ out tags center qt;
     final ilceAd = adSade(ilce), ilAd = adSade(il);
     // Haber gerçekten bu köyü anmalı: başlıkta "Çakır köyü / Çakırköy / Çakır Mahallesi" geçer ya da
     // köy adıyla birlikte ilçe veya il adı geçer. Aynı adı taşıyan kişi (soyadı) haberleri alınmaz.
-    bool anildi(String b, String ad) =>
-        RegExp('(^|[^a-zçğıöşüâîû])${RegExp.escape(ad)}\\s?(köy|mahalle|belde)').hasMatch(b) ||
-        (_kelime(b, ad) && (_kelime(b, ilceAd) || _kelime(b, ilAd)));
+    // Aynı adlı köy çok olabilir (Gündoğdu: Bucak, Kürtün, Manavgat... ). Başlıkta köy adıyla birlikte bu köyün
+    // İLÇESİ ya da İLİ geçmezse haber alınmaz ("Bucak Gündoğdu Köyü..." Burdur'daki köyün haberidir).
+    bool anildi(String b, String ad) => _kelime(b, ad) && (_kelime(b, _k(ilceAd)) || _kelime(b, _k(ilAd)));
     String kmYaz(double k) => k < 1 ? '${(k * 1000).round()} metre' : '${k.toStringAsFixed(1).replaceAll('.', ',')} km';
     final koyHaberi = <Map<String, dynamic>>[];
     for (final h in ham) {
@@ -1954,7 +1962,7 @@ out tags geom qt;
           cubuklar: [
             for (var i = 0; i < buyuk.length; i++)
               (buyuk[i].key, buyuk[i].value / toplam, yuzde(buyuk[i].value), renkler[i % renkler.length]),
-            if (kalan / toplam >= 0.001) ('Diğer', kalan / toplam, yuzde(kalan), const Color(0xFF6F78A8)),
+            if (kalan / toplam >= 0.005) ('Diğer', kalan / toplam, yuzde(kalan), const Color(0xFF6F78A8)),
           ])
     ];
   }
