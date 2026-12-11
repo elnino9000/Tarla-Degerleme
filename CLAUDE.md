@@ -188,3 +188,19 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
     - **Coğrafi işaret:** il tutmalı; ilçesi kayıtlı ve başka ilçeyse ad benzerliğiyle alınmaz.
     - **Resmi duyuru:** adın geçtiği cümle 3 aşamayı geçmeli; ilçe başlıkta yoksa duyuru açılıp metinde aranır.
     Yeni bir kaynak eklenirken de ad ile eşleşen her bilgi bu aşamalardan geçirilir.
+20. **Çifteçeşmeler (Gönen / Balıkesir) kontrolünden çıkan dersler — tüm parseller için geçerli:**
+    - Havalimanı = DHMİ'nin yıllık yolcu istatistiğinde yolcusu (≥ 20.000) olan havalimanı (ICAO listesi kodda,
+      her yıl güncellenir). Haritadaki tür etiketine bakılmaz: İstanbul Atatürk "public" kayıtlı ama yolcu uçuşu
+      yok; Çanakkale / Koca Seyit türsüz ya da "civil" kayıtlı ama tarifeli uçuşu var. Yurt dışı havalimanı yazılmaz.
+    - Yol tarifi feribot içeriyorsa (ada, karşı kıyı) araçla süre yazılmaz: "kuş uçuşu · feribotla ulaşılır".
+    - Başka ildeki ilçenin ili Türkçe harfleriyle ve büyük harfle yazılır ("Biga (Çanakkale)"); aynı ildeki
+      ilçeye il yazılmaz (karşılaştırma harf / büyük-küçük farkı gözetmeden).
+    - İskele / terminal adı yalnızca genel sözcüklerse ("Feribot Terminali, Gemi İskelesi") 5 km içindeki
+      kasabanın adıyla yazılır: "Feribot iskelesi (Erdek)"; kasaba yoksa yazılmaz.
+    - Koruma alanının adı resmi türünü söylüyorsa tür addan alınır, haritadaki tür etiketi değil (Gönen Çayı
+      Deltası sulak alanı haritada "milli park" etiketli); ad türü söylüyorsa tür ikinci kez yazılmaz.
+    - Adlı dereler yalnızca 3 km içinde (daha uzaktaki en yakın adlı nehir "su kaynakları"nda).
+    - Hizmet adı yol / cadde adıysa ("İzmir - Gönen Yolu") o hizmet değildir, yazılmaz. Köy sağlık evi
+      "Sağlık ocağı / ASM" değildir, ayrı satır "Sağlık evi". Şube adındaki yer (Gönen Şubesi) kaydın 7 km
+      yakınında değilse konum yanlıştır, alınmaz.
+    - Geçmiş uydu fotoğrafı: seçilen arşiv sürümünün karesi indirilip bakılır; boş (gri) kareyse başka sürüm.

@@ -1701,7 +1701,24 @@ class Analiz {
     s['golDeniz'] = await fGolDeniz;
     s['deger'] = await fDeger;
     final on = await fOnemli;
-    if (on != null) s['onemliYerler'] = on;
+    // Şube adı yer adı taşıyorsa ("Ziraat Bankası Gönen/Balıkesir Şubesi") kayıt o yerin 7 km içinde olmalı;
+    // adındaki yerlerin hiçbirine yakın değilse kaydın konumu yanlıştır (adres eşlemesi hatası): alınmaz
+    if (on != null) {
+      final kasabalar = [
+        for (final m in yerler)
+          if (const {'town', 'city'}.contains(m['place'])) (_slug('${m['ad']}'), m['lat'] as double, m['lon'] as double)
+      ];
+      on.removeWhere((h) {
+        final ad = trKucuk('${h['ad'] ?? ''}');
+        final la = (h['lat'] as num?)?.toDouble(), lo = (h['lon'] as num?)?.toDouble();
+        if (la == null || lo == null || !RegExp(r'şube').hasMatch(ad)) return false;
+        final kelimeler = _slug(ad).split(RegExp(r'[^a-z]+')).toSet();
+        final anilan = kasabalar.where((k) => k.$1.length >= 4 && kelimeler.contains(k.$1)).toList();
+        if (anilan.isEmpty) return false;
+        return !anilan.any((k) => _kmArasi(la, lo, k.$2, k.$3) <= 7);
+      });
+      s['onemliYerler'] = on;
+    }
     final gu = await fGecmis;
     if (gu != null) s['gecmisUydu'] = gu;
     _uyarilar(s);
@@ -3772,6 +3789,10 @@ out geom($bb) qt;
       return null;
     }
     switch (g.$2) {
+      case 'Sağlık ocağı / ASM':
+        // köy sağlık evi aile sağlığı merkezi değildir (ASM ekibinin belirli günlerde geldiği oda): ayrı satır
+        if (RegExp(r'sağlık evi|saglik evi').hasMatch(ad)) return ('hizmet', 'Sağlık evi');
+        return g;
       case 'Üniversite':
         if (RegExp(r'üniversite|universite|fakülte|fakulte|yüksekokul|yuksekokul|meslek yüksek|\bmyo\b|enstitü|kampüs|kampus|university|college')
             .hasMatch(ad)) {
