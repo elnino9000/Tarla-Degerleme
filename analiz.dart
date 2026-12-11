@@ -2693,6 +2693,8 @@ out;
     if (ana == null) return false;
     // başka bir kaynak daha yeni bir yılı biliyorsa eski yılın değeri yazılmaz (Gönen "73.829 (2018)" çıkıyordu)
     final anaYil = int.tryParse('${ana['yil'] ?? ''}');
+    // güncel olmayan sayım yazılmaz: en çok 2 yıl önceki sayım (yılı bilinmeyen değer de kabul edilmez)
+    if (anaYil == null || anaYil < DateTime.now().year - 2) return false;
     if (anaYil != null &&
         digerleri.any((d) => d != null && (int.tryParse('${d['yil'] ?? ''}') ?? 0) > anaYil)) {
       return false;

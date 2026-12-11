@@ -83,10 +83,12 @@ void main() {
           'Gönen Çayı Deltası Sulak Alanı Koruma Alanı');
     });
     test('nüfus iki kaynakta tutmalı', () {
-      final tuik = {'nufus': 4808, 'yil': '2025', 'seri': {'2024': 4861, '2023': 4915}};
-      expect(Analiz.nufusTutarDene(tuik, [{'nufus': 4915, 'yil': '2023'}]), isTrue);
-      expect(Analiz.nufusTutarDene(tuik, [{'nufus': 3100, 'yil': '2023'}]), isFalse);
+      final tuik = {'nufus': 4808, 'yil': '${DateTime.now().year - 1}', 'seri': {'${DateTime.now().year - 2}': 4861}};
+      expect(Analiz.nufusTutarDene(tuik, [{'nufus': 4861, 'yil': '${DateTime.now().year - 2}'}]), isTrue);
+      expect(Analiz.nufusTutarDene(tuik, [{'nufus': 3100, 'yil': '${DateTime.now().year - 2}'}]), isFalse);
       expect(Analiz.nufusTutarDene(tuik, [null]), isFalse);
+      // eski yıl, iki kaynak tutsa da yazılmaz
+      expect(Analiz.nufusTutarDene({'nufus': 73829, 'yil': '2018'}, [{'nufus': 73829, 'yil': ''}]), isFalse);
     });
   });
 
