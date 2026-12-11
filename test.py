@@ -13,4 +13,4 @@ r=sp('''SELECT ?d ?dl ?pl WHERE { ?d wdt:P31 wd:Q1147395 . ?d rdfs:label ?dl FIL
 print('SATIR', len(r))
 out=sorted({(x.get('pl',{}).get('value',''), x['dl']['value']) for x in r})
 open('ilceler.txt','w').write('\n'.join(f'{a}|{b}' for a,b in out))
-print('\n'.join(f'{a}|{b}' for a,b in out[:30]))
+print('LISTE|'+'#'.join(sorted({b for a,b in out})))
