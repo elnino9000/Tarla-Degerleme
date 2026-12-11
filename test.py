@@ -20,11 +20,11 @@ def km(a,b,c,d):
 P=None
 try:
     il=js('https://cbsapi.tkgm.gov.tr/megsiswebapi.v3/api/idariYapi/ilListe')
-    iid=[f for f in il['features'] if f['properties']['text'].upper().startswith('BALIKES')][0]['properties']['id']
+    iid=[f for f in il['features'] if 'balıkes' in f['properties']['text'].replace('I','ı').replace('İ','i').lower()][0]['properties']['id']
     ilce=js(f'https://cbsapi.tkgm.gov.tr/megsiswebapi.v3/api/idariYapi/ilceListe/{iid}')
-    cid=[f for f in ilce['features'] if f['properties']['text'].upper()=='GÖNEN'][0]['properties']['id']
+    cid=[f for f in ilce['features'] if f['properties']['text'].replace('I','ı').replace('İ','i').lower()=='gönen'][0]['properties']['id']
     mh=js(f'https://cbsapi.tkgm.gov.tr/megsiswebapi.v3/api/idariYapi/mahalleListe/{cid}')
-    mid=[f for f in mh['features'] if 'ÇİFTEÇEŞME' in f['properties']['text'].upper()][0]['properties']['id']
+    mid=[f for f in mh['features'] if 'çifteçeşme' in f['properties']['text'].replace('I','ı').replace('İ','i').lower()][0]['properties']['id']
     p=js(f'https://cbsapi.tkgm.gov.tr/megsiswebapi.v3/api/parsel/{mid}/0/708')
     cs=p['geometry']['coordinates'][0]
     P=(sum(c[1] for c in cs)/len(cs), sum(c[0] for c in cs)/len(cs))
@@ -36,17 +36,17 @@ if P is None and n: P=(float(n[0]['lat']),float(n[0]['lon']))
 a=f'{P[0]:.6f},{P[1]:.6f}'
 print('NOKTA',a)
 # 2) havalimanları
-for e in ovp(f'[out:json][timeout:90];nwr[aeroway=aerodrome][iata](around:350000,{a});out tags center qt;'):
+for e in []:
     c=e.get('center',e); t=e['tags']
     print('HAVA', round(km(P[0],P[1],c['lat'],c['lon'])), t.get('name'), {k:v for k,v in t.items() if k in('iata','icao','aerodrome:type','aerodrome','disused','military','passengers','operator','access','wikidata','landuse','note','end_date','opening_hours')})
 # 3) koruma alanı
-for e in ovp(f'[out:json][timeout:60];is_in({a})->.x;(area.x[boundary~"protected_area|national_park"];area.x[leisure=nature_reserve];);out tags;'):
+for e in ovp(f'[out:json][timeout:60];nwr[name~"Gönen Çayı Deltası"];out tags;'):
     print('KORUMA', e['tags'])
 # 4) sular
-for e in ovp(f'[out:json][timeout:60];way[waterway][name](around:5000,{a});out tags center qt;'):
+for e in ovp(f'[out:json][timeout:60];way[waterway][name~"Tatlı|Gönen"](around:6000,{a});out tags center qt;'):
     c=e['center']; print('SU', round(km(P[0],P[1],c['lat'],c['lon']),1), e['tags'].get('waterway'), e['tags'].get('name'))
 # 5) feribot, otobüs, plaj, banka
-for e in ovp(f'[out:json][timeout:90];(nwr[amenity=ferry_terminal](around:60000,{a});nwr[amenity=bus_station](around:30000,{a});nwr[name~"Kumburnu"](around:60000,{a});nwr[amenity=bank](around:25000,{a});nwr[name~"İzmir - Gönen"](around:30000,{a}););out tags center qt;'):
+for e in ovp(f'[out:json][timeout:90];(nwr[name~"İzmir - Gönen|Uçar|Elif Market|Dışbudak"](around:30000,{a});nwr[amenity=bank][name~"Ziraat",i](around:25000,{a}););out tags center qt;'):
     c=e.get('center',e); t=e['tags']
     print('YER', round(km(P[0],P[1],c['lat'],c['lon']),1), c['lat'],c['lon'], t)
 # 6) yer merkezi Gönen
@@ -85,3 +85,19 @@ for e in ovp(f'[out:json][timeout:60];nwr[natural=beach][name~"Kumburnu"](around
     if r and r.get('routes'):
         rt=r['routes'][0]; print('OSMDE', round(rt['distance']/1000,1), round(rt['duration']/60), {st['mode'] for l in rt['legs'] for st in l['steps']})
     break
+
+def dolu(sv):
+    for zz,r,c in [(17,row,col),(16,row>>1,col>>1)]:
+        b=get(f'https://wayback.maptiles.arcgis.com/arcgis/rest/services/World_Imagery/WMTS/1.0.0/default028mm/MapServer/tile/{sv}/{zz}/{r}/{c}')
+        if len(b)<1500: return False
+    return True
+def kay(sv):
+    try:
+        j=json.loads(get(f'https://wayback.maptiles.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tilemap/{sv}/17/{row}/{col}'))
+        if j.get('select'): return j['select'][0]
+        return sv if j.get('data',[0])[0]==1 else None
+    except: return None
+tar={k:v for k,v in sur}
+for x in list(reversed(sur))[:12]:
+    k=kay(x[0]); d=k and dolu(k); print('YENİ aday', x, k, tar.get(k), d)
+    if d: break

@@ -2010,7 +2010,7 @@ class _SitKarti extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.only(bottom: 6),
             child: Text(
-                (x['ad'] ?? '').toString().isEmpty ? '${x['tur']}' : '${x['ad']} · ${x['tur']}',
+                sitAdi(x as Map),
                 style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: kKirmizi)),
           ),
       ]),
@@ -2223,7 +2223,7 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
   for (final x in (a['sit'] as List? ?? const [])) {
     final ad = '${x['ad'] ?? ''}';
     l.add(Bilgi('', Icons.account_balance_rounded, kKirmizi, 'SİT / KORUMA ALANI',
-        ad.isEmpty ? '${x['tur']}' : '$ad · ${x['tur']}',
+        ad.isEmpty ? '${x['tur']}' : sitAdi(x as Map),
         degerRenk: kKirmizi));
   }
   // resmi çevre düzeni planı: parselin bulunduğu yerdeki plan kararı, olduğu gibi
@@ -2416,7 +2416,7 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
             ? '${mesafe(m['yolM'])} (araçla ${sure(m['dk'])})'
                 // yol kuş uçuşunun 2,5 katından uzunsa (dağ, göl, köprü yok) kuş uçuşu da yazılır
                 '${(sayiOku(m['kusM']) ?? 0) > 500 && (sayiOku(m['yolM']) ?? 0) > 2.5 * (sayiOku(m['kusM']) ?? 1e12) ? ' · kuş uçuşu ${mesafe(m['kusM'])}' : ''}'
-            : '${mesafe(m['kusM'])} kuş uçuşu';
+            : '${mesafe(m['kusM'])} kuş uçuşu${m['feribot'] == true ? ' · feribotla ulaşılır' : ''}';
     final yil = int.tryParse('${n?['yil'] ?? ''}');
     final nufus = n == null
         ? ''
@@ -2425,7 +2425,7 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
     final metre = koyIcinde ? 0.0 : (sayiOku(m['yolM']) ?? sayiOku(m['kusM']) ?? double.infinity);
     // yerin ne olduğu (haritadaki türü + Wikidata'daki Türkçe kısa açıklaması)
     final cins = '${m['cins'] ?? ''}', aciklama = '${m['aciklama'] ?? ''}';
-    final ne = grup != 'bolge' || trKucuk(cins) == trKucuk('${m['ad']}')
+    final ne = grup != 'bolge' || trKucuk('${m['ad']}').startsWith(trKucuk(cins))
         ? ''
         : [
             if (cins.isNotEmpty) cins,
@@ -2453,8 +2453,8 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
                                           : Icons.place_rounded)
                   : Icons.location_city_rounded,
       grup == 'ozel' ? kYesil : (grup == 'koy' ? kKehribar : kMor),
-      grup == 'komsuIlce' && '${m['il'] ?? ''}'.isNotEmpty && trKucuk('${m['il']}') != trKucuk(kayit.il) &&
-              trKucuk('${m['il']}') != trKucuk('${m['ad']}')
+      grup == 'komsuIlce' && '${m['il'] ?? ''}'.isNotEmpty && Analiz.slug('${m['il']}') != Analiz.slug(kayit.il) &&
+              Analiz.slug('${m['il']}') != Analiz.slug('${m['ad']}')
           ? '${m['ad']} (${m['il']})'
           : '${m['ad']}',
       '$uz$nufus${ne.isEmpty ? '' : ' · $ne'}',
@@ -4168,7 +4168,7 @@ String paylasimMetni(Kayit k) {
   if (al != null) b.writeln('📐 Alan: ${sayi(al)} m²${_nitelik(k) != null ? ' · ${_nitelik(k)}' : ''}');
   for (final x in (a?['sit'] as List? ?? const [])) {
     final ad = (x['ad'] ?? '').toString();
-    b.writeln('⛔ *SİT / KORUMA ALANI İÇİNDE*: ${ad.isEmpty ? x['tur'] : '$ad (${x['tur']})'}');
+    b.writeln('⛔ *SİT / KORUMA ALANI İÇİNDE*: ${ad.isEmpty ? x['tur'] : sitAdi(x as Map)}');
   }
   if (a != null) {
     final er = a['erisim'] as Map?;
@@ -5645,6 +5645,16 @@ class _GecmisSatiri extends StatelessWidget {
   }
 }
 
+
+/// Sit / koruma alanı satırı: adı türünü zaten söylüyorsa ("… Sulak Alanı Koruma Alanı") tür tekrar yazılmaz.
+String sitAdi(Map x) {
+  final ad = '${x['ad'] ?? ''}'.trim(), tur = '${x['tur'] ?? ''}';
+  if (ad.isEmpty) return tur;
+  final adK = trKucuk(ad);
+  final turK = trKucuk(tur).replaceAll(RegExp(r'ı$|i$'), '');
+  if (adK.contains(turK) || (tur == 'Sulak alan koruma alanı' && adK.contains('sulak alan'))) return ad;
+  return '$ad · $tur';
+}
 
 /// Deniz uzaklığı. Harita sunucusu yanıt vermediyse uygulamadaki kaba kıyı çizgisi kullanılır;
 /// onun yanılma payı 1-2 km olabildiği için yakın mesafede sayı verilmez.

@@ -888,7 +888,7 @@ class Analiz {
         }
         if (tip == 'area') {
           final ad = (t['name:tr'] ?? t['name'] ?? '').toString();
-          final tur = t['historic'] == 'archaeological_site'
+          var tur = t['historic'] == 'archaeological_site'
               ? 'Arkeolojik sit / ören yeri'
               : t['boundary'] == 'national_park'
                   ? 'Milli park'
@@ -897,6 +897,29 @@ class Analiz {
                       : t['heritage'] != null && t['boundary'] != 'protected_area'
                           ? 'Kültürel miras / sit alanı'
                           : 'Koruma alanı';
+          // Alanın adı resmi türünü söylüyorsa ("… Sulak Alanı Koruma Alanı") tür adından alınır: haritadaki tür
+          // etiketi yanlış olabilir (Gönen Çayı Deltası sulak alanı "national_park" diye işaretlenmiş, milli park değil)
+          final adK = trKucuk(ad);
+          final adTuru = adK.contains('milli park')
+              ? 'Milli park'
+              : adK.contains('sulak alan')
+                  ? 'Sulak alan koruma alanı'
+                  : adK.contains('tabiat park')
+                      ? 'Tabiat parkı'
+                      : adK.contains('tabiat anıt')
+                          ? 'Tabiat anıtı'
+                          : adK.contains('tabiatı koruma')
+                              ? 'Tabiatı koruma alanı'
+                              : adK.contains('yaban hayat')
+                                  ? 'Yaban hayatı geliştirme sahası'
+                                  : adK.contains('özel çevre koruma')
+                                      ? 'Özel çevre koruma bölgesi'
+                                      : adK.contains('sit alan')
+                                          ? 'Sit alanı'
+                                          : adK.contains('koruma alan')
+                                              ? 'Koruma alanı'
+                                              : null;
+          if (adTuru != null) tur = adTuru;
           if (!sitler.any((x) => x['tur'] == tur && x['ad'] == ad)) {
             sitler.add({'tur': tur, 'ad': ad});
           }
@@ -1143,7 +1166,8 @@ class Analiz {
     for (final w in suGrup) {
       final ad = w['ad'] as String;
       if (ad.isNotEmpty) {
-        if (!suSon.any((x) => x['ad'] == ad)) suSon.add(w);
+        // adlı dere / çaylar 3 km içinde (daha uzaktaki en yakın adlı nehir ayrıca "su kaynakları"nda yazılır)
+        if ((w['m'] as double) <= 3000 && !suSon.any((x) => x['ad'] == ad)) suSon.add(w);
       } else if (!adsizAlindi && (w['m'] as double) <= 1000) {
         suSon.add(w);
         adsizAlindi = true;
@@ -1231,6 +1255,27 @@ class Analiz {
           if (ad.isEmpty) ad = 'Plaj';
           if (isaretler.isNotEmpty) plajNotu = isaretler.join(' · ');
         }
+        // iskele / terminal adı yalnızca genel sözcüklerden oluşuyorsa ("Feribot Terminali, Gemi İskelesi") ad
+        // sayılmaz; iskelenin 5 km içindeki kasaba / şehir kaydının adıyla yazılır ("Feribot iskelesi (Erdek)")
+        if (t['amenity'] == 'ferry_terminal' &&
+            trKucuk(ad).split(RegExp(r'[^a-zçğıöşü]+')).where((w) => w.isNotEmpty).every((w) =>
+                RegExp(r'^(feribot|terminal|terminali|gemi|iskele|iskelesi|liman|limanı|deniz|otobüsü|vapur|'
+                        r'vapuru|yolcu|araç|araba|ferry|port|pier|station|stop|sefer|seferleri|ve)$')
+                    .hasMatch(w))) {
+          ad = '';
+          final ll0 = y.geri(p);
+          Map<String, dynamic>? enYakin;
+          var enAz = 5.0;
+          for (final yer in yerler) {
+            if (yer['place'] != 'town' && yer['place'] != 'city') continue;
+            final d = _kmArasi(ll0.latitude, ll0.longitude, yer['lat'] as double, yer['lon'] as double);
+            if (d < enAz) {
+              enAz = d;
+              enYakin = yer;
+            }
+          }
+          if (enYakin != null) ad = 'Feribot iskelesi (${enYakin['ad']})';
+        }
         if (t['highway'] == 'motorway_junction') {
           final ref = '${t['ref'] ?? ''}'.trim();
           ad = ad.isEmpty ? (ref.isEmpty ? 'Otoyol çıkışı' : 'Otoyol çıkışı $ref') : '$ad otoyol çıkışı';
@@ -1240,13 +1285,10 @@ class Analiz {
         if (t['natural'] == 'beach' || t['leisure'] == 'beach_resort') {
           tur = 'Plaj / sahil';
         } else if (t['aeroway'] == 'aerodrome') {
-          // askerî, özel, kapanmış ya da küçük pist (ör. Bodrum-Imsık) yolcu havalimanı sayılmaz
-          final hTur = '${t['aerodrome:type'] ?? t['aerodrome'] ?? ''}'.toLowerCase();
-          if (RegExp('military|private|airfield|gliding|airstrip|disused|abandoned').hasMatch(hTur) ||
-              t.keys.any((k) => k.startsWith('disused') || k.startsWith('abandoned')) ||
-              t['military'] != null) {
-            continue;
-          }
+          // Yolcu havalimanı = DHMİ'nin yıllık yolcu istatistiğinde yolcusu olan havalimanı (ICAO koduyla).
+          // Haritadaki tür etiketine güvenilmez: İstanbul Atatürk "public" kayıtlı ama 2019'dan beri yolcu
+          // uçuşu yok; Çanakkale ve Koca Seyit türsüz / "civil" kayıtlı ama tarifeli uçuşu var.
+          if (!_yolcuHavalimani.contains('${t['icao'] ?? ''}'.trim().toUpperCase())) continue;
           tur = 'Havalimanı';
         } else if (t['amenity'] == 'ferry_terminal') {
           tur = 'Liman / feribot';
@@ -1264,9 +1306,6 @@ class Analiz {
           'ad': ad,
           'tur': tur,
           if (plajNotu != null) 'cins': 'Plaj · $plajNotu' else if (cins != null) 'cins': cins,
-          if (tur == 'Havalimanı' &&
-              RegExp('international|regional|public').hasMatch('${t['aerodrome:type'] ?? t['aerodrome'] ?? ''}'.toLowerCase()))
-            'havaTuru': true,
           // Türkçe adı haritada işli değilse (ör. "Kargı Han Caravanserai") Wikidata'daki Türkçe adı alınır;
           // Wikidata'daki Türkçe kısa açıklaması ("antik kent" gibi) her yer için alınır
           if (t['wikidata'] != null) 'wikidata': '${t['wikidata']}',
@@ -1277,13 +1316,7 @@ class Analiz {
         });
       }
       ozel.sort((a, b) => (a['kusM'] as double).compareTo(b['kusM'] as double));
-      // havalimanı: türü kayıtlı (uluslararası / bölgesel / kamu) yolcu havalimanı varsa türü belirsiz küçük pistler alınmaz
-      if (ozel.any((o) => o['tur'] == 'Havalimanı' && o['havaTuru'] == true)) {
-        ozel.removeWhere((o) => o['tur'] == 'Havalimanı' && o['havaTuru'] != true);
-      }
-      for (final o in ozel) {
-        o.remove('havaTuru');
-      }
+      // aynı havalimanının iki kaydı (sivil + askerî alan) tek satır: aynı ICAO kodu bir kez
       await _turkceAdlar(ozel);
       for (final yer in yerler) {
         final k = konaklama[yer['ad']];
@@ -2285,6 +2318,7 @@ class Analiz {
   static bool _ayniAd(String a, String b) =>
       _slug(adSade(a)).replaceAll('-', '') == _slug(adSade(b)).replaceAll('-', '');
 
+  static String slug(String s) => _slug(s);
   static String _slug(String s) {
     const harf = {
       'ç': 'c', 'ğ': 'g', 'ı': 'i', 'i̇': 'i', 'ö': 'o', 'ş': 's', 'ü': 'u', 'â': 'a', 'î': 'i', 'û': 'u',
@@ -2443,7 +2477,7 @@ node(around:60000,$lat,$lon)[place~"^(city|town)\$"][name];
 out;
 ''', sn: 45);
     final ilceAdlari = <String>{};
-    final ilAdlari = <String>{};
+    final ilSlug = <String>{}; // haritadaki il sınırları (slug); [ilAdlari] parametresi Tapu'nun il adlarıdır
     final adaylar = <Map<String, dynamic>>[];
     for (final e in el) {
       if (e is! Map) continue;
@@ -2451,7 +2485,7 @@ out;
       if (ad.isEmpty) continue;
       if (e['type'] == 'relation') {
         if ('${(e['tags'] as Map?)?['admin_level']}' == '4') {
-          ilAdlari.add(_slug(ad.replaceAll(RegExp(r'\s*(İli|ili)\s*$'), '')));
+          ilSlug.add(_slug(ad.replaceAll(RegExp(r'\s*(İli|ili)\s*$'), '')));
         } else {
           ilceAdlari.add(_slug(ad));
         }
@@ -2463,7 +2497,7 @@ out;
       final ad = '${(e['tags'] as Map?)?['name'] ?? ''}'.trim();
       final sl = _slug(ad);
       // başka bir ilin merkezi (şehir): ilçe adıyla kayıtlı değildir (ör. Eskişehir = Odunpazarı + Tepebaşı)
-      final sehir = '${(e['tags'] as Map?)?['place']}' == 'city' && ilAdlari.contains(sl) && sl != _slug(ilAd);
+      final sehir = '${(e['tags'] as Map?)?['place']}' == 'city' && ilSlug.contains(sl) && sl != _slug(ilAd);
       if ((!ilceAdlari.contains(sl) && !sehir) || haric.contains(sl)) continue;
       final la = (e['lat'] as num).toDouble(), lo = (e['lon'] as num).toDouble();
       adaylar.add({'ad': ad, 'lat': la, 'lon': lo, 'kusM': _kmArasi(lat, lon, la, lo) * 1000, if (sehir) 'sehir': true});
@@ -2502,7 +2536,10 @@ out;
       try {
         final adr = await _adresGeri((a['lat'] as num).toDouble(), (a['lon'] as num).toDouble(), 8) ?? const {};
         // adresin hangi alanı il ise o alınır (bazı kayıtlarda "state" bölge adıdır: "Marmara Bölgesi")
-        final ilSluglari = {for (final x in ilAdlari) _slug(x): x};
+        // il adı yazımı: Tapu'nun il listesi (doğru Türkçe harflerle), o yoksa haritadaki adların kendisi
+        final ilSluglari = {
+          for (final x in ilAdlari) _slug(x): _baslikHarfi(trKucuk(x)),
+        };
         for (final v in adr.values) {
           final x = ilSluglari[_slug('$v'.replaceAll(RegExp(r'\s*(İli|ili)\s*$'), ''))];
           if (x != null) {
@@ -2514,7 +2551,7 @@ out;
       } catch (_) {}
       await Future.delayed(const Duration(milliseconds: 1100));
       if (il == null) continue;
-      il = il.replaceAll(RegExp(r'\s*(İli|ili)\s*$'), '').trim();
+      il = _baslikHarfi(trKucuk(il.replaceAll(RegExp(r'\s*(İli|ili)\s*$'), '').trim()));
       Map<String, dynamic>? n;
       for (var deneme = 0; deneme < 2 && n == null; deneme++) {
         try {
@@ -2972,6 +3009,16 @@ out tags qt;
     if (h.isNotEmpty) return 'Tarihi yer';
     return null;
   }
+
+  /// DHMİ yolcu trafiği istatistiği (2025 Aralık sonu): yıl içinde en az 20.000 yolcusu olan havalimanları (ICAO).
+  /// Yolcusu olmayanlar (İstanbul Atatürk, Adana, Balıkesir Merkez, Çanakkale Gökçeada, Uşak, Aydın Çıldır) ve
+  /// çok az olanlar (Kocaeli Cengiz Topel) yoktur. Her yıl DHMİ'nin yeni istatistiğiyle güncellenir.
+  static const _yolcuHavalimani = {
+    'LTFM', 'LTFJ', 'LTAC', 'LTBJ', 'LTAI', 'LTFG', 'LTBS', 'LTFE', 'LTDB', 'LTCG', 'LTCE', 'LTAJ', 'LTCP',
+    'LTCO', 'LTAP', 'LTFD', 'LTCJ', 'LTCU', 'LTBR', 'LTBH', 'LTAY', 'LTCC', 'LTCA', 'LTCD', 'LTBY', 'LTCW',
+    'LTDA', 'LTCT', 'LTFC', 'LTCN', 'LTAZ', 'LTCF', 'LTAL', 'LTAU', 'LTAN', 'LTAT', 'LTCR', 'LTCK', 'LTCB',
+    'LTFO', 'LTFH', 'LTCL', 'LTCM', 'LTAR', 'LTCS', 'LTCV', 'LTBU', 'LTAW', 'LTCI', 'LTBZ', 'LTAS',
+  };
 
   static String _bolgeSorgu(double lat, double lon) {
     final a = '${lat.toStringAsFixed(6)},${lon.toStringAsFixed(6)}';
@@ -3718,6 +3765,12 @@ out geom($bb) qt;
     if (g == null || g.$1 != 'hizmet') return g;
     final ad = trKucuk('${t['name:tr'] ?? t['name'] ?? ''}');
     final okulAdi = RegExp(r'ilkokul|ortaokul|ilköğretim|ilkogretim|lisesi|lise\b|anaokul|anasınıf|kreş|okulu');
+    // adı bir yol / cadde adıysa ("İzmir - Gönen Yolu") kayıt bir yolun ya da yol üstündeki durağın kaydıdır,
+    // o hizmetin kendisi değildir: alınmaz
+    if (RegExp(r'(^|\s)(yolu|caddesi|cad\.?|sokağı|sokak|sok\.?|bulvarı|karayolu|otoyolu|çevre yolu|kavşağı|köprüsü)$')
+        .hasMatch(ad.trim())) {
+      return null;
+    }
     switch (g.$2) {
       case 'Üniversite':
         if (RegExp(r'üniversite|universite|fakülte|fakulte|yüksekokul|yuksekokul|meslek yüksek|\bmyo\b|enstitü|kampüs|kampus|university|college')
@@ -4042,16 +4095,58 @@ out center qt;
       return null;
     }
 
-    final yeni = await kaynak(surumler.last.$1);
+    // Arşivin bazı sürümleri bazı yerlerde boş (tek renk gri) kare verir: "fotoğraf var" denen sürümün karesi
+    // gerçekten indirilip bakılır (gerçek uydu fotoğrafı karesi birkaç KB'tır, boş kare ~0,5 KB). Boşsa bir önceki
+    // sürüm denenir; gri kutu hiç gösterilmez.
+    final doluOnbellek = <int, bool>{};
+    Future<bool> dolu(int surum) async {
+      final v = doluOnbellek[surum];
+      if (v != null) return v;
+      var sonuc = true;
+      for (final (zz, r, c) in [(z, row, col), (z - 1, row >> 1, col >> 1)]) {
+        try {
+          final t = await http
+              .get(Uri.parse('https://wayback.maptiles.arcgis.com/arcgis/rest/services/World_Imagery/WMTS/1.0.0/'
+                  'default028mm/MapServer/tile/$surum/$zz/$r/$c'))
+              .timeout(const Duration(seconds: 15));
+          if (t.statusCode != 200 || t.bodyBytes.length < 1500) sonuc = false;
+        } catch (_) {
+          sonuc = false;
+        }
+        if (!sonuc) break;
+      }
+      return doluOnbellek[surum] = sonuc;
+    }
+
+    int? yeni;
+    for (final x in surumler.reversed.take(12)) {
+      final k = await kaynak(x.$1);
+      if (k != null && await dolu(k)) {
+        yeni = k;
+        break;
+      }
+    }
     if (yeni == null) return null;
     final yeniT = tarihi[yeni] ?? surumler.last.$2;
     final hedef = DateTime(yeniT.year - 6, yeniT.month, yeniT.day);
-    var aday = surumler.first;
-    for (final x in surumler) {
-      if (!x.$2.isAfter(hedef)) aday = x;
+    // hedef tarihten (≈6 yıl önce) geriye doğru, sonra en eskiden ileri doğru: karesi dolu, farklı bir fotoğraf
+    final adaylar = [
+      ...surumler.where((x) => !x.$2.isAfter(hedef)).toList().reversed,
+      ...surumler.where((x) => x.$2.isAfter(hedef) && x.$2.isBefore(yeniT)),
+    ];
+    int? eski;
+    var denenen = 0;
+    final bakilan = <int>{};
+    for (final x in adaylar) {
+      if (denenen >= 10) break;
+      final k = await kaynak(x.$1);
+      if (k == null || k == yeni || !bakilan.add(k)) continue;
+      denenen++;
+      if (await dolu(k)) {
+        eski = k;
+        break;
+      }
     }
-    var eski = await kaynak(aday.$1);
-    if ((eski == null || eski == yeni) && aday.$1 != surumler.first.$1) eski = await kaynak(surumler.first.$1);
     if (eski == null || eski == yeni) return null;
     final eskiT = tarihi[eski];
     if (eskiT == null || !eskiT.isBefore(yeniT)) return null;
@@ -4415,6 +4510,42 @@ out tags center qt;
       if (su is num) yerler[i]['dk'] = su / 60.0;
       if (me is num) yerler[i]['yolM'] = me.toDouble();
     }
+    // Feribotlu yol: yol tarifi denizi feribotla geçiyorsa (ada, karşı kıyı) süreye iskele bekleme / sefer süresi
+    // girer ("98 km, 7 saat 22 dk" gibi). Yol kuş uçuşunun 1,8 katından uzun ve 15 km'den uzun yerlerde rota
+    // adım adım sorulur; adımlardan biri feribotsa araçla süre yazılmaz, "feribotla ulaşılır" yazılır.
+    final supheli = [
+      for (final m in yerler)
+        if ((m['yolM'] as double? ?? 0) > 15000 && (m['yolM'] as double) > 1.8 * ((m['kusM'] as num?) ?? 1e12)) m
+    ];
+    await Future.wait([
+      for (final m in supheli.take(6))
+        () async {
+          for (final adres in const [
+            'https://router.project-osrm.org/route/v1/driving/',
+            'https://routing.openstreetmap.de/routed-car/route/v1/driving/',
+          ]) {
+            try {
+              final r = await http.get(
+                  Uri.parse('$adres${lon.toStringAsFixed(6)},${lat.toStringAsFixed(6)};'
+                      '${(m['lon'] as double).toStringAsFixed(6)},${(m['lat'] as double).toStringAsFixed(6)}'
+                      '?overview=false&steps=true'),
+                  headers: {'User-Agent': 'TarlaAnaliz/1.0 (kisisel kullanim)'}).timeout(const Duration(seconds: 20));
+              if (r.statusCode != 200) continue;
+              final x = jsonDecode(r.body);
+              final rt = (x is Map ? x['routes'] as List? : null)?.firstOrNull as Map?;
+              if (rt == null) continue;
+              final feribot = ((rt['legs'] as List?) ?? const []).any((l) =>
+                  (((l as Map)['steps'] as List?) ?? const []).any((st) => (st as Map)['mode'] == 'ferry'));
+              if (feribot) {
+                m.remove('dk');
+                m.remove('yolM');
+                m['feribot'] = true;
+              }
+              return;
+            } catch (_) {}
+          }
+        }(),
+    ]);
   }
 
   // ------------------------------------------------ eğim
