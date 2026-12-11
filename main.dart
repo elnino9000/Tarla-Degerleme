@@ -2337,10 +2337,13 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
 
   final asf = e?['asfalt'] as Map?;
   // en yakın araç yolu zaten bu asfalt yolsa ikinci satır yazılmaz
+  // kadastro satırında yazan yol asfaltsa (aynı metre) asfalt satırı ikinci kez yazılmaz
   final asfAyni = asf != null &&
-      enYakinYol != null &&
-      ((sayiOku(enYakinYol['m']) ?? -1) - (sayiOku(asf['m']) ?? -9)).abs() < 1 &&
-      trKucuk('${enYakinYol['tur']}').startsWith('asfalt');
+      ((enYakinYol != null &&
+              ((sayiOku(enYakinYol['m']) ?? -1) - (sayiOku(asf['m']) ?? -9)).abs() < 1 &&
+              trKucuk('${enYakinYol['tur']}').startsWith('asfalt')) ||
+          (kyM != null && ((sayiOku(asf['m']) ?? -9) - kyM).abs() < 2) ||
+          (e?['durum'] == 'kadastro' && (sayiOku(asf['m']) ?? 9) < 2));
   if (asf != null && !asfAyni) {
     l.add(Bilgi(ub, Icons.add_road_rounded, kMavi, 'En yakın asfalt yol', yolDegeri(asf)));
   }
@@ -2410,10 +2413,11 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
     final metre = koyIcinde ? 0.0 : (sayiOku(m['yolM']) ?? sayiOku(m['kusM']) ?? double.infinity);
     // yerin ne olduğu (haritadaki türü + Wikidata'daki Türkçe kısa açıklaması)
     final cins = '${m['cins'] ?? ''}', aciklama = '${m['aciklama'] ?? ''}';
-    final ne = grup != 'bolge' || trKucuk('${m['ad']}').startsWith(trKucuk(cins))
+    final cinsAddaVar = cins.isNotEmpty && trKucuk('${m['ad']}').contains(trKucuk(cins));
+    final ne = grup != 'bolge'
         ? ''
         : [
-            if (cins.isNotEmpty) cins,
+            if (cins.isNotEmpty && !cinsAddaVar) cins,
             if (aciklama.isNotEmpty && !trKucuk(aciklama).contains(trKucuk(cins.split(' ').first))) aciklama,
           ].join(' · ');
     konum.add((metre, Bilgi(
@@ -2548,7 +2552,7 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
       if (varolanTur.contains('${x['tur']}')) continue;
       l.add(Bilgi(bolum, hizmetIkon[x['tur']] ?? Icons.factory_rounded, grup == 'hizmet' ? kYesil : kMor,
           '${x['tur']}',
-          '${mesafe((sayiOku(x['km']) ?? 0) * 1000)}${ad.isEmpty ? '' : ' · $ad'}${x['sahip'] == null ? '' : ' (${x['sahip']})'}',
+          '${mesafe((sayiOku(x['km']) ?? 0) * 1000)}${ad.isEmpty ? '' : ' · $ad'}${x['sahip'] == null || trKucuk(ad).contains(trKucuk('${x['sahip']}')) ? '' : ' (${x['sahip']})'}',
           hedef: sayiOku(x['lat']) == null || sayiOku(x['lon']) == null ? null : (sayiOku(x['lat'])!, sayiOku(x['lon'])!)));
     }
   }
@@ -2556,7 +2560,8 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
   // çevre
   const cb = 'Çevre (3 km)';
   if (a['orman'] != null) l.add(Bilgi(cb, Icons.forest_rounded, kYesil, 'Orman alanı', mesafe(a['orman'])));
-  if (a['demiryolu'] != null) l.add(Bilgi(cb, Icons.train_rounded, kSoluk, 'Demiryolu', mesafe(a['demiryolu'])));
+  // "Çevre (3 km)" başlığı altında 3 km'den uzak demiryolu yazılmaz
+  if (a['demiryolu'] != null && (sayiOku(a['demiryolu']) ?? 1e9) <= 3000) l.add(Bilgi(cb, Icons.train_rounded, kSoluk, 'Demiryolu', mesafe(a['demiryolu'])));
   for (final x in (a['cevre'] as List? ?? const [])) {
     l.add(Bilgi(cb, Icons.factory_rounded, kMor, '${x['tur']}',
         '${mesafe(x['m'])}${'${x['ad'] ?? ''}'.isEmpty ? '' : ' · ${x['ad']}'}${x['uretim'] == null ? '' : ' · ${x['uretim']}'}'));

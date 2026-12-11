@@ -1291,6 +1291,11 @@ class Analiz {
             }
           }
           if (enYakin != null) ad = 'Feribot iskelesi (${enYakin['ad']})';
+        } else if (t['amenity'] == 'ferry_terminal' &&
+            ad.isNotEmpty &&
+            !RegExp(r'iskele|liman|terminal|feribot|port|marina|pier|ferry', caseSensitive: false).hasMatch(ad)) {
+          // adı yalnızca yer adıysa ("Kuşadası") ne olduğu eklenir; aynı adlı ilçe satırıyla karışmaz
+          ad = '$ad feribot iskelesi';
         }
         // otoyol kavşağı = otoyola girilip çıkılan yer. Kullanıcıya anlaşılır yazılır: "Susurluk otoyol
         // giriş-çıkışı" ve altında hangi otoyolun üzerinde olduğu (çıkış numarası yazılmaz)
@@ -2533,7 +2538,17 @@ out;
         }
       }
     }
-    final haric = {_slug(ilceAd), _slug(ilAd), for (final x in mevcut) _slug('${x['ad']}')};
+    // yalnızca yerleşim satırları dışarıda bırakılır: aynı adı taşıyan iskele / plaj / yer ("Kuşadası" feribot
+    // iskelesi) ilçenin kendisini listeden düşürmemeli (Söke'de Kuşadası ilçesi bu yüzden çıkmıyordu)
+    final haric = {
+      _slug(ilceAd), _slug(ilAd),
+      for (final x in mevcut)
+        if (const {'koy', 'ilce', 'il', 'yerlesim', 'komsuIlce'}.contains('${x['grup']}')) _slug('${x['ad']}'),
+      // il merkezi satırı zaten yazılıyorsa onu oluşturan merkez ilçe(ler) ayrı satır olmaz
+      // ("Efeler" ve "Aydın (Efeler merkez ilçe)" aynı yer, aynı nüfus)
+      if (mevcut.any((x) => x['grup'] == 'il'))
+        for (final x in _merkezIlceler[_slug(ilAd)] ?? const <String>[]) _slug(x),
+    };
     for (final e in el) {
       if (e is! Map || e['type'] != 'node') continue;
       final ad = '${(e['tags'] as Map?)?['name'] ?? ''}'.trim();
@@ -3464,6 +3479,7 @@ foreach.kavsak->.k(
   way[landuse=reservoir](around:10000,$a);
   relation[landuse=reservoir](around:10000,$a);
   way[waterway=dam](around:10000,$a);
+  way[waterway=dam][name];
   way[waterway=river][name](around:20000,$a);
 );
 out geom($bb) qt;
@@ -3507,7 +3523,9 @@ out geom($bb) qt;
           ad = '';
         }
         if (t['waterway'] == 'dam') {
-          if (enYakin <= 10) seddeler.add({'ad': ad, 'km': enYakin, 'n': l, 'lat': ep[0], 'lon': ep[1]});
+          // adı yalnızca seddesinde kayıtlı göletler de var (Söke: "Çavdar Göleti" sedde kaydı, göl yüzeyi adsız):
+          // adlı sedde 40 km içinde, adsız sedde 10 km içinde sayılır
+          if (enYakin <= 10 || ad.isNotEmpty) seddeler.add({'ad': ad, 'km': enYakin, 'n': l, 'lat': ep[0], 'lon': ep[1]});
           continue;
         }
         if (t['waterway'] == 'river') {
@@ -3650,7 +3668,8 @@ out geom($bb) qt;
     (RegExp(r'hazır beton|beton santral|beton tesis|asfalt plent|plent|asfalt şantiye|bitüm'), 'tesis', 'Beton / asfalt santrali'),
     (RegExp(r'çimento|tuğla|kiremit|fabrika|kimya|gübre|tabakhane|deri sanayi|dökümhane|haddehane|demir çelik|'
         r'yem fabrika|un fabrika|şeker fabrika|kağıt fabrika|seramik|cam fabrika|plastik|boya sanayi'), 'tesis', 'Fabrika'),
-    (RegExp(r'çöp|katı atık|düzenli depolama|vahşi depolama|hafriyat|döküm sahası|döküm alanı|atık depolama|'
+    // "çöp" tek başına yetmez: "Ali Baba Çöpşiş" bir lokanta (çöp şiş)
+    (RegExp(r'çöplük|çöplüğü|çöp (döküm|depolama|toplama|aktarma|sahası|alanı|tesisi|deposu|imha)|katı atık|düzenli depolama|vahşi depolama|hafriyat|döküm sahası|döküm alanı|atık depolama|'
         r'atık bertaraf|tıbbi atık'), 'tesis', 'Çöplük / döküm alanı'),
     (RegExp(r'arıtma'), 'tesis', 'Atık su arıtma tesisi'),
     (RegExp(r'mezbaha|kesimhane|kombina|et entegre'), 'tesis', 'Mezbaha / kesimhane'),
@@ -3823,15 +3842,27 @@ out geom($bb) qt;
         if (RegExp(r'sağlık evi|saglik evi').hasMatch(ad)) return ('hizmet', 'Sağlık evi');
         return g;
       case 'Üniversite':
-        if (RegExp(r'üniversite|universite|fakülte|fakulte|yüksekokul|yuksekokul|meslek yüksek|\bmyo\b|enstitü|kampüs|kampus|university|college')
+        // "College" tek başına üniversite değildir (Söke'de "American Culture College" bir dil kursu)
+        if (RegExp(r'üniversite|universite|fakülte|fakulte|yüksekokul|yuksekokul|meslek yüksek|\bmyo\b|enstitü|kampüs|kampus|university')
             .hasMatch(ad)) {
           return g;
         }
         return okulAdi.hasMatch(ad) ? ('hizmet', 'Okul') : null;
       case 'Okul':
-        if (RegExp(r'sürücü|surucu|dershane|kurs|etüt|etut|dil okulu|müzik|dans|yüzme').hasMatch(ad)) return null;
+        // kurs, dershane, rehabilitasyon / özel eğitim merkezi, halk eğitim merkezi okul değildir
+        if (RegExp(r'sürücü|surucu|dershane|kurs|etüt|etut|dil okulu|müzik|dans|yüzme|rehabilitasyon|eğitim merkezi|'
+                r'egitim merkezi|akademi|college|culture|etüd|rehberlik')
+            .hasMatch(ad)) {
+          return null;
+        }
         return g;
       case 'Hastane':
+        // adı sağlık ocağı / aile sağlığı merkezi / sağlık evi olan kayıt hastane değildir (Söke: "Savucu Sağlık Ocağı")
+        if (RegExp(r'sağlık evi|saglik evi').hasMatch(ad)) return ('hizmet', 'Sağlık evi');
+        if (RegExp(r'sağlık ocağı|saglik ocagi|aile sağlığı|aile sagligi|(^|\s)asm($|\s)|toplum sağlığı|sağlık merkezi')
+            .hasMatch(ad)) {
+          return ('hizmet', 'Sağlık ocağı / ASM');
+        }
         if (RegExp(r'diş|dis hastane|ağız ve diş|agiz ve dis|adsm|dental').hasMatch(ad) ||
             '${t['healthcare:speciality'] ?? ''}'.contains('dentist')) {
           return ('hizmet', 'Ağız ve diş sağlığı');
@@ -3852,6 +3883,13 @@ out geom($bb) qt;
         return g;
       case 'İtfaiye':
         if (RegExp(r'afet|afad|acil durum').hasMatch(ad)) return null;
+        return g;
+      case 'Veteriner':
+        // akvaryum / pet shop / mama satıcısı veteriner değildir (Söke: "Melissa Akvaryum")
+        if (RegExp(r'akvaryum|pet ?shop|petshop|\bpet\b|evcil|mama|yem |kuşçu|kuş evi').hasMatch(ad) &&
+            !RegExp(r'veteriner|klinik|hekim').hasMatch(ad)) {
+          return null;
+        }
         return g;
       case 'PTT':
         if (RegExp(r'kargo').hasMatch(ad) && !ad.contains('ptt')) return null;
@@ -4049,8 +4087,12 @@ out center qt;
       if (t['landuse'] == 'animal_keeping') return ('tesis', 'Hayvan çiftliği');
       if (t['landuse'] == 'military') return ('tesis', 'Askeri alan');
       // ada göre (etiketi olmayan ya da farklı etiketlenmiş kayıtlar); köy / mahalle, dere, tepe, sınır adları yer değildir
+      // lokanta / kafe / dükkân kaydı adındaki sözcük yüzünden tesis sayılmaz ("Ali Baba Çöpşiş" çöplük değildir)
+      final isletme = const {'restaurant', 'fast_food', 'cafe', 'bar', 'pub', 'food_court', 'ice_cream'}.contains(am) ||
+          t['cuisine'] != null || t['shop'] != null;
       if (ad.isNotEmpty && t['place'] == null && t['waterway'] == null && t['natural'] == null && t['boundary'] == null) {
         for (final (re, grup, tur) in _adKurallari) {
+          if (isletme && grup == 'tesis') continue;
           if (re.hasMatch(ad)) return (grup, tur);
         }
       }

@@ -555,7 +555,9 @@ class KoyOzeti {
     }
     // köy hakkında: maddenin kendisinden, kalıp bilgi (bağlı olduğu ilçe, nüfus, altyapı listesi) dışındaki ilk 2 cümle
     final kalip = RegExp(r'bağlı bir (köy|mahalle)|nüfus|iklim|uzaklı|posta kodu|telefon|elektrik|şebeke|kanalizasyon|'
-        r'sağlık ocağı|ptt|okulu? (yok|var)|ilköğretim|asfalt|muhtar|koordinat|rakım|yükselti|yüz ?ölçüm');
+        r'sağlık ocağı|ptt|okulu? (yok|var)|ilköğretim|asfalt|muhtar|koordinat|rakım|yükselti|yüz ?ölçüm|'
+        // her büyükşehir köyü için aynı yazılan kanun cümlesi köy hakkında bilgi değildir
+        r'6360|mahalleye dönüş|mahalle oldu|mahalle statüsü|tüzel kişiliği');
     final kullanildi = {...un, ...koken, ...gecim};
     final hakkinda = [
       for (final c in cumleler)
@@ -1357,7 +1359,16 @@ out tags center qt;
         continue;
       }
       if (ad.isEmpty) continue;
+      // haritacının "emin değilim" notu taşıyan ad ("Lower Gymnasium (?)") teyitli değildir: alınmaz
+      if (ad.contains('?')) continue;
       final dogal = t['natural'] != null || t['boundary'] != null || t['leisure'] == 'nature_reserve';
+      // doğal yer diye kayıtlı ama adı bir yapıyı söylüyorsa (mağara kaydında "Gymnasium") kayıt çelişkili: alınmaz
+      if (dogal &&
+          RegExp(r'gymnasium|gimnazyum|temple|tapınak|theat|tiyatro|church|kilise|agora|stadium|stadyum|bath|hamam|'
+                  r'bouleuterion|odeon|stoa|basilica|bazilika')
+              .hasMatch(_k(ad))) {
+        continue;
+      }
       // "meşhur" ölçüsü: kendi Vikipedi / Wikidata kaydı olan yer. Doğada da tepe ve pınar ancak kaydı varsa.
       if (!dogal && !meshur) continue;
       if (dogal && const {'peak', 'spring', 'bay', 'ridge', 'hill'}.contains(t['natural'])) continue;
@@ -1445,6 +1456,14 @@ out tags center qt;
   }
 
 
+  /// Türkçe ilgi eki (ses uyumuyla): Yenidoğan → ın, Gündoğdu → nun, Söke → nin.
+  static String _ilgiEki(String ad) {
+    final k = _k(ad);
+    final unlu = RegExp('[aeıioöuü]').allMatches(k).map((m) => m.group(0)!).lastOrNull ?? 'a';
+    final ek = const {'a': 'ın', 'ı': 'ın', 'e': 'in', 'i': 'in', 'o': 'un', 'u': 'un', 'ö': 'ün', 'ü': 'ün'}[unlu]!;
+    return RegExp('[aeıioöuü]\$').hasMatch(k) ? 'n$ek' : ek;
+  }
+
   // ------------------------------------------------ iklim: son 10 yılın günlük ölçümleri (Open-Meteo, ERA5)
   static Future<List<OzetKart>> _iklimKarti(String koy, double lat, double lon) async {
     final ik = await Analiz.iklim(lat, lon);
@@ -1454,7 +1473,8 @@ out tags center qt;
         ? "$ad'nün iklimi"
         : ad.endsWith('Mahallesi')
             ? "$ad'nin iklimi"
-            : "$ad Köyü'nün iklimi";
+            // tapuda tür yazmıyorsa "Köyü" eklenmez (büyükşehirde mahalledir): "Yenidoğan'ın iklimi"
+            : "$ad'${_ilgiEki(ad)} iklimi";
     return [
       OzetKart('🌦️', const Color(0xFF5AB8FF), 'İKLİM · SON 10 YIL', iyelik,
           kaynak: 'Open-Meteo (ERA5) · ${ik['yillar'] ?? ''}',
@@ -1711,7 +1731,11 @@ out tags center qt;
       if (eski || _afet.hasMatch(b) || _su.any(b.contains) || !_yatirimIsaret.hasMatch(b) || _olumsuzHaber.hasMatch(b)) {
         continue;
       }
+      // komşu köy / mahalle: adı "… köyü / mahallesi" diye geçmeli ("Cumhuriyet Bayramı" Cumhuriyet Mahallesi değildir);
+      // ilçe / il merkezinin (Söke) genel haberleri bölge yatırımı sayılmaz
       for (final y in yakin) {
+        if (y.$2 == _k(adSade(ilce)) || y.$2 == _k(adSade(il))) continue;
+        if (!RegExp('(^|[^a-zçğıöşüâîû])${RegExp.escape(y.$2)}\\s?(köy|mahalle)').hasMatch(b)) continue;
         if (anildi(h['baslik'] as String, y.$2)) {
           yatirim.add(('${y.$1} · ${kmYaz(y.$3)}', h));
           break;
@@ -1793,7 +1817,7 @@ out tags center qt;
       try {
         final el = await Analiz.overpassSorgu('''
 [out:json][timeout:30];
-node[place~"^(village|hamlet|neighbourhood|suburb|quarter|town)\$"][name](around:10000,${lat.toStringAsFixed(6)},${lon.toStringAsFixed(6)});
+node[place~"^(village|hamlet|neighbourhood|suburb|quarter)\$"][name](around:10000,${lat.toStringAsFixed(6)},${lon.toStringAsFixed(6)});
 out qt;
 ''', sn: 35);
         final l = <(String, String, double)>[];
