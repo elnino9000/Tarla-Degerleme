@@ -3207,6 +3207,32 @@ out tags qt;
     return null;
   }
 
+  /// ANAHTARSIZ BAĞIMSIZ KAYNAK: Wikidata'da konumu kayıtlı, Türkçe adlı yerler ([km] yarıçap). Hizmet / tesis ve
+  /// konum doğrulamasında harita (OpenStreetMap) ve Overture'dan ayrı üçüncü kaynak olarak kullanılır.
+  static Future<List<Map<String, dynamic>>> _wikidataYakin(double lat, double lon, double km) async {
+    final q = 'SELECT ?i ?l ?k WHERE { SERVICE wikibase:around { ?i wdt:P625 ?k . '
+        'bd:serviceParam wikibase:center "Point(${lon.toStringAsFixed(5)} ${lat.toStringAsFixed(5)})"^^geo:wktLiteral . '
+        'bd:serviceParam wikibase:radius "${km.toStringAsFixed(1)}" . } '
+        '?i rdfs:label ?l . FILTER(lang(?l) = "tr") } LIMIT 6000';
+    final r = await http.get(Uri.parse('https://query.wikidata.org/sparql?format=json&query=${Uri.encodeQueryComponent(q)}'),
+        headers: const {'User-Agent': 'TarlaAnaliz/1.0 (kisisel kullanim)', 'Accept': 'application/sparql-results+json'})
+        .timeout(const Duration(seconds: 40));
+    if (r.statusCode != 200) return [];
+    final l = <Map<String, dynamic>>[];
+    for (final b in ((jsonDecode(utf8.decode(r.bodyBytes))['results']?['bindings'] as List?) ?? const [])) {
+      final m = RegExp(r'Point\(([-\d.]+) ([-\d.]+)\)').firstMatch('${b['k']?['value'] ?? ''}');
+      final ad = '${b['l']?['value'] ?? ''}'.trim();
+      if (m == null || ad.isEmpty) continue;
+      l.add({
+        'lat': double.parse(m.group(2)!),
+        'lon': double.parse(m.group(1)!),
+        'tags': {'name': ad},
+        'kaynak': 'wikidata',
+      });
+    }
+    return l;
+  }
+
   /// KONUM İKİNCİ KAYNAK DOĞRULAMASI (plaj, iskele, organize sanayi, otoyol giriş-çıkışı): yerin adı Google
   /// Haritalar'da (kullanıcının anahtarıyla) aranır; aynı yerin 3 km içinde ortak özel sözcüklü bir kaydı çıkarsa
   /// doğrulanmış sayılır. Doğrulanamayan yer yazılmaz. Havalimanı (DHMİ listesi) ve tarihi yerler (Wikidata)
@@ -3215,10 +3241,7 @@ out tags qt;
     const sorulacak = {'Plaj / sahil', 'Liman / feribot', 'Organize sanayi', 'Otoyol bağlantısı'};
     final hedef = [for (final m in merkezler) if (m is Map && m['grup'] == 'bolge' && sorulacak.contains(m['etiket'])) m];
     if (hedef.isEmpty) return;
-    if (anahtar == null || anahtar.trim().isEmpty) {
-      merkezler.removeWhere((m) => hedef.contains(m));
-      return;
-    }
+    final googleVar = anahtar != null && anahtar.trim().isNotEmpty;
     const genel = {
       'plaj', 'plajı', 'sahil', 'sahili', 'beach', 'feribot', 'iskele', 'iskelesi', 'terminal', 'terminali', 'liman',
       'limanı', 'organize', 'sanayi', 'bölgesi', 'otoyol', 'otoyolu', 'giriş', 'çıkışı', 'giriş-çıkışı', 'gişe',
@@ -3230,7 +3253,20 @@ out tags qt;
     await Future.wait([
       for (final m in hedef)
         () async {
-          final ad = '${m['ad']}'.replaceAll(RegExp(r'\s*\(([^)]*)\)'), r' $1');
+          final ad0 = '${m['ad']}'.replaceAll(RegExp(r'\s*\(([^)]*)\)'), r' $1');
+          // anahtarsız ikinci kaynak: Wikidata'da 3 km içinde ortak özel sözcüklü kayıt
+          try {
+            final s1 = soz(ad0);
+            if (s1.isNotEmpty) {
+              final w = await _wikidataYakin(m['lat'] as double, m['lon'] as double, 3);
+              if (w.any((x) => soz('${(x['tags'] as Map)['name']}').intersection(s1).isNotEmpty)) {
+                dogru.add(m);
+                return;
+              }
+            }
+          } catch (_) {}
+          if (!googleVar) return;
+          final ad = ad0;
           final aranan = m['etiket'] == 'Otoyol bağlantısı'
               ? '${ad.replaceAll(RegExp('otoyol giriş-çıkışı', caseSensitive: false), '').trim()} otoyol gişeleri'
               : ad;
@@ -3241,7 +3277,7 @@ out tags qt;
                 .post(Uri.parse('https://places.googleapis.com/v1/places:searchText'),
                     headers: {
                       'Content-Type': 'application/json',
-                      'X-Goog-Api-Key': anahtar.trim(),
+                      'X-Goog-Api-Key': anahtar!.trim(),
                       'X-Goog-FieldMask': 'places.displayName,places.location',
                     },
                     body: jsonEncode({
@@ -4150,6 +4186,8 @@ out geom($bb) qt;
       OvertureYer.hizmetler(lat, lon, km: 12)
           .then<List>((v) => [for (final x in v) {...x, 'kaynak': 'overture'}], onError: (Object _) => <dynamic>[]),
       _googleHizmet(lat, lon, googleAnahtar).catchError((Object _) => <dynamic>[]),
+      // anahtarsız üçüncü kaynak: Wikidata (hastane, okul, üniversite, kamu binaları çoğunlukla kayıtlı)
+      _wikidataYakin(lat, lon, 15).then<List>((v) => v, onError: (Object _) => <dynamic>[]),
     ]);
     final sonuclar = await Future.wait([
       // 1) hizmetler: haritadaki etiketlerden
@@ -4208,7 +4246,7 @@ out center qt;
     ];
     final bagimsiz = await fBagimsiz;
     final overtureGeldi = bagimsiz[0].isNotEmpty, googleGeldi = bagimsiz[1].isNotEmpty;
-    el.addAll([...bagimsiz[0], ...bagimsiz[1]]);
+    el.addAll([...bagimsiz[0], ...bagimsiz[1], ...bagimsiz[2]]);
     // harita sunucularının hepsi yanıt vermediyse: haritanın kendi yedekleri (aynı OpenStreetMap verisi)
     if (basarisiz >= 2 || dusen.contains(0)) {
       final yedekler = await Future.wait<List>([
@@ -4361,7 +4399,7 @@ out center qt;
     final dogrulandi = <int>{};
     // ad hangi kayıttan yazılır: harita > Google > Overture (Overture adları Türkçe harfsiz / başka kurumun adı
     // olabiliyor: Söke'de bir hastane "Adnan Menderes Egitim Arastirma Hastanesi" diye geliyordu)
-    const adOnceligi = {'osm': 0, 'google': 1, 'overture': 2};
+    const adOnceligi = {'osm': 0, 'google': 1, 'wikidata': 2, 'overture': 3};
     final adKaydi = <int, int>{};
     for (var i = 0; i < adaylar.length; i++) {
       final (ti, gi, lai, loi) = adaylar[i];

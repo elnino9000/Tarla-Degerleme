@@ -228,11 +228,14 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
       yatırımı haberlerinde ilçe / il merkezinin genel haberleri alınmaz, komşu yer adı "… köyü / mahallesi" diye
       geçmeli ("Cumhuriyet Bayramı" Cumhuriyet Mahallesi değil); "(?)" notlu ya da yapı adı taşıyan doğa kaydı alınmaz.
 23. **ÜÇ KAYNAK — EN AZ İKİSİ TUTMALI (kullanıcı isteği, genel kural):**
-    - Hizmetler ve tesisler: OpenStreetMap + Overture (Meta / Microsoft / Foursquare) + Google Haritalar HER ZAMAN
-      birlikte sorulur. Bir yer, başka bir kaynakta aynı türle 300 m içinde (geniş alanlar 1,5 km) ya da ortak
+    - Kullanıcı Google anahtarı GİRMİYOR (kararı): her doğrulama anahtarsız da çalışmalı. Anahtarsız bağımsız
+      kaynaklar: Overture ve Wikidata (konumu kayıtlı Türkçe adlı yerler). Google yalnızca anahtar varsa ek kaynaktır.
+    - Hizmetler ve tesisler: OpenStreetMap + Overture (Meta / Microsoft / Foursquare) + Wikidata (15 km) + (anahtar
+      varsa) Google Haritalar HER ZAMAN birlikte sorulur. Bir yer, başka bir kaynakta aynı türle 300 m içinde (geniş alanlar 1,5 km) ya da ortak
       özel adla 1 km içinde çıkmazsa yazılmaz. İkiden az kaynak yanıt verirse sonuç eksik sayılır, yeniden sorulur.
     - Konum: havalimanı = harita + DHMİ; tarihi yer = harita + Wikidata (konumu 5 km içinde); plaj, iskele, OSB,
-      otoyol giriş-çıkışı = harita + Google Haritalar ad araması (3 km içinde ortak özel sözcük). Doğrulanmayan yazılmaz.
+      otoyol giriş-çıkışı = harita + Wikidata (3 km içinde ortak özel sözcüklü kayıt; anahtar varsa Google ad araması da).
+      Doğrulanmayan yazılmaz.
     - Nüfus: köy = TÜİK yayını (nufusune) + Wikidata + harita kaydı; ilçe = TÜİK yayını + nufusu.com + Wikidata /
       harita. Aynı yıl için %1 (yılsız harita kaydında %2) içinde en az iki kaynak tutmazsa nüfus yazılmaz.
     - Köy Özeti haberleri: aynı olay en az iki ayrı yayında çıkmamışsa yazılmaz (köken haberleri dahil).
