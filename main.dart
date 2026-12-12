@@ -2293,11 +2293,6 @@ List<Bilgi> bolgeSatirlari(Map? b) {
       i++;
     }
   }
-  final f = (b['fayKm'] as num?)?.toDouble();
-  if (f != null) {
-    l.add(Bilgi(bb, Icons.warning_amber_rounded, f < 5 ? kKirmizi : kKehribar, 'En yakın diri fay',
-        f < 2 ? '2 km\'den yakın (yaklaşık)' : '${sayi(f.round())} km kuş uçuşu (yaklaşık)'));
-  }
   return l;
 }
 

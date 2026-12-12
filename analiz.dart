@@ -534,9 +534,12 @@ class _Yapi {
 }
 
 class Analiz {
+  // Musakça kontrolü (Aralık 2026): kumi / private.coffee veritabanı hatası, mail.ru 504 veriyordu; sorgular tek
+  // sunucuda sıra bekleyip süre doluyordu. Hızlı ve çalışan beşinci sunucu eklendi (overpass.openstreetmap.fr).
   static const _overpass = [
-    'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
+    'https://overpass.openstreetmap.fr/api/interpreter',
     'https://overpass-api.de/api/interpreter',
+    'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
     'https://overpass.kumi.systems/api/interpreter',
     'https://overpass.private.coffee/api/interpreter',
   ];
@@ -704,10 +707,11 @@ class Analiz {
     };
     final biten = <String>{};
     var sonOran = 0.0;
+    var tkBitti = false; // tapu aşaması bittiyse (ön bakışta hiç sorgu gerekmese de) payı tam sayılır
     void oranBildir() {
       if (ilerleme == null) return;
       final tkButce = onBakis ? 3 : TkgmNokta.butce;
-      final tk = (TkgmNokta.sorguSayisi / tkButce).clamp(0.0, 1.0);
+      final tk = tkBitti ? 1.0 : (TkgmNokta.sorguSayisi / tkButce).clamp(0.0, 1.0);
       final o = ((biten.length + tk * 6) / (beklenen.length + 6)).clamp(0.0, 0.98);
       if (o > sonOran) {
         sonOran = o;
@@ -764,7 +768,10 @@ class Analiz {
     }
     final fTkgm = olc('tkgmKenarCevre',
         runZoned(() => _tkgmCevre(y, parsel, kendisi, teshis), zoneValues: {#tkgmAsama: 'kenarCevre'}));
-    fTkgm.then((_) {}, onError: (Object _) {});
+    fTkgm.then((_) {}, onError: (Object _) {}).whenComplete(() {
+      tkBitti = true;
+      oranBildir();
+    });
     final fDeger = olc('deger', _degerProjeleri(lat0, lon0)).then<Map<String, dynamic>>((v) => v,
         onError: (Object e) {
       hata('Bölgedeki projeler (OpenStreetMap) alınamadı: $e');
@@ -3551,6 +3558,7 @@ foreach.kavsak->.k(
   // son 90 sn içinde hata veren sunucu sıranın sonuna alınır (yavaş sunucu her sorguda yeniden beklenmez)
   static final _aktif = <String, int>{};
   static final _sonHata = <String, DateTime>{};
+  static final _sonBasari = <String, DateTime>{};
 
   static Future<List> _slotluTek(String adres, String sorgu, int sn) async {
     while ((_aktif[adres] ?? 0) >= 2) {
@@ -3560,6 +3568,7 @@ foreach.kavsak->.k(
     try {
       final l = await _overpassTek(adres, sorgu, sn: sn);
       _sonHata.remove(adres);
+      _sonBasari[adres] = DateTime.now();
       return l;
     } catch (_) {
       _sonHata[adres] = DateTime.now();
@@ -3576,7 +3585,15 @@ foreach.kavsak->.k(
       return h == null || simdi.difference(h).inSeconds > 90;
     }
 
-    return [..._overpass.where(saglam), ..._overpass.where((a) => !saglam(a))];
+    // son 10 dakikada cevap veren sunucular öne (en yeni cevap veren en önde): bozuk sunucu yarışta yer tutmaz
+    bool yeniBasari(String a) => _sonBasari[a] != null && simdi.difference(_sonBasari[a]!).inMinutes < 10;
+    final basarili = _overpass.where((a) => saglam(a) && yeniBasari(a)).toList()
+      ..sort((x, y) => _sonBasari[y]!.compareTo(_sonBasari[x]!));
+    return [
+      ...basarili,
+      ..._overpass.where((a) => saglam(a) && !yeniBasari(a)),
+      ..._overpass.where((a) => !saglam(a)),
+    ];
   }
 
   /// Verilen sunucular aynı anda sorulur: ilk DOLU cevap döner; hiçbiri dolu değilse boş cevap sayısı ve son hata.
@@ -3608,7 +3625,7 @@ foreach.kavsak->.k(
     // Hepsi olmazsa 5 / 15 sn arayla tekrar; toplam bekleme 3 dakikayı geçmez.
     final saat = Stopwatch()..start();
     Object? son;
-    // dört sunucu da son 1 dakikada hata verdiyse aynı soruyu üç tur bekletmek boşa zaman: tek tur
+    // bütün sunucular son 1 dakikada hata verdiyse aynı soruyu üç tur bekletmek boşa zaman: tek tur
     final simdi = DateTime.now();
     final hepsiDustu =
         _overpass.every((a) => _sonHata[a] != null && simdi.difference(_sonHata[a]!).inSeconds < 60);

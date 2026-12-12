@@ -23,7 +23,6 @@ jobs:
         run: |
           mkdir -p lib assets && mv *.dart lib/
           echo '[]' > assets/deniz_kiyi.json
-          python3 .github/fay.py
           flutter pub get
       - name: Sinavlar
         run: |
@@ -90,8 +89,6 @@ jobs:
           json.dump(out,open('assets/deniz_kiyi.json','w'),separators=(',',':'))
           print('kiyi parcasi', len(out))
           PY
-      - name: Diri fay haritasi (GEM, Turkiye)
-        run: python3 .github/fay.py
       - name: Sabit imza anahtari
         run: |
           mkdir -p ~/.android

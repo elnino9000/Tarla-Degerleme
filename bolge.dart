@@ -4,14 +4,12 @@
 //  - Manzara: yükseklik kesitiyle parselden deniz / göl görünüyor mu (arazi engeli).
 //  - Arazi örtüsü ve değişim: uydu arazi örtüsü haritası (10 m, yıllık; 2017 ve en güncel yıl).
 //  - Bahçe ve bağlar (5 km), geçim göstergeleri (10 km): OpenStreetMap kayıtları.
-//  - Diri fay: GEM Küresel Diri Faylar (Türkiye bölümü EMME / MTA verisi), uygulamaya gömülü.
-// Bakı (yamacın yönü) yazılmaz (kullanıcı isteği).
+// Bakı (yamacın yönü) ve diri fay yazılmaz (kullanıcı isteği).
 
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 
-import 'package:flutter/services.dart' show rootBundle;
 import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart' show LatLng;
 
@@ -67,7 +65,6 @@ class Bolge {
       parca('ortu', () => _ortu(lat, lon)),
       parca('urunler', () async => _urunler(lat, await fHarita)),
       parca('gecim', () async => _gecim(await fHarita)),
-      parca('fayKm', () => _fay(lat, lon)),
       parca('manzara', () async => _manzara(lat, lon, await golDeniz)),
     ]);
     final b = baslik(s);
@@ -352,30 +349,6 @@ out tags geom qt;
     // fabrika kayıtları sanayi satırına eklenir (aynı satır)
     m['sanayi'] = (m['sanayi'] ?? 0) + (m.remove('fabrika') ?? 0);
     return m;
-  }
-
-  // ------------------------------------------------ en yakın diri fay (uygulamaya gömülü harita)
-  static List<List<double>>? _faylar;
-  static Future<double?> _fay(double lat, double lon) async {
-    _faylar ??= [
-      for (final l in jsonDecode(await rootBundle.loadString('assets/diri_fay.json')) as List)
-        [for (final v in l as List) (v as num).toDouble()]
-    ];
-    if (_faylar!.isEmpty) return null;
-    final kx = 111.32 * math.cos(lat * math.pi / 180);
-    var en = double.infinity;
-    for (final l in _faylar!) {
-      for (var i = 0; i + 3 < l.length; i += 2) {
-        final ax = (l[i] - lon) * kx, ay = (l[i + 1] - lat) * 111.32;
-        final bx = (l[i + 2] - lon) * kx, by = (l[i + 3] - lat) * 111.32;
-        final dx = bx - ax, dy = by - ay;
-        final uz = dx * dx + dy * dy;
-        final t = uz == 0 ? 0.0 : ((-ax * dx - ay * dy) / uz).clamp(0.0, 1.0);
-        final px = ax + t * dx, py = ay + t * dy;
-        en = math.min(en, math.sqrt(px * px + py * py));
-      }
-    }
-    return en <= 30 ? en : null;
   }
 
   // ------------------------------------------------ tek satırlık özet (sabit eşikler, kullanıcı isteği)

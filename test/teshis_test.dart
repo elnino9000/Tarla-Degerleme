@@ -17,8 +17,12 @@ void main() {
   test('musakca', () async {
     final iller = await Tkgm.iller();
     final ilI = iller.firstWhere((x) => k(x.ad) == k('Balıkesir'));
-    final ilceI = (await Tkgm.ilceler(ilI.id)).firstWhere((x) => k(x.ad) == k('Bandırma'));
-    final mahI = (await Tkgm.mahalleler(ilceI.id)).firstWhere((x) => k(x.ad).startsWith(k('Musakça')));
+    final ilceler = await Tkgm.ilceler(ilI.id);
+    print('ILCELER ${ilceler.map((e) => e.ad).join(',')}');
+    final ilceI = ilceler.firstWhere((x) => Analiz.slug(x.ad) == Analiz.slug('Bandırma'));
+    final mahler = await Tkgm.mahalleler(ilceI.id);
+    print('MAH ${mahler.map((e) => e.ad).where((a) => Analiz.slug(a).startsWith('mus')).join(',')}');
+    final mahI = mahler.firstWhere((x) => Analiz.slug(x.ad).startsWith(Analiz.slug('Musakça')));
     final veri = await Tkgm.parsel(mahI.id, '0', '839');
     final a = await Analiz.calistir(
         rings: halkalar(veri['geometry']), ilAd: ilI.ad, ilceAd: ilceI.ad, mahalleAd: mahI.ad,

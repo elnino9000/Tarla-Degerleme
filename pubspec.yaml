@@ -26,5 +26,4 @@ dev_dependencies:
 flutter:
   assets:
     - assets/deniz_kiyi.json
-    - assets/diri_fay.json
   uses-material-design: true

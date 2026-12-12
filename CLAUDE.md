@@ -278,9 +278,9 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
     - Bahçe ve ürünler (5 km, haritada türü işli bahçe / bağ / ekili alan kayıtları; en az 100 dönüm ve 5 kayıt);
       kısa özette "<ürün> ağırlıklı" (çeltik bahçe değildir), sera → seracılık, bağ → bağlık.
     - 10 km içinde kayıt sayıları: konaklama, sanayi / fabrika, maden / taş ocağı, rüzgâr türbini, güneş santrali, sera.
-    - En yakın diri fay (30 km içinde; GEM diri fay haritası, Türkiye bölümü MTA kaynaklı; yaklaşık, 2 km altı sayısız).
+    - **Diri fay yazılmaz** (kullanıcı: istemiyor; Musakça kontrolü, Aralık 2026).
     - Kısaca: en az iki ölçümden: şekil · baskın örtü (≥%40) · baskın ürün (≥%50) · konaklama ≥50 "turizmi yoğun" ·
       sanayi ≥15 · sera ≥50 · yerleşim artışı · deniz manzarası.
     - "İmar gelecek" gibi tahmin yazılmaz; resmi statü (turizm merkezi, büyük ova vb.) açık kaynağı bulunmadığı için yok.
-      AFAD deprem tehlike değeri e-Devlet girişi istediği için yok.
+      Deprem / fay bilgisi yoktur.
 
