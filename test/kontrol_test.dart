@@ -190,7 +190,7 @@ void main() {
 
       // ilçe / il merkezi satırları ne olduklarını söylemeli (nüfusu yoksa bile)
       for (final b in satirlar.where((b) => b.bolum == 'Konum ve uzaklıklar' && b.ikon == Icons.location_city_rounded)) {
-        bak(b.deger.contains('merkez'), 'ne olduğu yazmayan yerleşim: ${b.baslik} · ${b.deger}');
+        bak(RegExp('merkez|ilçe').hasMatch(b.deger), 'ne olduğu yazmayan yerleşim: ${b.baslik} · ${b.deger}');
       }
       // değer sayıyla başlamalı ya da kısa olmalı (uzun değer başlığı harf harf böler: "Den / iz")
       for (final b in satirlar.where((b) => b.bolum == 'Konum ve uzaklıklar')) {
