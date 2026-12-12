@@ -389,7 +389,9 @@ out tags geom qt;
               ? 'fidancılık'
               : ad.contains('(bağ)')
                   ? 'bağlık'
-                  : '${trKucuk(ad)} ağırlıklı');
+                  : p.isNotEmpty && p.last.endsWith('ağırlıklı')
+                      ? 'en çok ${trKucuk(ad)}' // "tarım ağırlıklı · çeltik ağırlıklı" yazılmaz
+                      : '${trKucuk(ad)} ağırlıklı');
     }
     final g = s['gecim'] as Map?;
     if (g != null) {

@@ -141,6 +141,14 @@ void main() {
       })!;
       expect(b, contains('çeltik ağırlıklı'));
       expect(b, isNot(contains('bahçe')));
+      // Musakça: "tarım ağırlıklı · çeltik ağırlıklı" iki kez yazılmaz
+      final b2 = Bolge.baslik({
+        'sekil': {'tur': 'Tepelik, engebeli'},
+        'ortu': {'oran': {'5': 0.71, '2': 0.16}},
+        'urunler': [['Çeltik', 1.0]],
+      })!;
+      expect('ağırlıklı'.allMatches(b2).length, 1, reason: b2);
+      expect(b2, contains('en çok çeltik'));
     });
   });
 
@@ -265,6 +273,15 @@ void main() {
 
       // Musakça: tapuda "Musakça", haritada "Misakça" — adres o köyü gösteriyorsa köy satırı çıkmalı
       final adr = (a['teshis'] as Map?)?['koyAdres'];
+      // havalimanı araçla en yakını olmalı (Çorlu 3 saat 51 dk yazıyordu)
+      for (final m in (a['merkezler'] as List? ?? const [])) {
+        if (m is Map && m['etiket'] == 'Havalimanı' && m['dk'] is num) {
+          bak((m['dk'] as num) <= 240 || (a['merkezler'] as List).where((x) => x is Map && x['etiket'] == 'Havalimanı').length == 1,
+              'havalimanı: ${m['ad']}');
+        }
+      }
+      bak(!(mah == 'Musakça' && (a['merkezler'] as List? ?? const []).any((m) => m is Map && '${m['ad']}'.contains('Çorlu'))),
+          'Musakça için Çorlu havalimanı (yolla çok uzak)');
       if (mah == 'Musakça' && adr is Map && adr.values.any((v) => '$v' == 'Misakça')) {
         bak((a['merkezler'] as List? ?? const []).any((m) => m is Map && m['grup'] == 'koy'), 'köy satırı yok (Misakça)');
       }

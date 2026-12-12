@@ -1401,6 +1401,16 @@ class Analiz {
       } catch (e) {
         hata('Araçla mesafe (OSRM) alınamadı, kuş uçuşu gösteriliyor: $e');
       }
+      // Musakça kontrolü: kuş uçuşu en yakın havalimanı (Çorlu, 96 km) yolla 3 saat 51 dk; araçla en yakını yazılır.
+      // Yol süresi yoksa (feribot / tarif alınamadı) kuş uçuşu uzaklığa göre sıralanır.
+      final hv = m.where((x) => x['etiket'] == 'Havalimanı').toList();
+      if (hv.length > 1) {
+        final sureli = hv.where((x) => x['dk'] is num).toList();
+        final secim = sureli.isNotEmpty
+            ? (sureli..sort((a, b) => (a['dk'] as num).compareTo(b['dk'] as num))).first
+            : (hv..sort((a, b) => (a['kusM'] as num).compareTo(b['kusM'] as num))).first;
+        m.removeWhere((x) => x['etiket'] == 'Havalimanı' && !identical(x, secim));
+      }
       // yakın ilçe: kuş uçuşu yakın ama karayoluyla çok uzak olanlar (deniz / körfez arkası) alınmaz;
       // yol uzaklığı ölçülemediyse de alınmaz
       m.removeWhere((x) =>
@@ -2275,7 +2285,7 @@ class Analiz {
     const adet = {
       'Plaj / sahil': 1,
       'Tarihi / turistik yer': 3,
-      'Havalimanı': 1,
+      'Havalimanı': 3, // kuş uçuşu en yakın üç yolcu havalimanı; yol tarifinden sonra araçla en yakını kalır
       'Liman / feribot': 1,
       'Organize sanayi': 1,
       'Otoyol bağlantısı': 1,

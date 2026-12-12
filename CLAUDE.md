@@ -292,5 +292,7 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
     - İlerleme çubuğu: tapu aşaması bitince (ön bakışta hiç sorgu gerekmese de) payı tam sayılır (%70'te kalmaz).
     - Bölge ölçümlerinden biri (şekil, örtü, geçim) gelmediyse analiz eksik sayılır; parsel açılınca arkada (günde bir)
       yeniden sorulup tamamlanır. Uydu arazi haritası geçici hatada bir kez daha sorulur.
+    - Havalimanı: kuş uçuşu en yakın üç yolcu havalimanının yol süresi alınır, ARAÇLA en yakını yazılır (Çorlu kuş
+      uçuşu 96 km ama yolla 3 saat 51 dk'ydı). Kısa özette "ağırlıklı" iki kez yazılmaz ("tarım ağırlıklı · en çok çeltik").
     - Diri fay yazılmaz (kullanıcı isteği).
 
