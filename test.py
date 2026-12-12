@@ -53,7 +53,7 @@ t('osmfr-hot','https://a.tile.openstreetmap.fr/hot/12/2362/1536.png',check=lambd
 t('overture-stac','https://stac.overturemaps.org/catalog.json',check=J(lambda j:'links' in j))
 # nüfus
 t('nufusune','https://www.nufusune.com/bandirma-ilce-nufusu-balikesir',check=lambda b:b'169' in b)
-t('nufusu.com','https://www.nufusu.com/ilce/bandirma_balikesir-nufusu',check=lambda b:b'nüfusu'.encode() in b or b'n\xc3\xbcfus' in b)
+t('nufusu.com','https://www.nufusu.com/ilce/bandirma_balikesir-nufusu',check=lambda b:'nüfusu'.encode() in b)
 t('tuik-biruni','https://biruni.tuik.gov.tr/medas/?kn=95&locale=tr')
 # iklim
 t('openmeteo-archive',f'https://archive-api.open-meteo.com/v1/archive?latitude={LAT}&longitude={LON}&start_date=2024-01-01&end_date=2024-01-05&daily=temperature_2m_max',check=J(lambda j:'daily' in j))
