@@ -1358,7 +1358,11 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
       (a['golDeniz'] is Map &&
           ((a['golDeniz'] as Map)['hata'] == true || (a['golDeniz'] as Map)['golHata'] == true)) ||
       (a['deger'] is Map && (a['deger'] as Map)['hata'] == true) ||
-      (a['merkezler'] as List? ?? const []).isEmpty;
+      (a['merkezler'] as List? ?? const []).isEmpty ||
+      // bölge ölçümlerinden biri gelmediyse (harita sunucusu / uydu arazi haritası o an yanıt vermedi)
+      (a['bitti'] == true &&
+          (a['bolgeOzeti'] is! Map ||
+              !const ['sekil', 'ortu', 'gecim'].every((x) => (a['bolgeOzeti'] as Map).containsKey(x))));
 
   /// Eksik bölüm için son deneme 24 saatten eskiyse (ya da hiç denenmediyse) yeniden denenebilir.
   static bool _eksikDenenebilir(Map a) {
@@ -1417,6 +1421,17 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
       bool eksikHizmet(dynamic v) => (v as List? ?? const []).any((x) => x is Map && x['grup'] == 'eksik');
       if (eksikHizmet(eski['onemliYerler']) && yeni['onemliYerler'] is List && !eksikHizmet(yeni['onemliYerler'])) {
         birlesik['onemliYerler'] = yeni['onemliYerler'];
+      }
+      // bölge: eksik ölçümler yeni sonuçtan tamamlanır, kısa özet yeniden kurulur
+      if (yeni['bolgeOzeti'] is Map) {
+        final m = <String, dynamic>{...?(eski['bolgeOzeti'] as Map?)?.cast<String, dynamic>()};
+        for (final e in (yeni['bolgeOzeti'] as Map).entries) {
+          if (m['${e.key}'] == null) m['${e.key}'] = e.value;
+        }
+        m.remove('fayKm');
+        final b = Bolge.baslik(m);
+        if (b != null) m['baslik'] = b;
+        birlesik['bolgeOzeti'] = m;
       }
       // tapu cevabı olmayan (önceki analizde harita yoktu) yol bilgisi: yeni haritadan
       if (bos(eski['yollar']) && !bos(yeni['yollar'])) birlesik['yollar'] = yeni['yollar'];

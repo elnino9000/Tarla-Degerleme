@@ -18,6 +18,7 @@ const parseller = [
   ('Balıkesir', 'Gönen', 'Çifteçeşmeler', '0', '708'),
   ('Ordu', 'Ünye', 'Beylerce', '3792', '7'),
   ('Aydın', 'Söke', 'Yenidoğan', '200', '9'),
+  ('Balıkesir', 'Bandırma', 'Musakça', '0', '839'),
 ];
 
 String k(String s) => trKucuk(s);
@@ -79,6 +80,12 @@ void main() {
       expect(Analiz.yolcuHavalimaniMi('LTBH'), isTrue); // Çanakkale
       expect(Analiz.yolcuHavalimaniMi('LTFD'), isTrue); // Balıkesir Koca Seyit
       expect(Analiz.yolcuHavalimaniMi('LGMT'), isFalse); // yurt dışı
+    });
+    test('tapu ile harita arasında tek harf farklı köy adı', () {
+      expect(Analiz.birHarfFarkli('Musakça', 'Misakça'), isTrue); // Musakça / Bandırma
+      expect(Analiz.birHarfFarkli('Gündoğdu', 'Gündoğan'), isFalse);
+      expect(Analiz.birHarfFarkli('Aksu', 'Aksi'), isFalse); // kısa adlar
+      expect(Analiz.birHarfFarkli('Musakça', 'Musakça Mahallesi'), isFalse); // aynı ad
     });
     test('yol numarası ve koruma alanı yazımı', () {
       expect(yolAdi('D200-03'), 'D200');
@@ -176,9 +183,9 @@ void main() {
       late final Map<String, dynamic> veri;
       try {
         iller = await Tkgm.iller();
-        ilI = iller.firstWhere((x) => k(x.ad) == k(il));
-        ilceI = (await Tkgm.ilceler(ilI.id)).firstWhere((x) => k(x.ad) == k(ilce));
-        mahI = (await Tkgm.mahalleler(ilceI.id)).firstWhere((x) => k(x.ad).startsWith(k(mah)));
+        ilI = iller.firstWhere((x) => Analiz.slug(x.ad) == Analiz.slug(il));
+        ilceI = (await Tkgm.ilceler(ilI.id)).firstWhere((x) => Analiz.slug(x.ad) == Analiz.slug(ilce)); // tapuda "Bandirma"
+        mahI = (await Tkgm.mahalleler(ilceI.id)).firstWhere((x) => Analiz.slug(x.ad).startsWith(Analiz.slug(mah)));
         veri = await Tkgm.parsel(mahI.id, ada, no);
       } catch (e) {
         markTestSkipped('Tapu Kadastro yanıt vermedi: $e');
@@ -251,8 +258,15 @@ void main() {
         if (sk != null) bak((sk['min'] as num) <= (sk['max'] as num), 'rakım aralığı ters');
       }
       for (final b in satirlar.where((b) => b.bolum == 'Bölge')) {
+        bak(!k(b.baslik).contains('fay'), 'fay satırı yazılmış (kullanıcı istemiyor)');
         bak(!RegExp(r'bakıyor|bakan|yönü').hasMatch(b.deger), 'bölgede yön yazılmış: ${b.deger}');
         bak(!b.deger.contains('%0') || b.deger.contains('→'), 'bölgede %0 satırı: ${b.baslik}');
+      }
+
+      // Musakça: tapuda "Musakça", haritada "Misakça" — adres o köyü gösteriyorsa köy satırı çıkmalı
+      final adr = (a['teshis'] as Map?)?['koyAdres'];
+      if (mah == 'Musakça' && adr is Map && adr.values.any((v) => '$v' == 'Misakça')) {
+        bak((a['merkezler'] as List? ?? const []).any((m) => m is Map && m['grup'] == 'koy'), 'köy satırı yok (Misakça)');
       }
 
       // sorgu 10 dakikayı geçmemeli (kullanıcı isteği)

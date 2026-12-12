@@ -207,24 +207,41 @@ class Bolge {
     final halka = [
       for (var i = 0; i <= 48; i++) [lon + dLon * math.cos(i * math.pi / 24), lat + dLat * math.sin(i * math.pi / 24)]
     ];
-    final q = await http
-        .get(Uri.parse('$_arazi10m/query?where=1%3D1&outFields=Year&returnGeometry=false'
-            '&returnDistinctValues=true&f=json'), headers: _ua)
-        .timeout(const Duration(seconds: 30));
-    if (q.statusCode != 200) return null;
+    http.Response? q;
+    for (var deneme = 0; deneme < 2 && q?.statusCode != 200; deneme++) {
+      try {
+        q = await http
+            .get(Uri.parse('$_arazi10m/query?where=1%3D1&outFields=Year&returnGeometry=false'
+                '&returnDistinctValues=true&f=json'), headers: _ua)
+            .timeout(const Duration(seconds: 30));
+      } catch (_) {}
+    }
+    if (q == null || q.statusCode != 200) return null;
     final yillar = [
       for (final f in (jsonDecode(q.body)['features'] as List? ?? const []))
         if ((f['attributes']?['Year'] as num?) != null) (f['attributes']['Year'] as num).toInt()
     ]..sort();
     if (yillar.isEmpty) return null;
+    // uydu arazi haritası servisi geçici hata verirse bir kez daha sorulur
     Future<Map<int, int>?> sayim(int yil) async {
+      for (var deneme = 0; deneme < 2; deneme++) {
+        try {
+          final m = await sayimTek(yil);
+          if (m != null) return m;
+        } catch (_) {}
+        await Future.delayed(const Duration(seconds: 3));
+      }
+      return null;
+    }
+
+    Future<Map<int, int>?> sayimTek(int yil) async {
       final r = await http.post(Uri.parse('$_arazi10m/computeHistograms'), headers: _ua, body: {
         'f': 'json',
         'geometry': jsonEncode({'rings': [halka], 'spatialReference': {'wkid': 4326}}),
         'geometryType': 'esriGeometryPolygon',
         'pixelSize': jsonEncode({'x': 10, 'y': 10, 'spatialReference': {'wkid': 3857}}),
         'mosaicRule': jsonEncode({'where': 'Year=$yil'}),
-      }).timeout(const Duration(seconds: 45));
+      }).timeout(const Duration(seconds: 60));
       if (r.statusCode != 200) return null;
       final h = (jsonDecode(utf8.decode(r.bodyBytes))['histograms'] as List?)?.firstOrNull;
       final c = [for (final v in (h?['counts'] as List? ?? const [])) (v as num).toInt()];

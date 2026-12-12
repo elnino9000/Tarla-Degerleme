@@ -2176,6 +2176,29 @@ class Analiz {
         koy = n;
       }
     }
+    // Tapudaki ad haritadakinden bir harf farklı olabilir (Musakça kontrolü: tapuda "Musakça", haritada "Misakça").
+    // Yalnızca parselin noktasının ADRESİ (Nominatim) o köyü gösteriyorsa ve fark tek harfse aynı köy sayılır;
+    // köy merkezi o adla 15 km içinde aranır (ad + adres + uzaklık birlikte tutmalı, 19. kural).
+    if (koy == null) {
+      try {
+        final o = y.geri(XY(0, 0));
+        final adres = await _adresGeri(o.latitude, o.longitude, 14);
+        teshis['koyAdres'] = adres;
+        for (final alan in const ['village', 'hamlet', 'suburb', 'quarter', 'neighbourhood', 'town']) {
+          final a = '${adres?[alan] ?? ''}'.trim();
+          if (a.isEmpty || !birHarfFarkli(a, mahalleAd)) continue;
+          koy = adla(a, tumYer, koyEnFazla);
+          if (koy == null) {
+            final n = await adresle('$a, $ilceAd, $ilAd', koyEnFazla);
+            if (n != null && _ayniAd('${n['ad']}', a)) koy = n;
+          }
+          if (koy != null) {
+            teshis['koyAdFarki'] = '$mahalleAd → $a';
+            break;
+          }
+        }
+      } catch (_) {}
+    }
     if (koy != null) {
       ekle({...koy, 'ad': mahalleAd}, 'Bağlı olduğu köy / mahalle', 'koy');
     } else {
@@ -2430,6 +2453,32 @@ class Analiz {
       .replaceAllMapped(RegExp(r'&#(\d+);'), (m) => String.fromCharCode(int.parse(m.group(1)!)));
 
   /// İki yer adı aynı mı: büyük/küçük harf, Türkçe harf, boşluk / tire ve "köyü / mahallesi" eki farkı sayılmaz.
+  /// İki yer adı (boşluk, Türkçe harf, "köyü / mahallesi" farkı sayılmadan) tam olarak bir harf farklı mı
+  /// (bir harf değişmiş, eklenmiş ya da düşmüş). Kısa adlarda (5 harften az) kullanılmaz.
+  static bool birHarfFarkli(String a, String b) {
+    String sade(String x) => _slug(adSade(x)).replaceAll(RegExp(r'[^a-z]'), '');
+    final x = sade(a), y = sade(b);
+    if (x == y || x.length < 5 || y.length < 5 || (x.length - y.length).abs() > 1) return false;
+    var i = 0, j = 0, fark = 0;
+    while (i < x.length && j < y.length) {
+      if (x[i] == y[j]) {
+        i++;
+        j++;
+        continue;
+      }
+      if (++fark > 1) return false;
+      if (x.length > y.length) {
+        i++;
+      } else if (y.length > x.length) {
+        j++;
+      } else {
+        i++;
+        j++;
+      }
+    }
+    return fark + (x.length - i) + (y.length - j) == 1;
+  }
+
   static bool _ayniAd(String a, String b) =>
       _slug(adSade(a)).replaceAll('-', '') == _slug(adSade(b)).replaceAll('-', '');
 

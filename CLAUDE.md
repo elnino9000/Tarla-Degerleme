@@ -80,8 +80,8 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
 12. **3B görünüm yalnızca gerçek ölçüdedir** (abartı seçeneği yok; abartı eğimi olduğundan dik gösterir).
     Parsel sayfasının üst haritasında komşu parseller çizilmez; 3B görünüm açılınca üst harita gizlenir (aynı görüntü iki kez olmaz). Eğim kesitleri gerçek
     oranda çizilir; Paylaş tuşu 3B görünümü ve insanlı eğim kesitini tek görselde paylaşır.
-13. **Her kaynağın yedeği vardır; tek kaynağa bağlı kalınmaz.** Harita (Overpass): 4 sunucu (önce iki, sonra diğer iki
-    aynı anda; sunucu başına en çok 2 eş zamanlı sorgu; son 90 sn'de hata veren sona alınır), 3 tur (aralar 5 / 15 sn,
+13. **Her kaynağın yedeği vardır; tek kaynağa bağlı kalınmaz.** Harita (Overpass): 5 sunucu (son 10 dakikada cevap
+    veren önde; önce iki, sonra diğerleri aynı anda; sunucu başına en çok 2 eş zamanlı sorgu; son 90 sn'de hata veren sona alınır), 3 tur (aralar 5 / 15 sn,
     sorgu başına toplam en çok ~3 dk), boş cevap ikinci sunucuyla teyit edilir. Ana harita sorgusu hiç gelmezse OpenFreeMap vektör karoları (aynı
     OpenStreetMap verisi: yollar, dereler, göller, köyler, yerler, sanayi / ocak / orman alanları, koruma alanları;
     elektrik ve boru hatları bu kaynakta yoktur). Hizmet / tesis sorguları gelmezse Photon adres aramasında adıyla arama.
@@ -283,4 +283,14 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
       sanayi ≥15 · sera ≥50 · yerleşim artışı · deniz manzarası.
     - "İmar gelecek" gibi tahmin yazılmaz; resmi statü (turizm merkezi, büyük ova vb.) açık kaynağı bulunmadığı için yok.
       Deprem / fay bilgisi yoktur.
+28. **Musakça (Bandırma / Balıkesir) kontrolünden çıkan dersler:**
+    - Harita sunucularından üçü bozuk / çok yavaştı (kumi, private.coffee veritabanı hatası; mail.ru 504); bütün
+      sorgular tek sunucuda sıra bekleyip 2,5 dk'da düşüyordu → yollar, altyapı, hizmetler, köy, bölge eksik kaldı.
+      Çalışan hızlı sunucu eklendi (overpass.openstreetmap.fr, dünya verisi); son 10 dk'da cevap veren sunucu öne alınır.
+    - Tapudaki köy adı haritadakinden TEK harf farklı olabilir ("Musakça" / "Misakça"): parselin noktasının adresi
+      (Nominatim) o köyü gösteriyorsa ve fark tek harfse (5+ harfli adlar) aynı köy sayılır; ekranda tapudaki ad yazılır.
+    - İlerleme çubuğu: tapu aşaması bitince (ön bakışta hiç sorgu gerekmese de) payı tam sayılır (%70'te kalmaz).
+    - Bölge ölçümlerinden biri (şekil, örtü, geçim) gelmediyse analiz eksik sayılır; parsel açılınca arkada (günde bir)
+      yeniden sorulup tamamlanır. Uydu arazi haritası geçici hatada bir kez daha sorulur.
+    - Diri fay yazılmaz (kullanıcı isteği).
 
