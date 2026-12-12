@@ -3,6 +3,7 @@
 // Yeni bir hata bulunduğunda: düzeltme + buraya o hatanın sınavı (parsel listesine o parsel de eklenir).
 import 'dart:io';
 
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -14,6 +15,7 @@ import 'package:tarla_degerleme/main.dart';
 // (il, ilçe, mahalle, ada, parsel) — kullanıcının sorguladığı ve hatası bulunan parseller
 const parseller = [
   ('Balıkesir', 'Gönen', 'Çifteçeşmeler', '0', '708'),
+  ('Ordu', 'Ünye', 'Beylerce', '3792', '7'),
   ('Aydın', 'Söke', 'Yenidoğan', '200', '9'),
 ];
 
@@ -89,6 +91,19 @@ void main() {
       expect(Analiz.nufusTutarDene(tuik, [null]), isFalse);
       // eski yıl, iki kaynak tutsa da yazılmaz
       expect(Analiz.nufusTutarDene({'nufus': 73829, 'yil': '2018'}, [{'nufus': 73829, 'yil': ''}]), isFalse);
+    });
+  });
+
+  group('Nüfus kaynakları (internet)', () {
+    test('ilçe nüfusu iki kaynaktan okunuyor ve tutuyor', () async {
+      final t = await Analiz.ilceNufusTuikDene('Aydın', 'Söke').catchError((Object _) => null);
+      final i = await Analiz.ilceNufusIkinciDene('Aydın', 'Söke');
+      if (t == null && i == null) {
+        markTestSkipped('nüfus kaynakları yanıt vermedi');
+        return;
+      }
+      expect(i, isNotNull, reason: 'ikinci kaynak (nufusu.com) okunamıyor');
+      if (t != null) expect(Analiz.nufusTutarDene(t, [i]), isTrue, reason: 'TÜİK $t · nufusu.com $i');
     });
   });
 
@@ -172,6 +187,16 @@ void main() {
       // sorgu 10 dakikayı geçmemeli (kullanıcı isteği)
       final toplam = ((a['sureler'] as Map?)?['toplam'] as num?)?.toInt();
       if (toplam != null) bak(toplam <= 600, 'sorgu 10 dakikayı geçti: $toplam sn');
+
+      // ilçe / il merkezi satırları ne olduklarını söylemeli (nüfusu yoksa bile)
+      for (final b in satirlar.where((b) => b.bolum == 'Konum ve uzaklıklar' && b.ikon == Icons.location_city_rounded)) {
+        bak(b.deger.contains('merkez'), 'ne olduğu yazmayan yerleşim: ${b.baslik} · ${b.deger}');
+      }
+      // değer sayıyla başlamalı ya da kısa olmalı (uzun değer başlığı harf harf böler: "Den / iz")
+      for (final b in satirlar.where((b) => b.bolum == 'Konum ve uzaklıklar')) {
+        bak(RegExp(r'^[\d.,]+ (metre|km|m)(?![a-zçğıöşü])').hasMatch(b.deger) || b.deger.split(' · ').first.length <= 20,
+            'konum değerinin ilk parçası çok uzun: ${b.baslik} · ${b.deger}');
+      }
 
       // --- bu parsele özel (ekran görüntüsünde bulunan) hatalar
       final ilceler = [

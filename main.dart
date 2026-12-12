@@ -2296,6 +2296,15 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
   if (e?['durum'] == 'kadastro') {
     l.add(Bilgi(ub, Icons.signpost_rounded, kYesil, 'Kadastro yoluna cephe',
         '${(sayiOku(e!['cepheM']) ?? 0).round()} metre · parsel tapudaki yola bitişik', degerRenk: kYesil));
+  } else if (kyM != null && kyM < 5 && e?['kadastroYolBelirsiz'] != true) {
+    // 5 metreden yakın ölçüm, haritanın / ölçümün yanılma payından küçüktür (10. kural): sayı yazılmaz.
+    // Ön bakışta parselin kenarları tapuya sorulmadığı için bitişik olup olmadığı tam analizde kesinleşir.
+    l.add(Bilgi(ub, Icons.signpost_rounded, kKehribar, 'En yakın kadastro yolu',
+        a['onBakis'] == true
+            ? 'parselin hemen kenarında · bitişik mi, tam analizde kesinleşir'
+                '${e!['kadastroYolTur'] == null ? '' : ' · ${e['kadastroYolTur']}'}'
+            : "5 metreden yakın · tapu haritasında parsele değmiyor"
+                '${e!['kadastroYolTur'] == null ? '' : ' · ${e['kadastroYolTur']}'}'));
   } else if (kyM != null && e?['kadastroYolBelirsiz'] != true) {
     l.add(Bilgi(ub, Icons.signpost_rounded, kKehribar, 'En yakın kadastro yolu',
         '${mesafe(kyM)} · parsel tapudaki yola bitişik değil'
@@ -2406,8 +2415,17 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
                 '${(sayiOku(m['kusM']) ?? 0) > 500 && (sayiOku(m['yolM']) ?? 0) > 2.5 * (sayiOku(m['kusM']) ?? 1e12) ? ' · kuş uçuşu ${mesafe(m['kusM'])}' : ''}'
             : '${mesafe(m['kusM'])} kuş uçuşu${m['feribot'] == true ? ' · feribotla ulaşılır' : ''}';
     final yil = int.tryParse('${n?['yil'] ?? ''}');
-    final nufus = n == null
-        ? ''
+    // nüfusu doğrulanamasa da yerin ne olduğu yazılır (kullanıcı: "köy mü ilçe mi bilemiyorum")
+    final tip = switch (grup) {
+      'ilce' => trKucuk(kayit.ilce) == 'merkez' ? 'il merkezi' : 'ilçe merkezi',
+      'il' => 'il merkezi',
+      'komsuIlce' => 'ilçe merkezi',
+      'yerlesim' => '${m['etiket']}'.contains('il merkezi') ? 'komşu il merkezi' : 'ilçe merkezi',
+      'koy' => 'parselin köyü / mahallesi',
+      _ => '',
+    };
+    final nufus = n == null || n['nufus'] == null
+        ? (tip.isEmpty ? '' : ' · $tip')
         : ' · ${grup == 'komsuIlce' ? (m['nufusEtiket'] ?? 'ilçe nüfusu') : nufusTuru(grup)} ${sayi(n['nufus'] as num)}${yil == null ? '' : ' ($yil)'}'
             '${n['onceki'] == null || n['okuma'] != 3 ? '' : ' · ${n['oncekiYil']}: ${sayi(n['onceki'] as num)}'}';
     final metre = koyIcinde ? 0.0 : (sayiOku(m['yolM']) ?? sayiOku(m['kusM']) ?? double.infinity);
@@ -4713,8 +4731,11 @@ Widget _afisKonum(List<Bilgi> l, {void Function(Map)? onSil, (double, double)? p
         final b = l[i];
         final r = renk(b);
         final m = mesafeRe.firstMatch(b.deger);
-        final uz = m?.group(1) ?? b.deger;
-        var ayr = (m?.group(2) ?? '').trim();
+        // değer sayıyla başlamıyorsa ("3 km'den yakın · kuş uçuşu") ilk parça sağa, gerisi başlığın altına:
+        // uzun değer başlığı sıkıştırıp harf harf bölmesin ("Den / iz" oluyordu)
+        final parca = b.deger.split(' · ');
+        final uz = m?.group(1) ?? parca.first;
+        var ayr = (m?.group(2) ?? parca.skip(1).join(' · ')).trim();
         String? sure;
         final arac = RegExp(r'^\(araçla ([^)]*)\)').firstMatch(ayr);
         if (arac != null) {
@@ -5660,7 +5681,7 @@ String denizYazisi(Map gd) {
   final km = sayiOku(gd['denizKm']) ?? 0;
   if (gd['denizYaklasik'] != true) return '${_kmYaz(km)} kuş uçuşu';
   if (km < 3) return "3 km'den yakın · kuş uçuşu";
-  return 'yaklaşık ${km.round()} km kuş uçuşu';
+  return '${km.round()} km kuş uçuşu · yaklaşık';
 }
 
 

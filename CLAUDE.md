@@ -244,3 +244,10 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
 25. **Süre sınırı (kullanıcı isteği):** bir parsel sorgusu 10 dakikayı geçmez. 9,5 dakika dolunca hâlâ bekleyen
     kaynaklar (merkezler, eğim, göl / deniz, çevre, konum doğrulama, hizmetler, eski uydu) beklenmez; o bölümler
     eksik sayılır, parsel açılınca yeniden sorulup tamamlanır. Deneme düzeni de süreyi denetler (600 sn).
+26. **Beylerce (Ünye / Ordu) kontrolünden çıkan dersler:**
+    - Kadastro yoluna 5 metreden yakın ölçüm yanılma payı içindedir: sayı yazılmaz; ön bakışta "parselin hemen
+      kenarında · bitişik mi, tam analizde kesinleşir", tam analizde "5 metreden yakın · tapu haritasında parsele değmiyor".
+    - Konumdaki her yerleşim satırı ne olduğunu söyler (ilçe merkezi / il merkezi / komşu il merkezi / parselin
+      köyü / mahallesi), nüfusu doğrulanamasa da.
+    - Konum değeri sayıyla başlamıyorsa ilk parça sağa, gerisi başlığın altına yazılır ("19 km kuş uçuşu · yaklaşık").
+    - İkinci nüfus kaynağının (nufusu.com) sayfası etiketlerden arındırılıp okunur; sınavı internetten denetler.

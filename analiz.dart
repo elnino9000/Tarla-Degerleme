@@ -2702,8 +2702,13 @@ out;
         'User-Agent': 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124 Mobile Safari/537.36',
       }).timeout(const Duration(seconds: 15));
       if (r.statusCode != 200) return null;
-      final html = utf8.decode(r.bodyBytes, allowMalformed: true);
-      final m = RegExp(r'nüfusu\s+(\d{4})\s+yılına göre\s+([\d.]+)').firstMatch(html);
+      // sayfadaki etiketler (<strong> vb.) cümleyi böler: önce düz yazıya çevrilir
+      final duz = utf8
+          .decode(r.bodyBytes, allowMalformed: true)
+          .replaceAll(RegExp(r'<[^>]+>'), ' ')
+          .replaceAll('&nbsp;', ' ')
+          .replaceAll(RegExp(r'\s+'), ' ');
+      final m = RegExp(r'nüfusu\s+(\d{4})\s+yılına göre\s+([\d.]+)').firstMatch(duz);
       if (m == null) return null;
       return {'nufus': int.parse(m.group(2)!.replaceAll('.', '')), 'yil': m.group(1)};
     } catch (_) {
@@ -4031,6 +4036,8 @@ out geom($bb) qt;
   // "Diş Hastanesi" genel hastane değildir (ağız ve diş sağlığı ayrı satır).
   /// Deneme düzeni (test/kontrol_test.dart) için dışarıya açık kapılar.
   static (String, String)? hizmetDuzeltDene((String, String)? g, Map t) => _hizmetDuzelt(g, t);
+  static Future<Map<String, dynamic>?> ilceNufusIkinciDene(String il, String ilce) => _ilceNufusIkinci(il, ilce);
+  static Future<Map<String, dynamic>?> ilceNufusTuikDene(String il, String ilce) => _ilceNufusTuik(il, ilce);
   static bool yolcuHavalimaniMi(String icao) => _yolcuHavalimani.contains(icao.trim().toUpperCase());
   static bool nufusTutarDene(Map? ana, List<Map?> digerleri) => _nufusTutar(ana, digerleri);
 
