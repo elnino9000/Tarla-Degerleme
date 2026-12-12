@@ -1441,7 +1441,7 @@ class Analiz {
         teshis['nufusHata'] = '$e';
       }
       final osmKoy = haritaNufus(koy.isNotEmpty ? koy.first : null);
-      if (_nufusTutar(tuikKoy, [wdKoy, osmKoy])) {
+      if (_tuikGuncel(tuikKoy)) {
         s['koyNufus'] = tuikKoy;
       } else if (tuikKoy == null && _nufusTutar(wdKoy, [osmKoy])) {
         s['koyNufus'] = wdKoy;
@@ -1458,7 +1458,7 @@ class Analiz {
         if (t != null) {
           final liste = t.remove('liste') as Map<String, List<List<dynamic>>>;
           // ilçe nüfusu: TÜİK yayını + nufusu.com + harita kaydı; en az iki kaynak tutmalı
-          if (_nufusTutar(t, [await fIlceIkinci, osmIlce])) s['ilceNufus'] = t;
+          if (_tuikGuncel(t)) s['ilceNufus'] = t;
           // köyün / mahallenin ilçedeki nüfus sırası (aynı sayfadan, ek sorgu yok)
           final hedef = _slug(adSade(mahalleAd));
           for (final e in liste.entries) {
@@ -1491,7 +1491,7 @@ class Analiz {
           final wd = _nufus(null, a == 'Merkez' ? ilAd : a, ilAd, ilce: true).catchError((Object _) => null);
           for (var deneme = 0; deneme < 2; deneme++) {
             final t = await _ilceNufusTuik(ilAd, a).catchError((Object _) => null);
-            if (t != null) return _nufusTutar(t, [await ikinci, await wd]) ? t : null;
+            if (t != null) return _tuikGuncel(t) ? t : null;
             await Future.delayed(const Duration(seconds: 2));
           }
           final w = await wd;
@@ -2626,8 +2626,11 @@ out;
           for (final x in adlar)
             () async {
               final t = await _ilceNufusTuik(il, x).catchError((Object _) => null);
-              // her merkez ilçe iki kaynakta tutmalı (TÜİK yayını + nufusu.com)
-              return _nufusTutar(t, [await _ilceNufusIkinci(il, x)]) ? t : null;
+              if (_tuikGuncel(t)) return t; // TÜİK tek başına yeter
+              // TÜİK yoksa: nufusu.com + Wikidata birbirini teyit etmeli
+              final ik = await _ilceNufusIkinci(il, x);
+              final w = await _nufus(null, x, il, ilce: true).catchError((Object _) => null);
+              return _nufusTutar(ik, [w]) ? ik : null;
             }(),
         ]);
         if (nl.any((x) => x == null)) continue;
@@ -2682,8 +2685,8 @@ out;
         wd = await _nufus(null, a['ad'] as String, il,
             ilce: true, lat: a['lat'] as double?, lon: a['lon'] as double?, km: 20);
       } catch (_) {}
-      if (n != null && !_nufusTutar(n, [ikinci, wd])) n = null;
-      if (n == null && _nufusTutar(wd, [ikinci])) n = wd;
+      if (!_tuikGuncel(n)) n = null; // TÜİK güncelse tek başına yeter
+      if (n == null && _nufusTutar(ikinci, [wd])) n = ikinci; // yoksa diğer iki kaynak birbirini teyit etmeli
       final nufus = (n?['nufus'] as num?)?.toInt();
       if (nufus == null || nufus < 50000) continue;
       sonuc.add({...a, 'grup': 'komsuIlce', 'il': il, 'nufus': nufus, 'nufusYil': n!['yil']});
@@ -2718,6 +2721,14 @@ out;
 
   /// ÜÇ KAYNAK DOĞRULAMASI (nüfus): [ana] kaynağın değeri, öteki kaynaklardan en az birinde AYNI YIL için %1 farkla
   /// (yılı yazılı olmayan harita kaydında herhangi bir yılla %2 farkla) tutmalı. Tutmazsa nüfus yazılmaz.
+  /// KAYNAK SIRASI (kullanıcı kuralı): önce en güvenilir kaynak; o varsa tek başına yeter. TÜİK sayımı (yayını)
+  /// en güvenilir nüfus kaynağıdır: güncelse (en çok 2 yıl önceki sayım) teyit beklemeden yazılır.
+  /// TÜİK yoksa öteki kaynaklar (Wikidata, nufusu.com, harita) ancak birbirini teyit ederse yazılır.
+  static bool _tuikGuncel(Map? t) {
+    final y = int.tryParse('${t?['yil'] ?? ''}');
+    return t != null && t['nufus'] is num && y != null && y >= DateTime.now().year - 2;
+  }
+
   static bool _nufusTutar(Map? ana, List<Map?> digerleri) {
     if (ana == null) return false;
     // başka bir kaynak daha yeni bir yılı biliyorsa eski yılın değeri yazılmaz (Gönen "73.829 (2018)" çıkıyordu)
