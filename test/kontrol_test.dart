@@ -167,6 +167,10 @@ void main() {
         if (s is Map && k('${s['ad']}').contains('sulak alan')) bak(s['tur'] != 'Milli park', 'sulak alan milli park');
       }
 
+      // sorgu 10 dakikayı geçmemeli (kullanıcı isteği)
+      final toplam = ((a['sureler'] as Map?)?['toplam'] as num?)?.toInt();
+      if (toplam != null) bak(toplam <= 600, 'sorgu 10 dakikayı geçti: $toplam sn');
+
       // --- bu parsele özel (ekran görüntüsünde bulunan) hatalar
       final ilceler = [
         for (final m in (a['merkezler'] as List? ?? const []))

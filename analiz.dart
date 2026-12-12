@@ -1750,17 +1750,35 @@ class Analiz {
     yayinla();
 
     durum?.call('Son veriler bekleniyor (merkezler, eğim)...');
-    await fMerkez;
-    await fEgimBitti;
-    s['golDeniz'] = await fGolDeniz;
-    s['deger'] = await fDeger;
+    // SÜRE SINIRI (kullanıcı isteği: bir parsel sorgusu 10 dakikayı geçmez). Toplam 9,5 dakika dolunca hâlâ
+    // bekleyen kaynaklar beklenmez; o bölümler "eksik" sayılır ve parsel açılınca tapu kotası harcamadan
+    // yeniden sorulup tamamlanır (15. kural). Yanlış bilgi değil, eksik bölüm olur.
+    const butce = Duration(seconds: 570);
+    Duration kalan() {
+      final k = butce - saat.elapsed;
+      return k < const Duration(seconds: 5) ? const Duration(seconds: 5) : k;
+    }
+
+    final yetismeyen = <String>[];
+    Future<T?> sinirli<T>(String ad, Future<T> f) => f.then<T?>((v) => v).timeout(kalan(), onTimeout: () {
+          yetismeyen.add(ad);
+          return null;
+        });
+    await sinirli('merkezler', fMerkez);
+    await sinirli('eğim', fEgimBitti);
+    s['golDeniz'] = await sinirli('göl / deniz', fGolDeniz);
+    if (s['golDeniz'] == null) s.remove('golDeniz');
+    s['deger'] = await sinirli('çevre', fDeger);
+    if (s['deger'] == null) s.remove('deger');
     // konumdaki plaj / iskele / OSB / otoyol giriş-çıkışı: ikinci kaynakla doğrulama
     if (s['merkezler'] is List) {
       try {
-        await _konumDogrula(s['merkezler'] as List, googleAnahtar);
+        await sinirli('konum doğrulama', _konumDogrula(s['merkezler'] as List, googleAnahtar));
       } catch (_) {}
     }
-    final on = await fOnemli;
+    var on = await sinirli('hizmetler', fOnemli);
+    // süre dolduğu için gelmeyen hizmetler: eksik işareti (parsel açılınca yeniden sorulur)
+    if (on == null && yetismeyen.contains('hizmetler')) on = [{'grup': 'eksik', 'tur': 'hizmet', 'km': 0.0}];
     // Şube adı yer adı taşıyorsa ("Ziraat Bankası Gönen/Balıkesir Şubesi") kayıt o yerin 7 km içinde olmalı;
     // adındaki yerlerin hiçbirine yakın değilse kaydın konumu yanlıştır (adres eşlemesi hatası): alınmaz
     if (on != null) {
@@ -1779,8 +1797,9 @@ class Analiz {
       });
       s['onemliYerler'] = on;
     }
-    final gu = await fGecmis;
+    final gu = await sinirli('eski uydu fotoğrafı', fGecmis);
     if (gu != null) s['gecmisUydu'] = gu;
+    if (yetismeyen.isNotEmpty) teshis['sureDoldu'] = yetismeyen;
     _uyarilar(s);
     oranSaati.cancel();
     ilerleme?.call(1);

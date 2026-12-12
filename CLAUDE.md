@@ -241,3 +241,6 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
     (kural sınavı ve/veya o parselin gerçek analiz kontrolü; parsel `parseller` listesine eklenir). Kaynak yanıt
     vermezse ilgili kontrol atlanır (uygulama hatası değil). Eski sınavlar silinmez — düzeltilen hata geri gelemez.
     Nüfus: başka bir kaynak daha yeni yılı biliyorsa eski yılın değeri yazılmaz.
+25. **Süre sınırı (kullanıcı isteği):** bir parsel sorgusu 10 dakikayı geçmez. 9,5 dakika dolunca hâlâ bekleyen
+    kaynaklar (merkezler, eğim, göl / deniz, çevre, konum doğrulama, hizmetler, eski uydu) beklenmez; o bölümler
+    eksik sayılır, parsel açılınca yeniden sorulup tamamlanır. Deneme düzeni de süreyi denetler (600 sn).
