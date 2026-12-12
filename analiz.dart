@@ -757,8 +757,13 @@ class Analiz {
         (v) => v, onError: (Object e) => null);
     final fBolge = olc('bolge', _overpassGetir(_bolgeSorgu(lat0, lon0), sn: 55));
     final fEgim = olc('egim', _egim(y, parsel, googleAnahtar));
+    // erken biten ama sonra beklenen işlerin hatası "yakalanmamış hata" sayılmasın (hata beklenince yine gelir)
+    for (final f in <Future>[fBolge, fEgim]) {
+      f.then((_) {}, onError: (Object _) {});
+    }
     final fTkgm = olc('tkgmKenarCevre',
         runZoned(() => _tkgmCevre(y, parsel, kendisi, teshis), zoneValues: {#tkgmAsama: 'kenarCevre'}));
+    fTkgm.then((_) {}, onError: (Object _) {});
     final fDeger = olc('deger', _degerProjeleri(lat0, lon0)).then<Map<String, dynamic>>((v) => v,
         onError: (Object e) {
       hata('Bölgedeki projeler (OpenStreetMap) alınamadı: $e');
@@ -4347,6 +4352,10 @@ out center qt;
             if (w.length >= 4 && !genelSoz.contains(w)) w
         };
     final dogrulandi = <int>{};
+    // ad hangi kayıttan yazılır: harita > Google > Overture (Overture adları Türkçe harfsiz / başka kurumun adı
+    // olabiliyor: Söke'de bir hastane "Adnan Menderes Egitim Arastirma Hastanesi" diye geliyordu)
+    const adOnceligi = {'osm': 0, 'google': 1, 'overture': 2};
+    final adKaydi = <int, int>{};
     for (var i = 0; i < adaylar.length; i++) {
       final (ti, gi, lai, loi) = adaylar[i];
       final si = sozler(ti);
@@ -4358,7 +4367,8 @@ out center qt;
         final sinir = genisTur.contains(gi.$2) ? 1.5 : 0.3;
         if (d <= sinir || (d <= 1.0 && si.intersection(sozler(tj)).isNotEmpty)) {
           dogrulandi.add(i);
-          break;
+          final simdiki = adKaydi[i] ?? i;
+          if ((adOnceligi[kaynakOf[j]] ?? 3) < (adOnceligi[kaynakOf[simdiki]] ?? 3)) adKaydi[i] = j;
         }
       }
     }
@@ -4370,7 +4380,8 @@ out center qt;
     final enYakin = <String, Map<String, dynamic>>{};
     for (var i = 0; i < adaylar.length; i++) {
       if (!dogrulandi.contains(i)) continue;
-      final (t, g, la, lo) = adaylar[i];
+      final (_, g, la, lo) = adaylar[i];
+      final t = adaylar[adKaydi[i] ?? i].$1; // ad ve sahiplik, en güvenilir kaynaktaki eşinden
       if (g.$2 == 'Enerji santrali' && turluSantral.any((p) => _kmArasi(la, lo, p.$1, p.$2) < 2)) continue;
       final km = _kmArasi(lat, lon, la, lo);
       if (!_degereEtkiler(g.$2, km * 1000)) continue;

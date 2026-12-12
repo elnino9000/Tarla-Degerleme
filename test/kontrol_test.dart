@@ -160,6 +160,8 @@ void main() {
         bak(!(tur == 'Üniversite' && !RegExp('üniversite|fakülte|yüksekokul|meslek|kampüs|university').hasMatch(ad)),
             'üniversite olmayan: $ad');
         bak(!(tur == 'Veteriner' && ad.contains('akvaryum')), 'akvaryum veteriner: $ad');
+        // başka ildeki / ilçedeki kurumun adı (Söke'de "Adnan Menderes Eğitim Araştırma Hastanesi")
+        bak(!(mah == 'Yenidoğan' && ad.contains('adnan menderes egitim')), 'yanlış adlı hastane: $ad');
         bak(!ad.contains('çöpşiş') && !ad.contains('çöp şiş'), 'lokanta tesis: $ad');
         bak(!RegExp(r'(yolu|caddesi|sokağı|bulvarı)$').hasMatch(ad), 'yol adı hizmet: $ad');
       }
