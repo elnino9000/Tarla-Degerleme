@@ -25,6 +25,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'analiz.dart';
+import 'bolge.dart';
 import 'gorunum3b.dart';
 import 'ilerleme.dart';
 import 'koy_ozeti.dart';
@@ -2231,6 +2232,75 @@ class Bilgi {
 
 const _nufusBolumu = '§nüfus';
 
+String _yuzdeYaz(num v) => '%${(v * 100).round()}';
+
+/// Bölge: parselin bulunduğu yeri tanıtan ölçümler (bolge.dart). Gelmeyen parça yazılmaz.
+List<Bilgi> bolgeSatirlari(Map? b) {
+  if (b == null) return const [];
+  const bb = 'Bölge';
+  final l = <Bilgi>[];
+  if (b['baslik'] != null) {
+    l.add(Bilgi(bb, Icons.travel_explore_rounded, kYesil, 'Kısaca', '${b['baslik']}', degerRenk: kYesil));
+  }
+  final sk = b['sekil'] as Map?;
+  if (sk != null) {
+    l.add(Bilgi(bb, Icons.terrain_rounded, kKehribar, 'Arazi şekli',
+        '${sk['tur']} · 3 km içinde rakım ${sayi(sk['min'] as num)}–${sayi(sk['max'] as num)} m'));
+    l.add(Bilgi(bb, Icons.height_rounded, kKehribar, 'Parselin rakımı',
+        '${sayi(sk['parsel'] as num)} m${sk['yer'] == null ? '' : ' · ${sk['yer']}'}'));
+  }
+  for (final m in (b['manzara'] as List? ?? const [])) {
+    if (m is! Map) continue;
+    l.add(Bilgi(bb, Icons.visibility_rounded, kMavi, 'Manzara',
+        m['deniz'] == true
+            ? 'parselden deniz görünüyor (arazi engeli yok)'
+            : 'parselden ${suAdiDuzelt('${m['ad']}')} görünüyor (arazi engeli yok)'));
+  }
+  final o = b['ortu'] as Map?;
+  if (o != null && o['oran'] is Map) {
+    final oran = (o['oran'] as Map).map((k, v) => MapEntry(int.parse('$k'), (v as num).toDouble()));
+    final sira = oran.entries.where((e) => e.value >= 0.005).toList()..sort((x, y) => y.value.compareTo(x.value));
+    for (var i = 0; i < sira.length; i++) {
+      l.add(Bilgi(bb, Icons.forest_rounded, const Color(0xFF9DB35A),
+          '${i == 0 ? 'Arazi örtüsü (3 km, ${o['yil']})' : 'Örtü'}: ${Bolge.araziSinif[sira[i].key]}',
+          _yuzdeYaz(sira[i].value)));
+    }
+    final d = Bolge.degisim(o);
+    for (var i = 0; i < d.length; i++) {
+      final artis = d[i].$3 > d[i].$2;
+      l.add(Bilgi(bb, artis ? Icons.trending_up_rounded : Icons.trending_down_rounded, kMor,
+          '${i == 0 ? 'Değişim (${o['ilkYil']} → ${o['yil']})' : 'Değişim'}: ${Bolge.araziSinif[d[i].$1]}',
+          '${_yuzdeYaz(d[i].$2)} → ${_yuzdeYaz(d[i].$3)}'));
+    }
+  }
+  final ur = b['urunler'] as List?;
+  if (ur != null) {
+    var i = 0;
+    for (final u in ur.take(8)) {
+      if (u is! List || (u[1] as num) < 0.005) continue;
+      l.add(Bilgi(bb, Icons.eco_rounded, kYesil, '${i == 0 ? 'Bahçe ve bağlar (5 km)' : 'Bahçe'}: ${u[0]}',
+          _yuzdeYaz(u[1] as num)));
+      i++;
+    }
+  }
+  final g = b['gecim'] as Map?;
+  if (g != null) {
+    var i = 0;
+    for (final t in Bolge.gecimTurleri) {
+      final n = (g[t.$1] as num?)?.toInt() ?? 0;
+      if (t.$2.isEmpty || n <= 0) continue;
+      l.add(Bilgi(bb, Icons.insights_rounded, kSoluk, '${i == 0 ? '10 km içinde' : '10 km'}: ${t.$2}', '${sayi(n)} kayıt'));
+      i++;
+    }
+  }
+  final f = (b['fayKm'] as num?)?.toDouble();
+  if (f != null) {
+    l.add(Bilgi(bb, Icons.warning_amber_rounded, f < 5 ? kKirmizi : kKehribar, 'En yakın diri fay',
+        f < 2 ? '2 km\'den yakın (yaklaşık)' : '${sayi(f.round())} km kuş uçuşu (yaklaşık)'));
+  }
+  return l;
+}
+
 String _kmYaz(dynamic v) {
   final k = sayiOku(v) ?? 0;
   return '${sayi(k, ondalik: k < 10 ? 1 : 0)} km';
@@ -2290,6 +2360,8 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
         '${ad ?? '${w['tur']} (adı haritada kayıtlı değil)'} · ${mesafe(w['m'])}${w['mevsimlik'] == true ? ' (mevsimlik)' : ''}',
         degerRenk: const Color(0xFF3DD6F5)));
   }
+  l.addAll(bolgeSatirlari(a['bolgeOzeti'] as Map?));
+
   // imar izinli yerler
   const ib = 'İmar izinli yerler (tapu niteliği)';
   final izinli = imarIzinliYerler(a);

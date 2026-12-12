@@ -8,6 +8,8 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
    Nüfus (kullanıcı isteği): Köy Özeti'nde son 10 yılın değişimi sabit eşiklerle tek başlıkta (artıyor / hafif artıyor /
    yerinde sayıyor / hafif azalıyor / azalıyor / hızla azalıyor), son 3 yıl farklıysa ayrıca; yıl yıl liste yok.
    Köy düzeyinde göç / ölüm verisi yayımlanmadığı için "göç veriyor" gibi sebep yazılmaz.
+   Bölge (kullanıcı isteği): parsel sayfasındaki "Bölge" başlığında arazi şekli ve tek satırlık "Kısaca" özeti
+   sabit eşiklerle ölçümden kurulur (27. madde); dayandığı rakamlar aynı başlıkta yazılır.
 2. **Çevrede ev ya da yapı görünmesi imar olduğu anlamına gelmez.** Evler kaçak yapı olabilir.
    "Köy içi", "köy civarı", "imarlı" gibi hükümler resmi kaynakla teyit edilmeden yazılmaz.
 3. **Sorgulanmamış, teyit edilmemiş hiçbir bilgi gösterilmez.** Bir bilgi çekilemediyse ya da bulunamadıysa
@@ -264,3 +266,20 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
       köyü / mahallesi), nüfusu doğrulanamasa da.
     - Konum değeri sayıyla başlamıyorsa ilk parça sağa, gerisi başlığın altına yazılır ("19 km kuş uçuşu · yaklaşık").
     - İkinci nüfus kaynağının (nufusu.com) sayfası etiketlerden arındırılıp okunur; sınavı internetten denetler.
+27. **Bölge başlığı (kullanıcı isteği, Aralık 2026):** parsel sayfasında Parsel bölümünün altında, ayrı kutu değil,
+    satır satır "Bölge" başlığı (afişe de girer). Yeri hiç bilmeyen birine tanıtır; her satır ölçüm ya da kayıttır,
+    ürün / bölge örnek listesi koda yazılmaz (`bolge.dart`). Gelmeyen parça yazılmaz.
+    - Arazi şekli: 3 km yükseklik ızgarasında rakım farkı: <40 m ova / düzlük, <150 hafif engebeli, <350 tepelik,
+      <700 dağlık, üstü sarp dağlık; fark <150 ve en düşük rakım ≥900 m ise yüksek ova / plato. Parselin rakımı ve
+      çevresine göre yeri (noktaların %80'inden yüksek: sırt / tepe; %20'sinden alçak: vadi / ova tabanı; arası yamaç).
+      **Bakı (yamacın yönü) yazılmaz** (kullanıcı: gereksiz).
+    - Manzara: yükseklik kesitiyle parselden deniz (25 km) / en yakın adlı göl-baraj (15 km) görünüyorsa yazılır.
+    - Arazi örtüsü (3 km, en güncel yıl) ve değişim (ilk yıl → son yıl): yerleşim 1 puan ve %25, diğerleri 3 puan.
+    - Bahçe ve bağlar (5 km, haritada türü işli kayıtlar; en az 100 dönüm ve 5 kayıt).
+    - 10 km içinde kayıt sayıları: konaklama, sanayi / fabrika, maden / taş ocağı, rüzgâr türbini, güneş santrali, sera.
+    - En yakın diri fay (30 km içinde; GEM diri fay haritası, Türkiye bölümü MTA kaynaklı; yaklaşık, 2 km altı sayısız).
+    - Kısaca: en az iki ölçümden: şekil · baskın örtü (≥%40) · baskın bahçe (≥%50) · konaklama ≥50 "turizmi yoğun" ·
+      sanayi ≥15 · sera ≥50 · yerleşim artışı · deniz manzarası.
+    - "İmar gelecek" gibi tahmin yazılmaz; resmi statü (turizm merkezi, büyük ova vb.) açık kaynağı bulunmadığı için yok.
+      AFAD deprem tehlike değeri e-Devlet girişi istediği için yok.
+

@@ -2066,6 +2066,8 @@ out qt;
     'potato': 'Patates', 'vegetables': 'Sebze', 'fruit': 'Meyve', 'flowers': 'Çiçek',
   };
 
+  static String agacAdi(String v) => _agacAdi(v);
+
   static String _agacAdi(String v) {
     var k = v.trim().toLowerCase().replaceAll(' ', '_');
     k = k.replaceAll(RegExp(r'_(trees?|plants?|palms?|bushes|shrubs|groves?|orchards?)$'), '');

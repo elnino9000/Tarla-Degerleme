@@ -19,6 +19,7 @@ import 'package:flutter/services.dart' show rootBundle;
 import 'package:http/http.dart' as http;
 
 import 'vektor.dart';
+import 'bolge.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:latlong2/latlong.dart';
 
@@ -781,6 +782,10 @@ class Analiz {
       hata('Göl / deniz verisi (OpenStreetMap) alınamadı: $e');
       return <String, dynamic>{'hata': true};
     });
+    // bölgeyi tanıtan ölçümler (arazi şekli, örtü, değişim, geçim, diri fay, manzara)
+    final fBolgeOzet = olc('bolgeOzeti',
+            Bolge.ozet(lat0, lon0, fGolDeniz.then<Map<String, dynamic>?>((v) => v['hata'] == true ? null : v)))
+        .then<Map<String, dynamic>?>((v) => v, onError: (Object e) => null);
 
 
     // ------------------------------------------------ 1) OpenStreetMap (yakın çevre)
@@ -1773,6 +1778,8 @@ class Analiz {
     await sinirli('eğim', fEgimBitti);
     s['golDeniz'] = await sinirli('göl / deniz', fGolDeniz);
     if (s['golDeniz'] == null) s.remove('golDeniz');
+    final bo = await sinirli('bölge', fBolgeOzet);
+    if (bo != null && bo.isNotEmpty) s['bolgeOzeti'] = bo;
     s['deger'] = await sinirli('çevre', fDeger);
     if (s['deger'] == null) s.remove('deger');
     // konumdaki plaj / iskele / OSB / otoyol giriş-çıkışı: ikinci kaynakla doğrulama

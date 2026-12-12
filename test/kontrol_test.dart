@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tarla_degerleme/analiz.dart';
+import 'package:tarla_degerleme/bolge.dart';
 import 'package:tarla_degerleme/koy_ozeti.dart';
 import 'package:tarla_degerleme/main.dart';
 
@@ -91,6 +92,38 @@ void main() {
       expect(Analiz.nufusTutarDene(tuik, [null]), isFalse);
       // eski yıl, iki kaynak tutsa da yazılmaz
       expect(Analiz.nufusTutarDene({'nufus': 73829, 'yil': '2018'}, [{'nufus': 73829, 'yil': ''}]), isFalse);
+    });
+  });
+
+  group('Bölge (sabit eşikler)', () {
+    test('arazi şekli kabartıdan adlandırılır', () {
+      expect(Bolge.sekilAdi(100, [95, 110, 120])['tur'], 'Ova / düzlük');
+      expect(Bolge.sekilAdi(1000, [950, 1000, 1060])['tur'], 'Yüksek ova / plato');
+      expect(Bolge.sekilAdi(500, [300, 700, 950])['tur'], 'Dağlık');
+      expect(Bolge.sekilAdi(500, [100, 1500])['tur'], 'Sarp dağlık');
+      expect(Bolge.sekilAdi(310, [300, 320, 330, 900, 950])['yer'], contains('alçakta'));
+      expect(Bolge.sekilAdi(100, [95, 110])['yer'], isNull); // ovada yer yazılmaz
+    });
+    test('görüş çizgisi: tepe engeli denizi kapatır', () {
+      expect(Bolge.gorunur(200, List.filled(20, 50.0), 0, 5000), isTrue);
+      expect(Bolge.gorunur(200, [...List.filled(10, 50.0), 400, ...List.filled(9, 50.0)], 0, 5000), isFalse);
+    });
+    test('değişim: küçük oynamalar yazılmaz, yerleşim artışı yazılır', () {
+      final d = Bolge.degisim({
+        'ilkOran': {'5': 0.50, '2': 0.30, '7': 0.02},
+        'oran': {'5': 0.49, '2': 0.28, '7': 0.04},
+      });
+      expect(d.map((e) => e.$1), [7]);
+    });
+    test('kısa özet en az iki ölçümle kurulur', () {
+      expect(Bolge.baslik({'sekil': {'tur': 'Dağlık'}}), isNull);
+      expect(
+          Bolge.baslik({
+            'sekil': {'tur': 'Dağlık'},
+            'ortu': {'oran': {'2': 0.6, '5': 0.4}},
+            'gecim': {'konaklama': 120, 'sanayi': 0, 'sera': 0},
+          }),
+          'Dağlık · ağaçlık / ormanlık · turizmi yoğun');
     });
   });
 
@@ -199,6 +232,17 @@ void main() {
       }
       for (final s in (a['sit'] as List? ?? const [])) {
         if (s is Map && k('${s['ad']}').contains('sulak alan')) bak(s['tur'] != 'Milli park', 'sulak alan milli park');
+      }
+
+      // bölge: yön (bakı) yazılmaz; yüzdeler 0-100 arası; şekil ölçüldüyse rakım aralığı tutarlı
+      final bo = a['bolgeOzeti'] as Map?;
+      if (bo != null) {
+        final sk = bo['sekil'] as Map?;
+        if (sk != null) bak((sk['min'] as num) <= (sk['max'] as num), 'rakım aralığı ters');
+      }
+      for (final b in satirlar.where((b) => b.bolum == 'Bölge')) {
+        bak(!RegExp(r'bakıyor|bakan|yönü').hasMatch(b.deger), 'bölgede yön yazılmış: ${b.deger}');
+        bak(!b.deger.contains('%0') || b.deger.contains('→'), 'bölgede %0 satırı: ${b.baslik}');
       }
 
       // sorgu 10 dakikayı geçmemeli (kullanıcı isteği)
