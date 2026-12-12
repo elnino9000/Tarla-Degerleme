@@ -3400,6 +3400,25 @@ out tags qt;
       ('Wikidata sorgu (WDQS)', () => sor('https://query.wikidata.org/sparql', q)),
       ('Wikidata sorgu (WDQS ana)', () => sor('https://query-main.wikidata.org/sparql', q)),
       ('Wikidata sorgu (QLever)', () => sor('https://qlever.cs.uni-freiburg.de/api/wikidata', qQlever)),
+      // dördüncü kaynak: Türkçe Vikipedi konum araması (ayrı altyapı; en çok 10 km), aynı biçime çevrilir
+      ('Vikipedi konum araması', () async {
+        final r = await http.get(
+            Uri.https('tr.wikipedia.org', '/w/api.php', {
+              'action': 'query', 'list': 'geosearch', 'format': 'json', 'gslimit': '500',
+              'gscoord': '${lat.toStringAsFixed(5)}|${lon.toStringAsFixed(5)}',
+              'gsradius': '${(math.min(km, 10) * 1000).round()}',
+            }),
+            headers: h);
+        if (r.statusCode != 200) throw Exception('Vikipedi yanıtı ${r.statusCode}');
+        return [
+          for (final g in (((jsonDecode(utf8.decode(r.bodyBytes)) as Map)['query'] as Map?)?['geosearch'] as List? ?? const []))
+            if (g is Map)
+              {
+                'k': {'value': 'Point(${g['lon']} ${g['lat']})'},
+                'l': {'value': '${g['title']}'.replaceAll(RegExp(r'\s*\([^)]*\)\s*$'), '')},
+              }
+        ];
+      }),
     ], sure: const Duration(seconds: 40));
     final l = <Map<String, dynamic>>[];
     for (final b in bindings) {

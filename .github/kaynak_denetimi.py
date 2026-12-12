@@ -51,6 +51,7 @@ for ad, u in [('WDQS', 'https://query.wikidata.org/sparql'), ('WDQS ana', 'https
     dene('Wikidata (yakındaki yerler)', ad, lambda u=u: 'results' in J(iste(u + '?format=json&query=' + urllib.parse.quote(wq), hdr={'Accept': 'application/sparql-results+json'})))
 qq = 'PREFIX wdt: <http://www.wikidata.org/prop/direct/> PREFIX geof: <http://www.opengis.net/def/function/geosparql/> PREFIX geo: <http://www.opengis.net/ont/geosparql#> SELECT ?i WHERE { ?i wdt:P625 ?k . FILTER(geof:distance(?k, "POINT(%s %s)"^^geo:wktLiteral) < 5) } LIMIT 3' % (LON, LAT)
 dene('Wikidata (yakındaki yerler)', 'QLever', lambda: len(J(iste('https://qlever.cs.uni-freiburg.de/api/wikidata?query=' + urllib.parse.quote(qq), hdr={'Accept': 'application/sparql-results+json'}))['results']['bindings']) > 0)
+dene('Wikidata (yakındaki yerler)', 'Vikipedi konum araması', lambda: len(J(iste(f'https://tr.wikipedia.org/w/api.php?action=query&list=geosearch&format=json&gslimit=50&gsradius=10000&gscoord={LAT}|{LON}'))['query']['geosearch']) > 0)
 dene('Wikidata (ad / kayıt)', 'Wikidata arayüzü', lambda: len(J(iste('https://www.wikidata.org/w/api.php?action=wbsearchentities&language=tr&format=json&search=' + urllib.parse.quote('Gönen')))['search']) > 0)
 dene('Wikidata (ad / kayıt)', 'QLever', lambda: len(J(iste('https://qlever.cs.uni-freiburg.de/api/wikidata?query=' + urllib.parse.quote(qq), hdr={'Accept': 'application/sparql-results+json'}))['results']['bindings']) > 0)
 d = 3 / 111.32; do = 3 / (111.32 * math.cos(LAT * math.pi / 180))

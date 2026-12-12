@@ -305,7 +305,7 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
       Adres (koordinattan): Nominatim → Photon → BigDataCloud. Adres (adla): Nominatim → Photon → Open-Meteo yer adı.
       Yükseklik: (Google anahtarı varsa) → OpenTopoData EU-DEM → SRTM → Open-Meteo → Open-Elevation.
       Yol süresi: OSRM (project-osrm) → OSRM (openstreetmap.de) → Valhalla (openstreetmap.de).
-      Wikidata yakındaki yerler: WDQS → WDQS ana → QLever (Freiburg). Wikidata adla kayıt: WDQS → Wikidata arayüzü.
+      Wikidata yakındaki yerler: WDQS → WDQS ana → QLever (Freiburg) → Vikipedi konum araması (10 km). Wikidata adla kayıt: WDQS → Wikidata arayüzü.
       Arazi örtüsü (bölge ve Köy Özeti): Esri → Microsoft Planetary Computer (aynı veri, aynı sınıf numaraları).
       Uydu: Esri → Google. Harita görüntüsü: OpenStreetMap → OSM Fransa. Nüfus: TÜİK → nufusu.com + Wikidata.
       İklim: Open-Meteo → NASA POWER. Haberler: Google → Bing.
