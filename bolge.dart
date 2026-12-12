@@ -59,11 +59,14 @@ class Bolge {
       } catch (_) {}
     }
 
+    // bahçeler ve sayımlar tek harita sorusunda (sunucu sırası beklenmesin)
+    final fHarita = _haritaSorgu(lat, lon);
+    fHarita.then((_) {}, onError: (Object _) {});
     await Future.wait([
       parca('sekil', () => _sekil(lat, lon)),
       parca('ortu', () => _ortu(lat, lon)),
-      parca('urunler', () => _urunler(lat, lon)),
-      parca('gecim', () => _gecim(lat, lon)),
+      parca('urunler', () async => _urunler(lat, await fHarita)),
+      parca('gecim', () async => _gecim(await fHarita)),
       parca('fayKm', () => _fay(lat, lon)),
       parca('manzara', () async => _manzara(lat, lon, await golDeniz)),
     ]);
@@ -169,10 +172,14 @@ class Bolge {
     final sonuc = <Map<String, dynamic>>[];
     for (final h in hedefler) {
       const n = 90;
-      final ll = [for (var i = 0; i <= n; i++) LatLng(lat + (h.$2 - lat) * i / n, lon + (h.$3 - lon) * i / n)];
+      // deniz: hedef kıyının 3 km ötesi (yüksekten bakınca kıyıdaki alçak tepenin üstünden açık deniz görünür)
+      final d0 = _km(lat, lon, h.$2, h.$3) * 1000;
+      final uzat = h.$4 && d0 > 0 ? (d0 + 3000) / d0 : 1.0;
+      final ta = lat + (h.$2 - lat) * uzat, to = lon + (h.$3 - lon) * uzat;
+      final ll = [for (var i = 0; i <= n; i++) LatLng(lat + (ta - lat) * i / n, lon + (to - lon) * i / n)];
       final z = await _yukseklik(ll);
       if (z.length != ll.length || z.first == null) continue;
-      final d = _km(lat, lon, h.$2, h.$3) * 1000;
+      final d = d0 * uzat;
       final zt = h.$4 ? 0.0 : z.last;
       if (zt == null) continue;
       if (gorunur(z.first! + 2, [for (final v in z.sublist(1, n - 2)) v], zt, d)) {
@@ -260,22 +267,29 @@ class Bolge {
   }
 
   // ------------------------------------------------ bahçe ve bağlar (5 km): haritada türü işli kayıtlar
-  static Future<List<List<Object>>?> _urunler(double lat, double lon) async {
+  static Future<List> _haritaSorgu(double lat, double lon) {
     final a = '${lat.toStringAsFixed(6)},${lon.toStringAsFixed(6)}';
-    final el = await Analiz.overpassSorgu('''
-[out:json][timeout:60];
+    final q = StringBuffer('''
+[out:json][timeout:90];
 (
   way[landuse~"^(orchard|vineyard|plant_nursery|greenhouse_horticulture)\$"](around:5000,$a);
   way[landuse=farmland][crop](around:5000,$a);
   way[landuse=farmland][produce](around:5000,$a);
 );
 out tags geom qt;
-''', sn: 65);
+''');
+    for (final t in gecimTurleri) {
+      q.writeln('${t.$3}(around:10000,$a);out count;');
+    }
+    return Analiz.overpassSorgu(q.toString(), sn: 95);
+  }
+
+  static List<List<Object>>? _urunler(double lat, List el) {
     final kx = 111320 * math.cos(lat * math.pi / 180);
     final alanlar = <String, double>{};
     var parca = 0;
     for (final e in el) {
-      if (e is! Map) continue;
+      if (e is! Map || e['type'] != 'way') continue;
       final g = (e['geometry'] as List?) ?? const [];
       if (g.length < 4) continue;
       var s = 0.0;
@@ -328,13 +342,7 @@ out tags geom qt;
     ('sera', 'Sera alanı', 'nwr[landuse=greenhouse_horticulture]'),
   ];
 
-  static Future<Map<String, int>?> _gecim(double lat, double lon) async {
-    final a = '${lat.toStringAsFixed(6)},${lon.toStringAsFixed(6)}';
-    final q = StringBuffer('[out:json][timeout:50];\n');
-    for (final t in gecimTurleri) {
-      q.writeln('${t.$3}(around:10000,$a);out count;');
-    }
-    final el = await Analiz.overpassSorgu(q.toString(), sn: 55);
+  static Map<String, int>? _gecim(List el) {
     final sayilar = [
       for (final e in el)
         if (e is Map && e['type'] == 'count') int.tryParse('${(e['tags'] as Map?)?['total'] ?? ''}') ?? 0

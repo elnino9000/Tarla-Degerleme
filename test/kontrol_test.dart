@@ -105,7 +105,10 @@ void main() {
       expect(Bolge.sekilAdi(100, [95, 110])['yer'], isNull); // ovada yer yazılmaz
     });
     test('görüş çizgisi: tepe engeli denizi kapatır', () {
-      expect(Bolge.gorunur(200, List.filled(20, 50.0), 0, 5000), isTrue);
+      expect(Bolge.gorunur(200, List.filled(20, 10.0), 0, 5000), isTrue);
+      // kıyıdaki 50 m'lik tepe kıyı noktasını kapatır, 3 km ötedeki açık deniz görünür
+      expect(Bolge.gorunur(200, List.filled(20, 50.0), 0, 5000), isFalse);
+      expect(Bolge.gorunur(200, [...List.filled(12, 50.0), ...List.filled(8, 0.0)], 0, 8000), isTrue);
       expect(Bolge.gorunur(200, [...List.filled(10, 50.0), 400, ...List.filled(9, 50.0)], 0, 5000), isFalse);
     });
     test('değişim: küçük oynamalar yazılmaz, yerleşim artışı yazılır', () {
