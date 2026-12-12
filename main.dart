@@ -1231,12 +1231,17 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
     _emsalYukle();
     final a = k.analiz;
     // yeni parsel önce ön bakışla açılır (tapu hakkı harcamaz); beğenilirse "Tam analiz"e basılır
+    // DAHA ÖNCE SORGULANAN PARSEL YENİDEN SORGULANMAZ (kullanıcı: "tekrar girince yeniden sorguluyor, mantıksız").
+    // Kayıtlı sonuç hemen gösterilir. Yalnızca yarıda kalmış analiz kaldığı yerden sürer. O sırada yanıt
+    // vermemiş bir kaynak varsa, ekranı kapatmadan ARKADA ve günde en çok bir kez yeniden sorulur.
+    // Tapu limiti yüzünden eksik kalan analiz kendiliğinden tekrarlanmaz (tapu hakkı harcamamak için):
+    // kullanıcı yenile tuşuna basarsa yapılır.
     if (a == null) {
       _calistir(onBakis: true);
-    } else if (a['bitti'] != true || (a['tkgmEksik'] == true && !TkgmNokta.limitDoldu)) {
+    } else if (a['bitti'] != true) {
       _calistir(onBakis: a['onBakis'] == true);
-    } else if (_kaynakEksik(a)) {
-      _eksikleriTamamla();
+    } else if (_kaynakEksik(a) && _eksikDenenebilir(a)) {
+      _eksikleriTamamla(sessiz: true);
     } else {
       _koyOzetiOnceden();
     }
@@ -1348,15 +1353,27 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
       (a['deger'] is Map && (a['deger'] as Map)['hata'] == true) ||
       (a['merkezler'] as List? ?? const []).isEmpty;
 
+  /// Eksik bölüm için son deneme 24 saatten eskiyse (ya da hiç denenmediyse) yeniden denenebilir.
+  static bool _eksikDenenebilir(Map a) {
+    final t = DateTime.tryParse('${a['eksikDenendi'] ?? ''}');
+    return t == null || DateTime.now().difference(t).inHours >= 24;
+  }
+
   /// Eksik kalan kaynakları tapu kotası harcamadan yeniden sorar (ön bakış kipinde) ve mevcut sonuçla birleştirir:
   /// tapudan gelen bilgiler (kenarlar, komşular, yol cephesi...) korunur, yalnızca eksik olanlar doldurulur.
-  Future<void> _eksikleriTamamla() async {
+  Future<void> _eksikleriTamamla({bool sessiz = false}) async {
     final eski = Map<String, dynamic>.from(k.analiz!);
-    setState(() {
-      _calisiyor = true;
-      _oran = 0;
-      _durum = 'Eksik kalan bilgiler yeniden soruluyor...';
-    });
+    // deneme zamanı hemen kaydedilir: sayfa kapanıp açılsa da aynı gün tekrar sorulmaz
+    eski['eksikDenendi'] = DateTime.now().toIso8601String();
+    k.analiz = eski;
+    await Gecmis.kaydet(k, basaAl: false);
+    if (!sessiz) {
+      setState(() {
+        _calisiyor = true;
+        _oran = 0;
+        _durum = 'Eksik kalan bilgiler yeniden soruluyor...';
+      });
+    }
     try {
       final yeni = await Analiz.calistir(
         rings: halkalar(k.veri['geometry']),
@@ -1368,10 +1385,10 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
         googleAnahtar: await Ayarlar.googleAnahtar(),
         onBakis: true,
         durum: (d) {
-          if (mounted) setState(() => _durum = d);
+          if (mounted && !sessiz) setState(() => _durum = d);
         },
         ilerleme: (o) {
-          if (mounted) setState(() => _oran = o);
+          if (mounted && !sessiz) setState(() => _oran = o);
         },
       );
       if (TkgmNokta.durdu) return;
@@ -1399,7 +1416,12 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
       if ((eski['erisim'] as Map?)?['asfalt'] == null && (yeni['erisim'] as Map?)?['asfalt'] != null) {
         birlesik['erisim'] = {...?(eski['erisim'] as Map?), 'asfalt': (yeni['erisim'] as Map)['asfalt']};
       }
-      k.analiz = birlesik;
+      birlesik['eksikDenendi'] = eski['eksikDenendi'];
+      if (mounted) {
+        setState(() => k.analiz = birlesik);
+      } else {
+        k.analiz = birlesik;
+      }
       await Gecmis.kaydet(k, basaAl: false);
     } catch (_) {
     } finally {

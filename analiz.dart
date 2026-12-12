@@ -4250,9 +4250,13 @@ out geom($bb) qt;
     // ÜÇ BAĞIMSIZ KAYNAK (kullanıcı isteği): harita (OpenStreetMap) + Overture (Meta / Microsoft / Foursquare) +
     // Google Haritalar her zaman birlikte sorulur. Bir yer ancak en az İKİ kaynakta aynı türle, birbirine yakın
     // konumda çıkarsa yazılır (aşağıda "doğrulama").
+    var overtureHata = false;
     final fBagimsiz = Future.wait<List>([
-      OvertureYer.hizmetler(lat, lon, km: 12)
-          .then<List>((v) => [for (final x in v) {...x, 'kaynak': 'overture'}], onError: (Object _) => <dynamic>[]),
+      OvertureYer.hizmetler(lat, lon, km: 12).then<List>((v) => [for (final x in v) {...x, 'kaynak': 'overture'}],
+          onError: (Object _) {
+        overtureHata = true; // kaynak yanıt vermedi (boş cevap hata değildir: kırsalda kayıt olmayabilir)
+        return <dynamic>[];
+      }),
       _googleHizmet(lat, lon, googleAnahtar).catchError((Object _) => <dynamic>[]),
       // anahtarsız üçüncü kaynak: Wikidata (hastane, okul, üniversite, kamu binaları çoğunlukla kayıtlı)
       _wikidataYakin(lat, lon, 15).then<List>((v) => v, onError: (Object _) => <dynamic>[]),
@@ -4313,7 +4317,7 @@ out center qt;
         if (x is Map) {...x, 'kaynak': 'osm'}
     ];
     final bagimsiz = await fBagimsiz;
-    final overtureGeldi = bagimsiz[0].isNotEmpty, googleGeldi = bagimsiz[1].isNotEmpty;
+    final overtureGeldi = !overtureHata, googleGeldi = bagimsiz[1].isNotEmpty;
     el.addAll([...bagimsiz[0], ...bagimsiz[1], ...bagimsiz[2]]);
     // harita sunucularının hepsi yanıt vermediyse: haritanın kendi yedekleri (aynı OpenStreetMap verisi)
     if (basarisiz >= 2 || dusen.contains(0)) {
