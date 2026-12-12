@@ -1,0 +1,19 @@
+name: teshis
+on: workflow_dispatch
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 test.py
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.35.x
+      - run: |
+          mkdir -p lib assets && mv *.dart lib/
+          echo '[]' > assets/deniz_kiyi.json
+          python3 .github/fay.py
+          flutter pub get
+          flutter test test/teshis_test.dart -r expanded 2>&1 | grep -v "^\s*$" | tail -150
