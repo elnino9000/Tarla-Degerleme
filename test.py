@@ -5,4 +5,8 @@ def get(u,data=None):
         r=urllib.request.urlopen(urllib.request.Request(u,data=data,headers=UA),timeout=40); return r.status, r.read().decode('utf8','ignore')
     except Exception as e: return str(e)[:100], ''
 st,h=get('https://www.meb.gov.tr/baglantilar/okullar/index.php')
-i=h.find('okullar_ajax'); print('JS', h[max(0,i-1500):i+1500].replace('\n',' '))
+for m in re.finditer('okullar_ajax',h):
+    print('JS', h[max(0,m.start()-1200):m.start()+600].replace('\n',' ').replace('\t',' '))
+    print('-----')
+for m in re.finditer(r'ILKODU|ilkodu|il_kodu', h):
+    print('IL', h[max(0,m.start()-200):m.start()+200].replace('\n',' '))
