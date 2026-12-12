@@ -2,15 +2,18 @@
 // bir sınava dönüşür. Her güncellemede önce bu sınavlar çalışır; biri bile düşerse yeni sürüm yayımlanmaz.
 // Yeni bir hata bulunduğunda: düzeltme + buraya o hatanın sınavı (parsel listesine o parsel de eklenir).
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:latlong2/latlong.dart' show LatLng;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tarla_degerleme/analiz.dart';
 import 'package:tarla_degerleme/bolge.dart';
 import 'package:tarla_degerleme/koy_ozeti.dart';
 import 'package:tarla_degerleme/main.dart';
+import 'package:tarla_degerleme/yedek.dart';
 
 // ------------------------------------------------------------------ kontrol edilen parseller
 // (il, ilçe, mahalle, ada, parsel) — kullanıcının sorguladığı ve hatası bulunan parseller
@@ -149,6 +152,67 @@ void main() {
       })!;
       expect('ağırlıklı'.allMatches(b2).length, 1, reason: b2);
       expect(b2, contains('en çok çeltik'));
+    });
+  });
+
+  group('Yedek kaynak düzeni', () {
+    test('düşen kaynaktan sıradakine geçilir, düşen kaynak sona alınır', () async {
+      var birinciSoruldu = 0;
+      final v = await Yedek.sirayla<int>([
+        ('deneme-bozuk', () async {
+          birinciSoruldu++;
+          throw Exception('yanıt yok');
+        }),
+        ('deneme-saglam', () async => 7),
+      ]);
+      expect(v, 7);
+      // ikinci soruda bozuk kaynak sona alınmıştır: önce sağlam kaynak sorulur
+      final v2 = await Yedek.sirayla<int>([
+        ('deneme-bozuk', () async {
+          birinciSoruldu++;
+          return 1;
+        }),
+        ('deneme-saglam', () async => 8),
+      ]);
+      expect(v2, 8);
+      expect(birinciSoruldu, 1);
+    });
+    test('süresi dolan ve boş cevap veren kaynak geçilir', () async {
+      final v = await Yedek.sirayla<List<int>>([
+        ('deneme-yavas', () => Future.delayed(const Duration(seconds: 3), () => [1])),
+        ('deneme-bos', () async => <int>[]),
+        ('deneme-dolu', () async => [5]),
+      ], sure: const Duration(seconds: 1), gecerli: (l) => l.isNotEmpty);
+      expect(v, [5]);
+    });
+  });
+
+  group('Kaynak yedekleri (internet): yedeğin cevabı doğru okunuyor', () {
+    test('arazi örtüsü yedeği (Planetary Computer)', () async {
+      Map<String, dynamic>? o;
+      try {
+        o = await Bolge.ortuPcHalka([
+          [for (var i = 0; i <= 24; i++) [27.6522 + 0.035 * math.cos(i * math.pi / 12), 40.2954 + 0.027 * math.sin(i * math.pi / 12)]]
+        ]);
+      } catch (e) {
+        markTestSkipped('Planetary Computer yanıt vermedi: $e');
+        return;
+      }
+      expect(o, isNotNull);
+      final oran = o!['oran'] as Map;
+      expect(oran.values.fold<double>(0, (a, b) => a + (b as num)), closeTo(1, 0.01));
+      expect((oran['5'] as num) > 0.3, isTrue, reason: 'Musakça çevresi çoğunlukla tarla: $oran');
+    });
+    test('dördüncü yükseklik kaynağı (Open-Elevation)', () async {
+      List<double?> z;
+      try {
+        z = await Analiz.yukseklikOpenElevation([const LatLng(40.2954, 27.6522), const LatLng(40.3, 27.66)]);
+      } catch (e) {
+        markTestSkipped('Open-Elevation yanıt vermedi: $e');
+        return;
+      }
+      expect(z.length, 2);
+      expect(z.every((v) => v != null && v > 0 && v < 400), isTrue, reason: '$z');
     });
   });
 

@@ -1,0 +1,14 @@
+name: Kaynak denetimi
+# Her gün uygulamanın bütün veri kaynakları ve yedekleri gerçek istekle denenir (CLAUDE.md 29. madde).
+# Bir bilgide çalışan kaynak 2'nin altına düşerse çalışma başarısız olur; GitHub hesap sahibine e-posta gönderir.
+on:
+  schedule:
+    - cron: '17 4 * * *'
+  workflow_dispatch:
+jobs:
+  denetle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 .github/kaynak_denetimi.py

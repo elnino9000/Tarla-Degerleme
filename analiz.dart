@@ -20,6 +20,7 @@ import 'package:http/http.dart' as http;
 
 import 'vektor.dart';
 import 'bolge.dart';
+import 'yedek.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:latlong2/latlong.dart';
 
@@ -2948,6 +2949,51 @@ out;
     };
   }
 
+  static Future<String?> _wikidataAdlaApi(String arama, String ustEtiket) async {
+    const ua = {'User-Agent': 'TarlaAnaliz/1.0 (kisisel kullanim)', 'Accept': 'application/json'};
+    Future<Map> api(Map<String, String> p) async {
+      final r = await http
+          .get(Uri.https('www.wikidata.org', '/w/api.php', {...p, 'format': 'json'}), headers: ua)
+          .timeout(const Duration(seconds: 15));
+      if (r.statusCode != 200) throw Exception('Wikidata arayüzü ${r.statusCode}');
+      return jsonDecode(utf8.decode(r.bodyBytes)) as Map;
+    }
+
+    final ara = await api({
+      'action': 'wbsearchentities', 'search': arama, 'language': 'tr', 'uselang': 'tr', 'type': 'item', 'limit': '30',
+    });
+    final idler = [for (final x in (ara['search'] as List? ?? const [])) '${(x as Map)['id']}'];
+    if (idler.isEmpty) return null;
+    final ent = ((await api({'action': 'wbgetentities', 'ids': idler.join('|'), 'props': 'claims'}))['entities']
+            as Map?) ??
+        const {};
+    List<String> deger(Map e, String p) => [
+          for (final c in ((e['claims'] as Map?)?[p] as List? ?? const []))
+            if (c is Map && c['mainsnak']?['datavalue']?['value'] is Map)
+              '${c['mainsnak']['datavalue']['value']['id'] ?? ''}'
+            else if (c is Map && c['mainsnak']?['datavalue'] != null)
+              '${c['mainsnak']['datavalue']['value']}'
+        ];
+    final uygun = <String, List<String>>{};
+    for (final id in idler) {
+      final e = ent[id] as Map?;
+      if (e == null || !deger(e, 'P17').contains('Q43') || deger(e, 'P1082').isEmpty) continue;
+      uygun[id] = deger(e, 'P131');
+    }
+    final ustler = uygun.values.expand((x) => x).where((x) => x.startsWith('Q')).toSet().take(50).toList();
+    if (ustler.isEmpty) return null;
+    final ue = ((await api({'action': 'wbgetentities', 'ids': ustler.join('|'), 'props': 'labels', 'languages': 'tr'}))[
+            'entities'] as Map?) ??
+        const {};
+    for (final e in uygun.entries) {
+      for (final u in e.value) {
+        final etiket = '${(ue[u] as Map?)?['labels']?['tr']?['value'] ?? ''}';
+        if (etiket.startsWith(ustEtiket)) return e.key;
+      }
+    }
+    return null;
+  }
+
   static Future<Map<String, dynamic>?> _nufus(String? qid, String ad, String ust,
       {bool ilce = false, double? lat, double? lon, double km = 15}) async {
     final aramayla = qid == null;
@@ -2988,16 +3034,25 @@ SELECT ?item WHERE {
   ?item wdt:P17 wd:Q43 ; wdt:P131 ?ust .
   ?ust rdfs:label ?ustAd . FILTER(LANG(?ustAd) = "tr" && STRSTARTS(?ustAd, "$ustEtiket"))
 } LIMIT 1''';
-      final r = await http
-          .get(Uri.https('query.wikidata.org', '/sparql', {'format': 'json', 'query': sparql}),
-              headers: ua)
-          .timeout(const Duration(seconds: 10));
-      if (r.statusCode != 200) return null;
-      final j = jsonDecode(utf8.decode(r.bodyBytes));
-      final b = (j['results']?['bindings'] as List?) ?? const [];
-      if (b.isEmpty) return null;
-      id = (b.first['item']['value'] as String).split('/').last;
+      try {
+        final r = await http
+            .get(Uri.https('query.wikidata.org', '/sparql', {'format': 'json', 'query': sparql}),
+                headers: ua)
+            .timeout(const Duration(seconds: 10));
+        if (r.statusCode == 200) {
+          final b = (jsonDecode(utf8.decode(r.bodyBytes))['results']?['bindings'] as List?) ?? const [];
+          if (b.isNotEmpty) id = (b.first['item']['value'] as String).split('/').last;
+        }
+      } catch (_) {}
     }
+    // yedek: Wikidata sorgu sunucusu kısıtlıysa (Aralık 2026: dakikada 1 soru) aynı arama Wikidata'nın kendi
+    // arama arayüzünden yapılır: ad araması → Türkiye'de, nüfusu kayıtlı, üst birimi bu ilçe / il olan ilk öğe
+    if (id == null) {
+      try {
+        id = await _wikidataAdlaApi(_baslikHarfi(adSade(ad)), _baslikHarfi(adSade(ust)));
+      } catch (_) {}
+    }
+    if (id == null) return null;
     final r = await http
         .get(Uri.parse('https://www.wikidata.org/wiki/Special:EntityData/$id.json'), headers: ua)
         .timeout(const Duration(seconds: 10));
@@ -3108,6 +3163,33 @@ SELECT ?item WHERE {
                   'name': f['properties']?['name'],
                   'category': f['properties']?['osm_key'],
                   'addresstype': f['properties']?['osm_value'],
+                }
+          ];
+        }
+      } catch (_) {}
+    }
+    if (j is! List || j.isEmpty) {
+      // üçüncü kaynak: Open-Meteo yer adı araması (GeoNames; il / ilçe alanıyla süzülür)
+      try {
+        final parca = sorgu.split(',').map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
+        final ad = adSade(parca.first.replaceAll(RegExp(r'\s+(köyü|mahallesi)$', caseSensitive: false), ''));
+        final r = await http.get(
+            Uri.https('geocoding-api.open-meteo.com', '/v1/search',
+                {'name': ad, 'count': '10', 'language': 'tr', 'countryCode': 'TR'}),
+            headers: {'User-Agent': 'TarlaAnaliz/1.0 (kisisel kullanim)'}).timeout(const Duration(seconds: 12));
+        if (r.statusCode == 200) {
+          final ust = [for (final x in parca.skip(1)) _slug(adSade(x))];
+          j = [
+            for (final f in ((jsonDecode(utf8.decode(r.bodyBytes))['results'] as List?) ?? const []))
+              if (f is Map &&
+                  (ust.isEmpty ||
+                      ust.every((u) => _slug('${f['admin1'] ?? ''} ${f['admin2'] ?? ''} ${f['admin3'] ?? ''}').contains(u))))
+                {
+                  'lat': '${f['latitude']}',
+                  'lon': '${f['longitude']}',
+                  'name': f['name'],
+                  'category': 'place',
+                  'addresstype': '${f['feature_code']}'.startsWith('PPLA') ? 'town' : 'village',
                 }
           ];
         }
@@ -3294,17 +3376,34 @@ out tags qt;
   /// ANAHTARSIZ BAĞIMSIZ KAYNAK: Wikidata'da konumu kayıtlı, Türkçe adlı yerler ([km] yarıçap). Hizmet / tesis ve
   /// konum doğrulamasında harita (OpenStreetMap) ve Overture'dan ayrı üçüncü kaynak olarak kullanılır.
   static Future<List<Map<String, dynamic>>> _wikidataYakin(double lat, double lon, double km) async {
+    final nokta = '${lon.toStringAsFixed(5)} ${lat.toStringAsFixed(5)}';
     final q = 'SELECT ?i ?l ?k WHERE { SERVICE wikibase:around { ?i wdt:P625 ?k . '
-        'bd:serviceParam wikibase:center "Point(${lon.toStringAsFixed(5)} ${lat.toStringAsFixed(5)})"^^geo:wktLiteral . '
+        'bd:serviceParam wikibase:center "Point($nokta)"^^geo:wktLiteral . '
         'bd:serviceParam wikibase:radius "${km.toStringAsFixed(1)}" . } '
         '?i rdfs:label ?l . FILTER(lang(?l) = "tr") } LIMIT 6000';
-    final r = await http.get(Uri.parse('https://query.wikidata.org/sparql?format=json&query=${Uri.encodeQueryComponent(q)}'),
-        headers: const {'User-Agent': 'TarlaAnaliz/1.0 (kisisel kullanim)', 'Accept': 'application/sparql-results+json'})
-        .timeout(const Duration(seconds: 40));
-    if (r.statusCode != 200) return [];
+    // QLever: aynı Wikidata verisinin bağımsız sorgu sunucusu (Freiburg Üniversitesi); uzaklık süzgeci farklı yazılır
+    final qQlever = 'PREFIX wdt: <http://www.wikidata.org/prop/direct/> '
+        'PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#> '
+        'PREFIX geof: <http://www.opengis.net/def/function/geosparql/> '
+        'PREFIX geo: <http://www.opengis.net/ont/geosparql#> '
+        'SELECT ?i ?l ?k WHERE { ?i wdt:P625 ?k . '
+        'FILTER(geof:distance(?k, "POINT($nokta)"^^geo:wktLiteral) < ${km.toStringAsFixed(1)}) '
+        '?i rdfs:label ?l . FILTER(lang(?l) = "tr") } LIMIT 6000';
+    const h = {'User-Agent': 'TarlaAnaliz/1.0 (kisisel kullanim)', 'Accept': 'application/sparql-results+json'};
+    Future<List> sor(String adres, String sorgu) async {
+      final r = await http.get(Uri.parse('$adres?format=json&query=${Uri.encodeQueryComponent(sorgu)}'), headers: h);
+      if (r.statusCode != 200) throw Exception('Wikidata yanıtı ${r.statusCode}');
+      return ((jsonDecode(utf8.decode(r.bodyBytes))['results']?['bindings'] as List?) ?? const []);
+    }
+
+    final bindings = await Yedek.sirayla<List>([
+      ('Wikidata sorgu (WDQS)', () => sor('https://query.wikidata.org/sparql', q)),
+      ('Wikidata sorgu (WDQS ana)', () => sor('https://query-main.wikidata.org/sparql', q)),
+      ('Wikidata sorgu (QLever)', () => sor('https://qlever.cs.uni-freiburg.de/api/wikidata', qQlever)),
+    ], sure: const Duration(seconds: 40));
     final l = <Map<String, dynamic>>[];
-    for (final b in ((jsonDecode(utf8.decode(r.bodyBytes))['results']?['bindings'] as List?) ?? const [])) {
-      final m = RegExp(r'Point\(([-\d.]+) ([-\d.]+)\)').firstMatch('${b['k']?['value'] ?? ''}');
+    for (final b in bindings) {
+      final m = RegExp(r'point\(([-\d.]+) ([-\d.]+)\)', caseSensitive: false).firstMatch('${b['k']?['value'] ?? ''}');
       final ad = '${b['l']?['value'] ?? ''}'.trim();
       if (m == null || ad.isEmpty) continue;
       l.add({
@@ -3455,31 +3554,58 @@ foreach.kavsak->.k(
   /// Köy Özeti gibi başka bölümler için dışarıya açık harita sorgusu.
   /// Koordinattan adres (il, ilçe): önce Nominatim, yanıt vermezse Photon (ikisi de OpenStreetMap verisi).
   static Future<Map<String, dynamic>?> _adresGeri(double lat, double lon, int zoom) async {
+    const ua = {'User-Agent': 'TarlaAnaliz/1.0 (kisisel)'};
+    // Nominatim → Photon → BigDataCloud (üçü de anahtarsız; boş adres dönen kaynak geçilir)
     try {
-      final r = await http.get(
-          Uri.parse('https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=$zoom&accept-language=tr'
-              '&lat=$lat&lon=$lon'),
-          headers: const {'User-Agent': 'TarlaAnaliz/1.0 (kisisel)'}).timeout(const Duration(seconds: 15));
-      if (r.statusCode == 200) {
-        final ad = (jsonDecode(utf8.decode(r.bodyBytes))['address'] as Map?);
-        if (ad != null && ad.isNotEmpty) return Map<String, dynamic>.from(ad);
-      }
-    } catch (_) {}
-    try {
-      final r = await http.get(Uri.parse('https://photon.komoot.io/reverse?lat=$lat&lon=$lon&limit=1'),
-          headers: const {'User-Agent': 'TarlaAnaliz/1.0 (kisisel)'}).timeout(const Duration(seconds: 15));
-      if (r.statusCode != 200) return null;
-      final f = ((jsonDecode(utf8.decode(r.bodyBytes))['features'] as List?) ?? const []).firstOrNull;
-      final p = (f is Map ? f['properties'] as Map? : null) ?? const {};
-      if (p.isEmpty) return null;
-      // Photon: state = il, county = ilçe (Nominatim adlarına çevrilir)
-      return {
-        if (p['state'] != null) 'province': p['state'],
-        if (p['state'] != null) 'state': p['state'],
-        if (p['county'] != null) 'county': p['county'],
-        if (p['city'] != null) 'town': p['city'],
-        if (p['district'] != null) 'district': p['district'],
-      };
+      return await Yedek.sirayla<Map<String, dynamic>?>([
+        ('Nominatim (adres)', () async {
+          final r = await http.get(
+              Uri.parse('https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=$zoom&accept-language=tr'
+                  '&lat=$lat&lon=$lon'),
+              headers: ua);
+          if (r.statusCode != 200) throw Exception('${r.statusCode}');
+          final ad = (jsonDecode(utf8.decode(r.bodyBytes))['address'] as Map?);
+          return ad == null ? null : Map<String, dynamic>.from(ad);
+        }),
+        ('Photon (adres)', () async {
+          final r = await http.get(Uri.parse('https://photon.komoot.io/reverse?lat=$lat&lon=$lon&limit=1'), headers: ua);
+          if (r.statusCode != 200) throw Exception('${r.statusCode}');
+          final f = ((jsonDecode(utf8.decode(r.bodyBytes))['features'] as List?) ?? const []).firstOrNull;
+          final p = (f is Map ? f['properties'] as Map? : null) ?? const {};
+          // Photon: state = il, county = ilçe (Nominatim adlarına çevrilir)
+          return {
+            if (p['state'] != null) 'province': p['state'],
+            if (p['state'] != null) 'state': p['state'],
+            if (p['county'] != null) 'county': p['county'],
+            if (p['city'] != null) 'town': p['city'],
+            if (p['district'] != null) 'district': p['district'],
+          };
+        }),
+        ('BigDataCloud (adres)', () async {
+          final r = await http.get(
+              Uri.parse('https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=$lat&longitude=$lon'
+                  '&localityLanguage=tr'),
+              headers: ua);
+          if (r.statusCode != 200) throw Exception('${r.statusCode}');
+          final j = jsonDecode(utf8.decode(r.bodyBytes)) as Map;
+          String? seviye(int n) {
+            for (final x in ((j['localityInfo'] as Map?)?['administrative'] as List? ?? const [])) {
+              if (x is Map && x['adminLevel'] == n && '${x['name'] ?? ''}'.isNotEmpty) return '${x['name']}';
+            }
+            return null;
+          }
+
+          final il = '${j['principalSubdivision'] ?? ''}'.trim();
+          final ilce = seviye(6), koy = seviye(8);
+          return {
+            if (il.isNotEmpty) 'province': il,
+            if (il.isNotEmpty) 'state': il,
+            if (ilce != null) 'county': ilce,
+            if (ilce != null) 'town': ilce,
+            if (koy != null) 'village': koy,
+          };
+        }),
+      ], sure: const Duration(seconds: 15), gecerli: (m) => m != null && m.isNotEmpty);
     } catch (_) {
       return null;
     }
@@ -5070,6 +5196,36 @@ out tags center qt;
         hata = e;
       }
     }
+    // üçüncü sunucu: Valhalla (farklı yazılım, aynı yol verisi); cevabı OSRM biçimine çevrilir
+    if (j == null) {
+      try {
+        final govde = jsonEncode({
+          'sources': [
+            {'lat': lat, 'lon': lon}
+          ],
+          'targets': [
+            {'lat': lat, 'lon': lon},
+            for (final m in yerler) {'lat': m['lat'], 'lon': m['lon']}
+          ],
+          'costing': 'auto',
+        });
+        final r = await http.get(
+            Uri.parse('https://valhalla1.openstreetmap.de/sources_to_targets?json=${Uri.encodeQueryComponent(govde)}'),
+            headers: {'User-Agent': 'TarlaAnaliz/1.0 (kisisel kullanim)'}).timeout(const Duration(seconds: 30));
+        if (r.statusCode != 200) throw Exception('Valhalla yanıtı ${r.statusCode}');
+        final satir = ((jsonDecode(r.body) as Map)['sources_to_targets'] as List).first as List;
+        j = {
+          'durations': [
+            [for (final x in satir) (x as Map)['time']]
+          ],
+          'distances': [
+            [for (final x in satir) ((x as Map)['distance'] as num?) == null ? null : (x['distance'] as num) * 1000]
+          ],
+        };
+      } catch (e) {
+        hata = e;
+      }
+    }
     if (j == null) throw Exception(hata ?? 'yol süresi alınamadı');
     final sure = (j['durations'] as List).first as List;
     final mesafe = (j['distances'] as List).first as List;
@@ -5149,9 +5305,27 @@ out tags center qt;
     }
     try {
       return await _yukseklikAcik(ll);
-    } catch (_) {
-      return (await _yukseklikOpenMeteo(ll), 'Copernicus 90 m (Open-Meteo)');
+    } catch (_) {}
+    try {
+      final z = await _yukseklikOpenMeteo(ll);
+      if (z.where((e) => e == null).length <= z.length ~/ 10) return (z, 'Copernicus 90 m (Open-Meteo)');
+    } catch (_) {}
+    return (await yukseklikOpenElevation(ll), 'SRTM (Open-Elevation)');
+  }
+
+  /// Dördüncü yükseklik kaynağı: Open-Elevation (anahtarsız), 100'lük paketler.
+  static Future<List<double?>> yukseklikOpenElevation(List<LatLng> ll) async {
+    final z = <double?>[];
+    for (var i = 0; i < ll.length; i += 100) {
+      final p = ll.sublist(i, math.min(i + 100, ll.length));
+      final r = await http
+          .get(Uri.parse('https://api.open-elevation.com/api/v1/lookup?locations='
+              '${p.map((e) => '${e.latitude.toStringAsFixed(6)},${e.longitude.toStringAsFixed(6)}').join('|')}'))
+          .timeout(const Duration(seconds: 30));
+      if (r.statusCode != 200) throw Exception('Open-Elevation yanıtı ${r.statusCode}');
+      z.addAll(((jsonDecode(r.body) as Map)['results'] as List).map((e) => ((e as Map)['elevation'] as num?)?.toDouble()));
     }
+    return z;
   }
 
   /// Open-Meteo yükseklik servisi (yedek): 100'lük paketler.

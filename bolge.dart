@@ -15,6 +15,7 @@ import 'package:latlong2/latlong.dart' show LatLng;
 
 import 'analiz.dart';
 import 'koy_ozeti.dart';
+import 'yedek.dart';
 
 class Bolge {
   static const _ua = {'User-Agent': 'TarlaAnaliz/1.0 (Android)'};
@@ -202,7 +203,78 @@ class Bolge {
   }
 
   // ------------------------------------------------ arazi örtüsü (3 km) ve 2017'den bu yana değişim
-  static Future<Map<String, dynamic>?> _ortu(double lat, double lon) async {
+  /// Arazi örtüsü: Esri uydu arazi haritası → yedeği Microsoft Planetary Computer'daki aynı veri (Impact Observatory
+  /// 10 m yıllık arazi örtüsü, aynı sınıf numaraları). Biri yanıt vermezse diğerine kendiliğinden geçilir.
+  static Future<Map<String, dynamic>?> _ortu(double lat, double lon) => Yedek.sirayla<Map<String, dynamic>?>([
+        ('Esri arazi örtüsü', () => _ortuEsri(lat, lon)),
+        ('Planetary Computer arazi örtüsü', () => _ortuPc(lat, lon)),
+      ], sure: const Duration(seconds: 100), gecerli: (m) => m != null);
+
+  static List<List<double>> _halka(double lat, double lon) {
+    final dLat = 3 / 111.32, dLon = 3 / (111.32 * math.cos(lat * math.pi / 180));
+    return [
+      for (var i = 0; i <= 48; i++) [lon + dLon * math.cos(i * math.pi / 24), lat + dLat * math.sin(i * math.pi / 24)]
+    ];
+  }
+
+  static Map<String, double> _oran(Map<int, int> m) {
+    final t = m.values.fold<int>(0, (a, b) => a + b);
+    return {for (final e in m.entries) '${e.key}': e.value / t};
+  }
+
+  static Future<Map<String, dynamic>?> _ortuPc(double lat, double lon) => ortuPcHalka([_halka(lat, lon)]);
+
+  /// Planetary Computer'dan verilen alanın (halkalar, [boylam, enlem]) en güncel ve ilk yıl sınıf oranları.
+  static Future<Map<String, dynamic>?> ortuPcHalka(List<List<List<double>>> halkalar) async {
+    const pc = 'https://planetarycomputer.microsoft.com/api';
+    const h = {..._ua, 'Content-Type': 'application/json'};
+    final geom = {'type': 'Polygon', 'coordinates': halkalar};
+    final r = await http
+        .post(Uri.parse('$pc/stac/v1/search'),
+            headers: h, body: jsonEncode({'collections': ['io-lulc-annual-v02'], 'intersects': geom, 'limit': 100}))
+        .timeout(const Duration(seconds: 30));
+    if (r.statusCode != 200) throw Exception('Planetary Computer arama ${r.statusCode}');
+    final yilda = <int, List<String>>{};
+    for (final f in ((jsonDecode(r.body) as Map)['features'] as List? ?? const [])) {
+      final id = '${(f as Map)['id']}';
+      final y = int.tryParse(id.split('-').last);
+      if (y != null) (yilda[y] ??= []).add(id);
+    }
+    if (yilda.isEmpty) return null;
+    Future<Map<int, int>?> sayim(int yil) async {
+      final m = {for (final k in araziSinif.keys) k: 0};
+      for (final id in yilda[yil]!) {
+        final s = await http
+            .post(
+                Uri.parse('$pc/data/v1/item/statistics?collection=io-lulc-annual-v02&item=$id&assets=data&categorical=true'),
+                headers: h,
+                body: jsonEncode({'type': 'Feature', 'properties': {}, 'geometry': geom}))
+            .timeout(const Duration(seconds: 45));
+        if (s.statusCode != 200) throw Exception('Planetary Computer sayım ${s.statusCode}');
+        final st = (((jsonDecode(s.body) as Map)['properties'] as Map)['statistics'] as Map).values.first as Map;
+        final hist = st['histogram'] as List;
+        final adet = hist[0] as List, deger = hist[1] as List;
+        for (var i = 0; i < adet.length; i++) {
+          final k = (deger[i] as num).round();
+          if (m.containsKey(k)) m[k] = m[k]! + (adet[i] as num).round();
+        }
+      }
+      return m.values.fold<int>(0, (a, b) => a + b) < 1000 ? null : m;
+    }
+
+    final yillar = yilda.keys.toList()..sort();
+    final son = yillar.last, ilk = yillar.first;
+    final s = await sayim(son);
+    if (s == null) return null;
+    final i = ilk == son ? null : await sayim(ilk);
+    return {
+      'yil': son,
+      'oran': _oran(s),
+      if (i != null) ...{'ilkYil': ilk, 'ilkOran': _oran(i)},
+    };
+  }
+
+  static Future<Map<String, dynamic>?> _ortuEsri(double lat, double lon) async {
     final dLat = 3 / 111.32, dLon = 3 / (111.32 * math.cos(lat * math.pi / 180));
     final halka = [
       for (var i = 0; i <= 48; i++) [lon + dLon * math.cos(i * math.pi / 24), lat + dLat * math.sin(i * math.pi / 24)]

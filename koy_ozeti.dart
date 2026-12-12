@@ -23,6 +23,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'ilerleme.dart';
 
 import 'analiz.dart';
+import 'bolge.dart';
 import 'main.dart' show ArkaPlan;
 
 class OzetSatir {
@@ -1075,10 +1076,27 @@ out geom;
       'geometryType': 'esriGeometryPolygon',
       'pixelSize': jsonEncode({'x': 10, 'y': 10, 'spatialReference': {'wkid': 3857}}),
       if (yil != null) 'mosaicRule': jsonEncode({'where': 'Year=$yil'}),
-    }).timeout(const Duration(seconds: 40));
-    if (r.statusCode != 200) return [];
-    final h = (jsonDecode(utf8.decode(r.bodyBytes))['histograms'] as List?)?.firstOrNull;
-    final sayim = [for (final v in (h?['counts'] as List? ?? const [])) (v as num).toInt()];
+    }).timeout(const Duration(seconds: 40)).catchError((Object _) => http.Response('', 599));
+    var sayim = <int>[];
+    if (r.statusCode == 200) {
+      final h = (jsonDecode(utf8.decode(r.bodyBytes))['histograms'] as List?)?.firstOrNull;
+      sayim = [for (final v in (h?['counts'] as List? ?? const [])) (v as num).toInt()];
+    }
+    // yedek: Esri yanıt vermezse aynı veri Microsoft Planetary Computer'dan (aynı sınıf numaraları)
+    if (sayim.length < 12) {
+      try {
+        final pc = await Bolge.ortuPcHalka(halkalar);
+        final o = pc?['oran'] as Map?;
+        if (o != null) {
+          sayim = List.filled(12, 0);
+          for (final e in o.entries) {
+            final k = int.parse('${e.key}');
+            if (k < 12) sayim[k] = ((e.value as num) * 1000000).round();
+          }
+          yil = pc!['yil'] as int?;
+        }
+      } catch (_) {}
+    }
     if (sayim.length < 12) return [];
     final toplam = [for (final k in _araziSinif.keys) sayim[k]].fold<int>(0, (a, b) => a + b);
     if (toplam < 100) return [];

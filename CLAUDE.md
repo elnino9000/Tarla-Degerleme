@@ -295,4 +295,26 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
     - Havalimanı: kuş uçuşu en yakın üç yolcu havalimanının yol süresi alınır, ARAÇLA en yakını yazılır (Çorlu kuş
       uçuşu 96 km ama yolla 3 saat 51 dk'ydı). Kısa özette "ağırlıklı" iki kez yazılmaz ("tarım ağırlıklı · en çok çeltik").
     - Diri fay yazılmaz (kullanıcı isteği).
+29. **YEDEK KAYNAK KURALI (kullanıcı kuralı, Aralık 2026 — her kaynak, her yeni kaynak için):**
+    - Her bilgi en az İKİ bağımsız, çalıştığı gerçek istekle denenmiş kaynaktan sorulabilmelidir. Bir kaynak süresi
+      içinde cevap vermezse, hata ya da boş / bozuk cevap verirse sıradaki kaynağa KENDİLİĞİNDEN geçilir
+      (`yedek.dart` → `Yedek.sirayla`: her denemenin süresi sınırlı; düşen kaynak 5 dk sıranın sonuna alınır,
+      sonraki sorular önce çalışan kaynağa gider). Harita sunucuları kendi havuzunda aynı mantıkla çalışır (13. madde).
+    - Kaynak zinciri (Aralık 2026 denetimi; hepsi anahtarsız, hepsi denendi):
+      Harita: overpass.openstreetmap.fr → overpass-api.de → mail.ru → kumi → private.coffee → OpenFreeMap karoları.
+      Adres (koordinattan): Nominatim → Photon → BigDataCloud. Adres (adla): Nominatim → Photon → Open-Meteo yer adı.
+      Yükseklik: (Google anahtarı varsa) → OpenTopoData EU-DEM → SRTM → Open-Meteo → Open-Elevation.
+      Yol süresi: OSRM (project-osrm) → OSRM (openstreetmap.de) → Valhalla (openstreetmap.de).
+      Wikidata yakındaki yerler: WDQS → WDQS ana → QLever (Freiburg). Wikidata adla kayıt: WDQS → Wikidata arayüzü.
+      Arazi örtüsü (bölge ve Köy Özeti): Esri → Microsoft Planetary Computer (aynı veri, aynı sınıf numaraları).
+      Uydu: Esri → Google. Harita görüntüsü: OpenStreetMap → OSM Fransa. Nüfus: TÜİK → nufusu.com + Wikidata.
+      İklim: Open-Meteo → NASA POWER. Haberler: Google → Bing.
+    - Resmi tek kaynaklar (Tapu Kadastro, MEB, Türk Patent, Bakanlık plan servisi, DHMİ listesi) aynı bilgiyi veren
+      başka resmî kaynak olmadığı için yedeksizdir: cevap vermezse o satır yazılmaz (3. madde), uydurulmaz.
+      Geçmiş uydu fotoğrafının (Esri Wayback) da başka kaynağı yoktur.
+    - Denetim: `.github/kaynak_denetimi.py` her gün (Kaynak denetimi çalışması) bütün kaynakları gerçek istekle
+      dener; bir bilgide çalışan kaynak 2'nin altına düşerse çalışma başarısız olur ve GitHub e-postayla bildirir →
+      yeni çalışan yedek bulunup eklenir. Yeni yedeklerin cevabını uygulamanın doğru okuduğu her sürümde
+      `kontrol_test.dart` ("Kaynak yedekleri") sınavında denetlenir. Yeni kaynak eklenirken yedeği de eklenir,
+      denetim betiğine de yazılır.
 
