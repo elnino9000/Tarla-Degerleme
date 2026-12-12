@@ -222,18 +222,6 @@ class Bolge {
         if ((f['attributes']?['Year'] as num?) != null) (f['attributes']['Year'] as num).toInt()
     ]..sort();
     if (yillar.isEmpty) return null;
-    // uydu arazi haritası servisi geçici hata verirse bir kez daha sorulur
-    Future<Map<int, int>?> sayim(int yil) async {
-      for (var deneme = 0; deneme < 2; deneme++) {
-        try {
-          final m = await sayimTek(yil);
-          if (m != null) return m;
-        } catch (_) {}
-        await Future.delayed(const Duration(seconds: 3));
-      }
-      return null;
-    }
-
     Future<Map<int, int>?> sayimTek(int yil) async {
       final r = await http.post(Uri.parse('$_arazi10m/computeHistograms'), headers: _ua, body: {
         'f': 'json',
@@ -249,6 +237,19 @@ class Bolge {
       final m = {for (final k in araziSinif.keys) k: c[k]};
       return m.values.fold<int>(0, (a, b) => a + b) < 1000 ? null : m;
     }
+
+    // uydu arazi haritası servisi geçici hata verirse bir kez daha sorulur
+    Future<Map<int, int>?> sayim(int yil) async {
+      for (var deneme = 0; deneme < 2; deneme++) {
+        try {
+          final m = await sayimTek(yil);
+          if (m != null) return m;
+        } catch (_) {}
+        await Future.delayed(const Duration(seconds: 3));
+      }
+      return null;
+    }
+
 
     final son = yillar.last, ilk = yillar.first;
     final sonuclar = await Future.wait([sayim(son), if (ilk != son) sayim(ilk)]);
