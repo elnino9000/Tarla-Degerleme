@@ -236,6 +236,10 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
     - Hizmetler ve tesisler: OpenStreetMap + Overture (Meta / Microsoft / Foursquare) + Wikidata (15 km) + (anahtar
       varsa) Google Haritalar HER ZAMAN birlikte sorulur. Bir yer, başka bir kaynakta aynı türle 300 m içinde (geniş alanlar 1,5 km) ya da ortak
       özel adla 1 km içinde çıkmazsa yazılmaz. İkiden az kaynak yanıt verirse sonuç eksik sayılır, yeniden sorulur.
+    - Okul: en güvenilir kaynak MEB okul listesi (meb.gov.tr okullar, il plaka koduyla adla arama): okulun adı
+      ve türü (ilkokul / ortaokul / lise / anaokulu...) bu ilin listesinde tutarsa başka kaynak beklenmez.
+      Sağlık tesisi ve eczane için anahtarsız açık resmi liste bulunamadı (TİTCK eczane sorgusu e-Devlet girişli
+      ve yalnızca nöbetçileri gösteriyor); bunlar iki bağımsız kaynak kuralına bağlı.
     - Konum: havalimanı = harita + DHMİ; tarihi yer = harita + Wikidata (konumu 5 km içinde); plaj, iskele, OSB,
       otoyol giriş-çıkışı = harita + Wikidata (3 km içinde ortak özel sözcüklü kayıt; anahtar varsa Google ad araması da).
       Doğrulanmayan yazılmaz.

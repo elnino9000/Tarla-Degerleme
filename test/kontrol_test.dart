@@ -107,6 +107,23 @@ void main() {
     });
   });
 
+  group('Resmi kaynaklar (internet)', () {
+    test('MEB okul listesi: var olan okul bulunur, türü farklı olan bulunmaz', () async {
+      final var1 = await Analiz.mebOkulVarDene('Ordu', 'Fatih Meydan Ortaokulu');
+      if (!var1) {
+        // MEB sitesi yanıt vermediyse sınav atlanır (internet sorunu, uygulama hatası değil)
+        final yine = await Analiz.mebOkulVarDene('Aydın', 'Akçakonak İlkokulu');
+        if (!yine) {
+          markTestSkipped('MEB okul listesi yanıt vermedi');
+          return;
+        }
+      }
+      expect(var1, isTrue);
+      expect(await Analiz.mebOkulVarDene('Ordu', 'Fatih Meydan Lisesi'), isFalse);
+      expect(await Analiz.mebOkulVarDene('Ordu', 'Uydurma Kuşkonmaz İlkokulu'), isFalse);
+    });
+  });
+
   // ================================================================ 2) gerçek parseller (internetle, ön bakış)
   for (final (il, ilce, mah, ada, no) in parseller) {
     test('$mah ($ilce / $il) $ada/$no', () async {

@@ -769,7 +769,7 @@ class Analiz {
       hata('Bölgedeki projeler (OpenStreetMap) alınamadı: $e');
       return <String, dynamic>{'hata': true};
     });
-    final fOnemli = olc('onemliYerler', _onemliYerler(lat0, lon0, googleAnahtar)).then<List<Map<String, dynamic>>?>((v) => v,
+    final fOnemli = olc('onemliYerler', _onemliYerler(lat0, lon0, googleAnahtar, ilAd)).then<List<Map<String, dynamic>>?>((v) => v,
         onError: (Object e) {
       hata('Yakındaki hizmet ve tesisler (OpenStreetMap) alınamadı: $e');
       return null;
@@ -4085,6 +4085,7 @@ out geom($bb) qt;
   static (String, String)? hizmetDuzeltDene((String, String)? g, Map t) => _hizmetDuzelt(g, t);
   static Future<Map<String, dynamic>?> ilceNufusIkinciDene(String il, String ilce) => _ilceNufusIkinci(il, ilce);
   static Future<Map<String, dynamic>?> ilceNufusTuikDene(String il, String ilce) => _ilceNufusTuik(il, ilce);
+  static Future<bool> mebOkulVarDene(String il, String ad) => _mebOkulVar(il, ad);
   static bool yolcuHavalimaniMi(String icao) => _yolcuHavalimani.contains(icao.trim().toUpperCase());
   static bool nufusTutarDene(Map? ana, List<Map?> digerleri) => _nufusTutar(ana, digerleri);
 
@@ -4174,7 +4175,63 @@ out geom($bb) qt;
     return null;
   }
 
-  static Future<List<Map<String, dynamic>>> _onemliYerler(double lat, double lon, [String? googleAnahtar]) async {
+  /// İl plaka kodları (MEB okul listesi sorgusu için).
+  static const _plakaIller = [
+    'adana', 'adıyaman', 'afyonkarahisar', 'ağrı', 'amasya', 'ankara', 'antalya', 'artvin', 'aydın', 'balıkesir',
+    'bilecik', 'bingöl', 'bitlis', 'bolu', 'burdur', 'bursa', 'çanakkale', 'çankırı', 'çorum', 'denizli',
+    'diyarbakır', 'edirne', 'elazığ', 'erzincan', 'erzurum', 'eskişehir', 'gaziantep', 'giresun', 'gümüşhane',
+    'hakkari', 'hatay', 'ısparta', 'mersin', 'istanbul', 'izmir', 'kars', 'kastamonu', 'kayseri', 'kırklareli',
+    'kırşehir', 'kocaeli', 'konya', 'kütahya', 'malatya', 'manisa', 'kahramanmaraş', 'mardin', 'muğla', 'muş',
+    'nevşehir', 'niğde', 'ordu', 'rize', 'sakarya', 'samsun', 'siirt', 'sinop', 'sivas', 'tekirdağ', 'tokat',
+    'trabzon', 'tunceli', 'şanlıurfa', 'uşak', 'van', 'yozgat', 'zonguldak', 'aksaray', 'bayburt', 'karaman',
+    'kırıkkale', 'batman', 'şırnak', 'bartın', 'ardahan', 'ığdır', 'yalova', 'karabük', 'kilis', 'osmaniye', 'düzce',
+  ];
+
+  /// EN GÜVENİLİR KAYNAK (okul): Milli Eğitim Bakanlığı'nın okul listesi. Okul adı bu ilin MEB listesinde aynı
+  /// adla (ve aynı okul türüyle) kayıtlıysa doğrulanmış sayılır; başka kaynak beklenmez.
+  static Future<bool> _mebOkulVar(String ilAd, String okulAd) async {
+    final plaka = _plakaIller.indexOf(trKucuk(ilAd).replaceAll('i̇', 'i')) + 1;
+    final sl = _plakaIller.map(_slug).toList().indexOf(_slug(ilAd)) + 1;
+    final il = plaka > 0 ? plaka : sl;
+    if (il <= 0) return false;
+    const tur = ['anaokulu', 'ilkokulu', 'ortaokulu', 'lisesi', 'ilköğretim', 'imam hatip', 'meslek'];
+    String sade(String x) => trKucuk(x).replaceAll(RegExp(r'[^a-zçğıöşüâîû0-9 ]'), ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
+    final aranan = sade(okulAd);
+    final kelimeler = aranan.split(' ').where((w) => w.length >= 3).toSet();
+    if (kelimeler.isEmpty) return false;
+    final d = <String, String>{
+      'draw': '1', 'start': '0', 'length': '25', 'search[value]': okulAd, 'search[regex]': 'false',
+      'order[0][column]': '0', 'order[0][dir]': 'asc', 'il': '$il', 'ilce': '0',
+    };
+    for (var i = 0; i < 3; i++) {
+      d['columns[$i][data]'] = 'OKUL_ADI';
+      d['columns[$i][searchable]'] = 'true';
+      d['columns[$i][orderable]'] = 'true';
+    }
+    try {
+      final r = await http.post(Uri.parse('https://www.meb.gov.tr/baglantilar/okullar/okullar_ajax.php'),
+          headers: const {
+            'User-Agent': 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124 Mobile Safari/537.36',
+            'X-Requested-With': 'XMLHttpRequest',
+            'Referer': 'https://www.meb.gov.tr/baglantilar/okullar/index.php',
+          },
+          body: d).timeout(const Duration(seconds: 15));
+      if (r.statusCode != 200) return false;
+      for (final o in ((jsonDecode(utf8.decode(r.bodyBytes)) as Map)['data'] as List? ?? const [])) {
+        // "ORDU - ÜNYE - Fatih Meydan Ortaokulu" → okul adı kısmı
+        final ad = sade('${(o as Map)['OKUL_ADI'] ?? ''}'.split(' - ').last);
+        final adK = ad.split(' ').toSet();
+        if (!kelimeler.every(adK.contains)) continue;
+        // okul türü tutmalı (ilkokul ≠ ortaokul)
+        if (tur.any((t) => aranan.contains(t) != ad.contains(t))) continue;
+        return true;
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  static Future<List<Map<String, dynamic>>> _onemliYerler(double lat, double lon,
+      [String? googleAnahtar, String? ilAd]) async {
     final a = '${lat.toStringAsFixed(6)},${lon.toStringAsFixed(6)}';
     // iki hafif sorgu, aynı anda (ada göre arama yapılmaz: sunucuyu çok yoruyor)
     // harita sunucusu yoğunken bu sorgular 1 dakikayı bulabiliyor: süre dolarsa bir kez daha denenir
@@ -4433,6 +4490,23 @@ out center qt;
       for (final x in adaylar)
         if (x.$1['power'] == 'plant' && x.$2.$2 != 'Enerji santrali' && x.$2.$2 != 'Trafo merkezi') (x.$3, x.$4)
     ];
+    // EN GÜVENİLİR KAYNAK (MEB): başka kaynakta bulunamayan okullar adıyla MEB okul listesinde aranır (en yakın 6)
+    if (ilAd != null && ilAd.isNotEmpty) {
+      final okullar = [
+        for (var i = 0; i < adaylar.length; i++)
+          if (!dogrulandi.contains(i) && adaylar[i].$2.$2 == 'Okul' &&
+              '${adaylar[i].$1['name:tr'] ?? adaylar[i].$1['name'] ?? ''}'.trim().isNotEmpty)
+            i
+      ]..sort((x, y) => _kmArasi(lat, lon, adaylar[x].$3, adaylar[x].$4)
+          .compareTo(_kmArasi(lat, lon, adaylar[y].$3, adaylar[y].$4)));
+      final sonuc = await Future.wait([
+        for (final i in okullar.take(6))
+          _mebOkulVar(ilAd, '${adaylar[i].$1['name:tr'] ?? adaylar[i].$1['name']}').catchError((Object _) => false),
+      ]);
+      for (var k = 0; k < sonuc.length; k++) {
+        if (sonuc[k]) dogrulandi.add(okullar[k]);
+      }
+    }
     final enYakin = <String, Map<String, dynamic>>{};
     for (var i = 0; i < adaylar.length; i++) {
       if (!dogrulandi.contains(i)) continue;
