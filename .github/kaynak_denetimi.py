@@ -24,7 +24,14 @@ for s in ['https://overpass.openstreetmap.fr/api/interpreter', 'https://overpass
           'https://maps.mail.ru/osm/tools/overpass/api/interpreter', 'https://overpass.kumi.systems/api/interpreter',
           'https://overpass.private.coffee/api/interpreter']:
     dene('Harita (Overpass)', s.split('/')[2], lambda s=s: int(J(iste(s, {'data': oq}))['elements'][0]['tags']['total']) > 0)
-dene('Harita karoları (yedek)', 'OpenFreeMap', lambda: 'tiles' in J(iste('https://tiles.openfreemap.org/planet')), tek=True)
+# Harita sunucuları hepsi düşerse uygulama aynı OpenStreetMap verisini OpenFreeMap vektör karolarından okur (yedek)
+dene('Harita (Overpass)', 'OpenFreeMap karoları (yedek)', lambda: 'tiles' in J(iste('https://tiles.openfreemap.org/planet')))
+# overpass-api.de GitHub sunucularının adresini kalıcı engelliyor (telefondan çalışır): burada sayılmaz, not düşülür
+try:
+    if b'banned' in iste('https://overpass-api.de/api/status', timeout=15):
+        print('NOT overpass-api.de bu denetim sunucusunu (GitHub) engelliyor; telefonlardan çalışır, burada sayılamadı.')
+except Exception:
+    pass
 dene('Adres (koordinattan)', 'Nominatim', lambda: 'address' in J(iste(f'https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=14&lat={LAT}&lon={LON}')))
 dene('Adres (koordinattan)', 'Photon', lambda: len(J(iste('https://photon.komoot.io/reverse?lat=40.3519&lon=27.9706&limit=1'))['features']) > 0)
 dene('Adres (koordinattan)', 'BigDataCloud', lambda: len(J(iste(f'https://api.bigdatacloud.net/data/reverse-geocode-client?latitude={LAT}&longitude={LON}&localityLanguage=tr'))['localityInfo']['administrative']) > 2)
