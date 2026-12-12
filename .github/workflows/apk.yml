@@ -38,8 +38,8 @@ jobs:
         run: |
           gh release delete sinav-hatasi --yes --cleanup-tag || true
           gh release create sinav-hatasi sinav.log --target "$GITHUB_SHA" --title "Sınav hatası" --notes "Kontrol sınavı düştü; sürüm yayımlanmadı" --prerelease
+  # derleme sınavlarla AYNI ANDA yapılır (beklemeyi kısaltır); yayın ikisi de bitince ve sınav geçtiyse yapılır
   build:
-    needs: kontrol
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -149,11 +149,19 @@ jobs:
         with:
           name: tarla-analiz-apk
           path: build/app/outputs/flutter-apk/app-release.apk
+  yayinla:
+    needs: [kontrol, build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: tarla-analiz-apk
       - name: Son surum olarak yayinla
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          cp build/app/outputs/flutter-apk/app-release.apk tarla-analiz.apk
+          cp app-release.apk tarla-analiz.apk
           gh release delete son-surum --yes --cleanup-tag || true
           gh release create son-surum tarla-analiz.apk \
             --target "$GITHUB_SHA" \
