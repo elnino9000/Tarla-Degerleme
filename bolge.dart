@@ -270,6 +270,7 @@ class Bolge {
     return {
       'yil': son,
       'oran': _oran(s),
+      'karaDonum': s.values.fold<int>(0, (a, b) => a + b) * 100 / 1000, // 10 m piksel = 100 m²
       if (i != null) ...{'ilkYil': ilk, 'ilkOran': _oran(i)},
     };
   }
@@ -335,6 +336,7 @@ class Bolge {
     return {
       'yil': son,
       'oran': oran(s),
+      'karaDonum': s.values.fold<int>(0, (a, b) => a + b) * 100 * math.pow(math.cos(lat * math.pi / 180), 2) / 1000, // Web Mercator 10 m piksel
       if (sonuclar.length > 1 && sonuclar[1] != null) ...{'ilkYil': ilk, 'ilkOran': oran(sonuclar[1]!)},
     };
   }
@@ -439,6 +441,143 @@ out tags geom qt;
     // fabrika kayıtları sanayi satırına eklenir (aynı satır)
     m['sanayi'] = (m['sanayi'] ?? 0) + (m.remove('fabrika') ?? 0);
     return m;
+  }
+
+  // ------------------------------------------------ okunur özet (kullanıcı: yüzdeler anlaşılmıyor, bölgenin özeti olsun)
+  // Yüzde yerine "her 10 dönümün 7'si tarla", değişim için dönüm yazılır. Rakamlar ölçümün kendisidir (1. madde).
+  static const _sinifCumle = {
+    5: 'tarla',
+    2: 'ağaçlık (orman, zeytinlik, meyve bahçesi)',
+    11: 'çayır, mera, çalılık',
+    7: 'yerleşim ve yol',
+    8: 'kayalık, çıplak toprak',
+    4: 'sulak alan, saz',
+    9: 'kar, buz',
+  };
+  static const _sekilCumle = {
+    'Ova / düzlük': 'Düz, ova bir bölge',
+    'Hafif engebeli': 'Hafif engebeli bir bölge',
+    'Tepelik, engebeli': 'Tepelik, engebeli bir bölge',
+    'Dağlık': 'Dağlık bir bölge',
+    'Sarp dağlık': 'Sarp, dağlık bir bölge',
+    'Yüksek ova / plato': 'Yüksekte, düz bir bölge (plato)',
+  };
+  static const _yerCumle = {
+    'çevresine göre yüksekte (sırt / tepe)': 'sırtta / tepede',
+    'çevresine göre alçakta (vadi / ova tabanı)': 'vadi / ova tabanında',
+    'yamaçta': 'yamaçta',
+  };
+
+  static String _ek(int n) => const {1: "'i", 2: "'si", 3: "'ü", 4: "'ü", 5: "'i", 6: "'sı", 7: "'si", 8: "'i", 9: "'u", 10: "'u"}[n]!;
+
+  static String _sayi(num v) {
+    final t = v.round().toString();
+    final b = StringBuffer();
+    for (var i = 0; i < t.length; i++) {
+      if (i > 0 && (t.length - i) % 3 == 0) b.write('.');
+      b.write(t[i]);
+    }
+    return b.toString();
+  }
+
+  /// Oranları 10 dönüme böler (en büyük kalanlar yöntemi; toplam 10). Sıfır payı olanlar düşer.
+  static List<(String, int)> onda(List<(String, double)> oranlar) {
+    final t = oranlar.fold<double>(0, (a, e) => a + e.$2);
+    if (t <= 0) return const [];
+    final ham = [for (final e in oranlar) (e.$1, e.$2 / t * 10)];
+    final tam = [for (final e in ham) e.$2.floor()];
+    var kalan = 10 - tam.fold<int>(0, (a, b) => a + b);
+    final sira = List.generate(ham.length, (i) => i)..sort((a, b) => (ham[b].$2 - tam[b]).compareTo(ham[a].$2 - tam[a]));
+    for (final i in sira) {
+      if (kalan <= 0) break;
+      tam[i]++;
+      kalan--;
+    }
+    final l = [for (var i = 0; i < ham.length; i++) if (tam[i] > 0) (ham[i].$1, tam[i])]
+      ..sort((a, b) => b.$2.compareTo(a.$2));
+    return l;
+  }
+
+  static String _ondaCumle(List<(String, int)> l) {
+    if (l.length == 1) return 'neredeyse tamamı ${l.first.$1}';
+    return 'her 10 dönümünün ${[for (final e in l) '${e.$2}${_ek(e.$2)} ${e.$1}'].join(', ')}';
+  }
+
+  // yıl ekleri: 2017'den / 2019'dan / 2024'ten; 2025'e / 2026'ya / 2030'a
+  static String yilDen(int y) {
+    final b = y % 10, o = (y ~/ 10) % 10;
+    if (b == 0) return o == 2 || o == 5 || o == 7 || o == 8 ? "$y'den" : "$y'dan";
+    return "$y'${const {1: 'den', 2: 'den', 3: 'ten', 4: 'ten', 5: 'ten', 6: 'dan', 7: 'den', 8: 'den', 9: 'dan'}[b]}";
+  }
+
+  static String yilE(int y) {
+    final b = y % 10, o = (y ~/ 10) % 10;
+    if (b == 0) return o == 2 || o == 5 || o == 7 || o == 8 ? "$y'ye" : "$y'a";
+    return "$y'${const {1: 'e', 2: 'ye', 3: 'e', 4: 'e', 5: 'e', 6: 'ya', 7: 'ye', 8: 'e', 9: 'a'}[b]}";
+  }
+
+  /// Bölge satırları: (başlık, cümle, tür). Tür ekranda simge seçimi içindir.
+  static List<(String, String, String)> cumleler(Map b) {
+    final l = <(String, String, String)>[];
+    final sk = b['sekil'] as Map?;
+    if (sk != null) {
+      final mn = (sk['min'] as num).round(), mx = (sk['max'] as num).round();
+      final yer = _yerCumle[sk['yer']];
+      l.add((
+        'Arazi',
+        '${_sekilCumle[sk['tur']] ?? '${sk['tur']} bir bölge'}. 3 km çevrede yükseklik '
+            '${mn <= 0 ? 'deniz seviyesinden' : '${_sayi(mn)} metreden'} ${_sayi(mx)} metreye çıkıyor; '
+            'parsel ${_sayi(sk['parsel'] as num)} metrede${yer == null ? '' : ', $yer'}.',
+        'sekil'
+      ));
+    }
+    for (final m in (b['manzara'] as List? ?? const [])) {
+      if (m is! Map) continue;
+      l.add(('Manzara', m['deniz'] == true ? 'Parselden deniz görünüyor.' : 'Parselden ${m['ad']} görünüyor.', 'manzara'));
+    }
+    final o = b['ortu'] as Map?;
+    if (o != null && o['oran'] is Map) {
+      final oran = (o['oran'] as Map).map((k, v) => MapEntry(int.parse('$k'), (v as num).toDouble()));
+      final pay = onda([for (final e in oran.entries) if (_sinifCumle[e.key] != null) (_sinifCumle[e.key]!, e.value)]);
+      if (pay.isNotEmpty) {
+        final az = (oran[7] ?? 0) < 0.05 ? ' Yerleşim çok az.' : '';
+        l.add(('Çevredeki arazi', 'Çevredeki (3 km) arazinin ${_ondaCumle(pay)}.$az', 'ortu'));
+      }
+      final d = degisim(o);
+      if (d.isNotEmpty) {
+        final alan = (o['karaDonum'] as num?)?.toDouble() ?? 28274;
+        final parca = [
+          for (final e in d)
+            '${_sinifCumle[e.$1]} yaklaşık ${_sayi(((e.$3 - e.$2).abs() * alan / 100).round() * 100)} dönüm '
+                '${e.$3 > e.$2 ? 'arttı' : 'azaldı'}'
+        ];
+        l.add(('Değişim', '${yilDen((o['ilkYil'] as num).toInt())} ${yilE((o['yil'] as num).toInt())} 3 km çevrede ${parca.join('; ')}.', 'degisim'));
+      }
+    }
+    final ur = b['urunler'] as List?;
+    if (ur != null && ur.isNotEmpty) {
+      final pay = onda([for (final u in ur) if (u is List) (trKucuk('${u[0]}'), (u[1] as num).toDouble())]);
+      if (pay.isNotEmpty) {
+        l.add(('Ekili / dikili ürün', 'Haritada türü kayıtlı bahçe ve tarlaların (5 km) ${_ondaCumle(pay)}.', 'urun'));
+      }
+    }
+    final g = b['gecim'] as Map?;
+    if (g != null) {
+      const ad = {
+        'konaklama': 'konaklama yeri (otel, pansiyon, kamp)',
+        'sanayi': 'sanayi alanı / fabrika',
+        'ocak': 'maden / taş ocağı',
+        'ruzgar': 'rüzgâr türbini',
+        'gunes': 'güneş santrali',
+        'sera': 'sera alanı',
+      };
+      final parca = [
+        for (final e in ad.entries)
+          if (((g[e.key] as num?) ?? 0) > 0) '${_sayi(g[e.key] as num)} ${e.value}'
+      ];
+      if (parca.isNotEmpty) l.add(('10 km içinde', '${parca.join(', ')} kayıtlı.', 'gecim'));
+    }
+    return l;
   }
 
   // ------------------------------------------------ tek satırlık özet (sabit eşikler, kullanıcı isteği)

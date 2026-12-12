@@ -2464,6 +2464,18 @@ class Analiz {
       .replaceAllMapped(RegExp(r'&#(\d+);'), (m) => String.fromCharCode(int.parse(m.group(1)!)));
 
   /// İki yer adı aynı mı: büyük/küçük harf, Türkçe harf, boşluk / tire ve "köyü / mahallesi" eki farkı sayılmaz.
+  /// Tapudaki köy adının haritadaki / haberlerdeki öbür yazılışı ("Musakça" → "Misakça"): parselin noktasının
+  /// adresinde tapudaki addan TEK harf farklı bir köy / mahalle adı varsa o döner (yoksa null). Köy Özeti metin
+  /// kaynaklarını (haber, Vikipedi, duyuru) iki adla da arar.
+  static Future<String?> koyAdVaryanti(double lat, double lon, String mahalleAd) async {
+    final adres = await _adresGeri(lat, lon, 14);
+    for (final alan in const ['village', 'hamlet', 'suburb', 'quarter', 'neighbourhood', 'town']) {
+      final a = '${adres?[alan] ?? ''}'.trim();
+      if (a.isNotEmpty && birHarfFarkli(a, mahalleAd)) return a;
+    }
+    return null;
+  }
+
   /// İki yer adı (boşluk, Türkçe harf, "köyü / mahallesi" farkı sayılmadan) tam olarak bir harf farklı mı
   /// (bir harf değişmiş, eklenmiş ya da düşmüş). Kısa adlarda (5 harften az) kullanılmaz.
   static bool birHarfFarkli(String a, String b) {

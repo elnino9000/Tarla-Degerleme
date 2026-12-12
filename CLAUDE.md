@@ -281,6 +281,10 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
     - **Diri fay yazılmaz** (kullanıcı: istemiyor; Musakça kontrolü, Aralık 2026).
     - Kısaca: en az iki ölçümden: şekil · baskın örtü (≥%40) · baskın ürün (≥%50) · konaklama ≥50 "turizmi yoğun" ·
       sanayi ≥15 · sera ≥50 · yerleşim artışı · deniz manzarası.
+    - YAZIM (kullanıcı: yüzdeler anlaşılmıyor, bölgenin özeti olsun): satırlar cümledir; yüzde yazılmaz. Örtü ve
+      ürün "her 10 dönümün 7'si tarla, 2'si ağaçlık" diye (toplam 10), değişim dönümle ("yerleşim yaklaşık 400 dönüm
+      arttı"), yükseklik "3 km çevrede yükseklik deniz seviyesinden 261 metreye çıkıyor; parsel 75 metrede, yamaçta".
+      Yerleşim payı %5'in altındaysa "Yerleşim çok az." (`Bolge.cumleler`).
     - "İmar gelecek" gibi tahmin yazılmaz; resmi statü (turizm merkezi, büyük ova vb.) açık kaynağı bulunmadığı için yok.
       Deprem / fay bilgisi yoktur.
 28. **Musakça (Bandırma / Balıkesir) kontrolünden çıkan dersler:**
@@ -295,6 +299,8 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
     - Havalimanı: kuş uçuşu en yakın üç yolcu havalimanının yol süresi alınır, ARAÇLA en yakını yazılır (Çorlu kuş
       uçuşu 96 km ama yolla 3 saat 51 dk'ydı). Kısa özette "ağırlıklı" iki kez yazılmaz ("tarım ağırlıklı · en çok çeltik").
     - Diri fay yazılmaz (kullanıcı isteği).
+    - Köy Özeti metin kaynakları (haber, Vikipedi, resmi duyuru, köken) köyün adresteki tek harf farklı yazılışıyla
+      da aranır, daha çok sonuç veren ad kullanılır (karides çiftliği haberleri "Misakça" adıyla çıkıyordu).
 29. **YEDEK KAYNAK KURALI (kullanıcı kuralı, Aralık 2026 — her kaynak, her yeni kaynak için):**
     - Her bilgi en az İKİ bağımsız, çalıştığı gerçek istekle denenmiş kaynaktan sorulabilmelidir. Bir kaynak süresi
       içinde cevap vermezse, hata ya da boş / bozuk cevap verirse sıradaki kaynağa KENDİLİĞİNDEN geçilir

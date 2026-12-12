@@ -208,25 +208,40 @@ class KoyOzeti {
       }();
       // her kaynak en çok 3 dk beklenir (analizden gelecek bilgiyi bekleme süresi buna dahil değil)
       Future<List<OzetKart>> sinir(Future<List<OzetKart>> f) => f.timeout(const Duration(minutes: 3));
+      // Musakça kontrolü: tapuda "Musakça", haberlerde ve haritada "Misakça" (karides çiftliği haberleri bulunamıyordu).
+      // Adreste tek harf farklı yazılış varsa metin kaynakları iki adla da sorulur; daha çok sonuç veren ad kullanılır.
+      final varyantF = Analiz.koyAdVaryanti(lat, lon, koyAd)
+          .timeout(const Duration(seconds: 40))
+          .then<String?>((v) => v, onError: (Object _) => null);
+      Future<List<OzetKart>> ikiAdla(Future<List<OzetKart>> Function(String koy, String koyAd) f) async {
+        final v = await varyantF;
+        if (v == null) return f(koy, koyAd);
+        final r = await Future.wait([
+          f(koy, koyAd).then<List<OzetKart>>((x) => x, onError: (Object _) => <OzetKart>[]),
+          f(v, adSade(v)).then<List<OzetKart>>((x) => x, onError: (Object _) => <OzetKart>[]),
+        ]);
+        return r[1].length > r[0].length ? r[1] : r[0];
+      }
+
       // bildirimde hangi kaynakların beklendiği yazılır (takılan kaynak görünsün)
       const kaynakAdlari = [
         'Vikipedi', 'Coğrafi işaret', 'Çevredeki doğa', 'Büyük tesisler', 'Haberler', 'Resmi duyurular', 'Bahçeler',
         'Baraj doluluğu', 'İklim', 'Köken', 'Köyde ne var', 'Arazi',
       ];
       final kaynaklar = <Future<List<OzetKart>> Function()>[
-        () => sinir(_vikipedi(il, ilce, koy, koyAd, lat, lon)),
+        () => sinir(ikiAdla((k, ka) => _vikipedi(il, ilce, k, ka, lat, lon))),
         () => sinir(_cografiIsaret(il, ilce, koyAd)),
         () => sinir(_cevre(lat, lon)),
         () => sinir(_buyukTesisler(lat, lon)),
-        () => sinir(_haberler(il, ilce, koy, koyAd, lat, lon)),
-        () => sinir(_resmiDuyurular(il, ilce, koy, koyAd, lat, lon)),
+        () => sinir(ikiAdla((k, ka) => _haberler(il, ilce, k, ka, lat, lon))),
+        () => sinir(ikiAdla((k, ka) => _resmiDuyurular(il, ilce, k, ka, lat, lon))),
         () => sinir(_bahceler(lat, lon)),
         () async {
           await gF;
           return sinir(_barajDoluluk(bj ?? const []));
         },
         () => sinir(_iklimKarti(koy, lat, lon)),
-        () => sinir(_kokenAra(il, ilce, koy, koyAd, lat, lon)),
+        () => sinir(ikiAdla((k, ka) => _kokenAra(il, ilce, k, ka, lat, lon))),
         () async {
           await gF;
           return sinir(_koydeNeVar(kla ?? lat, klo ?? lon));

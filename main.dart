@@ -2247,68 +2247,24 @@ class Bilgi {
 
 const _nufusBolumu = '§nüfus';
 
-String _yuzdeYaz(num v) => '%${(v * 100).round()}';
-
-/// Bölge: parselin bulunduğu yeri tanıtan ölçümler (bolge.dart). Gelmeyen parça yazılmaz.
+/// Bölge: parselin bulunduğu yeri tanıtan okunur özet (bolge.dart). Gelmeyen parça yazılmaz.
 List<Bilgi> bolgeSatirlari(Map? b) {
   if (b == null) return const [];
   const bb = 'Bölge';
-  final l = <Bilgi>[];
-  if (b['baslik'] != null) {
-    l.add(Bilgi(bb, Icons.travel_explore_rounded, kYesil, 'Kısaca', '${b['baslik']}', degerRenk: kYesil));
-  }
-  final sk = b['sekil'] as Map?;
-  if (sk != null) {
-    l.add(Bilgi(bb, Icons.terrain_rounded, kKehribar, 'Arazi şekli',
-        '${sk['tur']} · 3 km içinde rakım ${sayi(sk['min'] as num)}–${sayi(sk['max'] as num)} m'));
-    l.add(Bilgi(bb, Icons.height_rounded, kKehribar, 'Parselin rakımı',
-        '${sayi(sk['parsel'] as num)} m${sk['yer'] == null ? '' : ' · ${sk['yer']}'}'));
-  }
-  for (final m in (b['manzara'] as List? ?? const [])) {
-    if (m is! Map) continue;
-    l.add(Bilgi(bb, Icons.visibility_rounded, kMavi, 'Manzara',
-        m['deniz'] == true
-            ? 'parselden deniz görünüyor (arazi engeli yok)'
-            : 'parselden ${suAdiDuzelt('${m['ad']}')} görünüyor (arazi engeli yok)'));
-  }
-  final o = b['ortu'] as Map?;
-  if (o != null && o['oran'] is Map) {
-    final oran = (o['oran'] as Map).map((k, v) => MapEntry(int.parse('$k'), (v as num).toDouble()));
-    final sira = oran.entries.where((e) => e.value >= 0.005).toList()..sort((x, y) => y.value.compareTo(x.value));
-    for (var i = 0; i < sira.length; i++) {
-      l.add(Bilgi(bb, Icons.forest_rounded, const Color(0xFF9DB35A),
-          '${i == 0 ? 'Arazi örtüsü (3 km, ${o['yil']})' : 'Örtü'}: ${Bolge.araziSinif[sira[i].key]}',
-          _yuzdeYaz(sira[i].value)));
-    }
-    final d = Bolge.degisim(o);
-    for (var i = 0; i < d.length; i++) {
-      final artis = d[i].$3 > d[i].$2;
-      l.add(Bilgi(bb, artis ? Icons.trending_up_rounded : Icons.trending_down_rounded, kMor,
-          '${i == 0 ? 'Değişim (${o['ilkYil']} → ${o['yil']})' : 'Değişim'}: ${Bolge.araziSinif[d[i].$1]}',
-          '${_yuzdeYaz(d[i].$2)} → ${_yuzdeYaz(d[i].$3)}'));
-    }
-  }
-  final ur = b['urunler'] as List?;
-  if (ur != null) {
-    var i = 0;
-    for (final u in ur.take(8)) {
-      if (u is! List || (u[1] as num) < 0.005) continue;
-      l.add(Bilgi(bb, Icons.eco_rounded, kYesil, '${i == 0 ? 'Bahçe ve ürünler (5 km)' : 'Ürün'}: ${u[0]}',
-          _yuzdeYaz(u[1] as num)));
-      i++;
-    }
-  }
-  final g = b['gecim'] as Map?;
-  if (g != null) {
-    var i = 0;
-    for (final t in Bolge.gecimTurleri) {
-      final n = (g[t.$1] as num?)?.toInt() ?? 0;
-      if (t.$2.isEmpty || n <= 0) continue;
-      l.add(Bilgi(bb, Icons.insights_rounded, kSoluk, '${i == 0 ? '10 km içinde' : '10 km'}: ${t.$2}', '${sayi(n)} kayıt'));
-      i++;
-    }
-  }
-  return l;
+  const simge = {
+    'sekil': (Icons.terrain_rounded, kKehribar),
+    'manzara': (Icons.visibility_rounded, kMavi),
+    'ortu': (Icons.forest_rounded, Color(0xFF9DB35A)),
+    'degisim': (Icons.update_rounded, kMor),
+    'urun': (Icons.eco_rounded, kYesil),
+    'gecim': (Icons.insights_rounded, kSoluk),
+  };
+  return [
+    if (b['baslik'] != null)
+      Bilgi(bb, Icons.travel_explore_rounded, kYesil, 'Kısaca', '${b['baslik']}', degerRenk: kYesil),
+    for (final c in Bolge.cumleler(b))
+      Bilgi(bb, simge[c.$3]?.$1 ?? Icons.place_rounded, simge[c.$3]?.$2 ?? kSoluk, c.$1, c.$2),
+  ];
 }
 
 String _kmYaz(dynamic v) {

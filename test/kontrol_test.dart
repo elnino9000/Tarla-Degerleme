@@ -128,6 +128,32 @@ void main() {
       });
       expect(d.map((e) => e.$1), [7]);
     });
+    test('bölge cümlelerle anlatılır: yüzde yok, "her 10 dönümün 7\'si tarla"', () {
+      final c = Bolge.cumleler({
+        'sekil': {'tur': 'Tepelik, engebeli', 'min': 0, 'max': 261, 'parsel': 75, 'yer': 'yamaçta'},
+        'manzara': [{'ad': 'Deniz', 'deniz': true}],
+        'ortu': {
+          'yil': 2025, 'ilkYil': 2017, 'karaDonum': 25000,
+          'oran': {'5': 0.71, '2': 0.16, '11': 0.09, '7': 0.03, '8': 0.01},
+          'ilkOran': {'5': 0.70, '2': 0.17, '11': 0.09, '7': 0.015, '8': 0.025},
+        },
+        'urunler': [['Çeltik', 1.0]],
+        'gecim': {'konaklama': 3, 'sanayi': 5, 'ocak': 0, 'ruzgar': 2, 'gunes': 1, 'sera': 0},
+      });
+      final metin = c.map((e) => '${e.$1}: ${e.$2}').join('\n');
+      expect(metin, isNot(contains('%')), reason: metin);
+      expect(metin, contains("7'si tarla"));
+      expect(metin, contains('deniz seviyesinden 261 metreye'));
+      expect(metin, contains('Yerleşim çok az'));
+      expect(metin, contains("2017'den 2025'e"));
+      expect(metin, contains('yerleşim ve yol yaklaşık 400 dönüm arttı'));
+      expect(metin, contains('neredeyse tamamı çeltik'));
+      expect(metin, contains('2 rüzgâr türbini'));
+      expect(Bolge.onda([('a', 0.71), ('b', 0.16), ('c', 0.13)]).fold<int>(0, (x, e) => x + e.$2), 10);
+      expect(Bolge.yilDen(2019), "2019'dan");
+      expect(Bolge.yilDen(2024), "2024'ten");
+      expect(Bolge.yilE(2026), "2026'ya");
+    });
     test('kısa özet en az iki ölçümle kurulur', () {
       expect(Bolge.baslik({'sekil': {'tur': 'Dağlık'}}), isNull);
       expect(
@@ -332,7 +358,7 @@ void main() {
       for (final b in satirlar.where((b) => b.bolum == 'Bölge')) {
         bak(!k(b.baslik).contains('fay'), 'fay satırı yazılmış (kullanıcı istemiyor)');
         bak(!RegExp(r'bakıyor|bakan|yönü').hasMatch(b.deger), 'bölgede yön yazılmış: ${b.deger}');
-        bak(!b.deger.contains('%0') || b.deger.contains('→'), 'bölgede %0 satırı: ${b.baslik}');
+        bak(!b.deger.contains('%') && !b.baslik.contains('%'), 'bölgede yüzde yazılmış (kullanıcı anlamıyor): ${b.baslik}');
       }
 
       // Musakça: tapuda "Musakça", haritada "Misakça" — adres o köyü gösteriyorsa köy satırı çıkmalı
