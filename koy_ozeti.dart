@@ -197,7 +197,8 @@ class KoyOzeti {
       final gF = () async {
         if (girdi == null) return;
         try {
-          final g = await girdi.timeout(const Duration(minutes: 15));
+          // parsel analizi en çok 10 dakika sürer (süre sınırı): daha fazla beklenmez, eldekiyle devam edilir
+          final g = await girdi.timeout(const Duration(minutes: 11));
           kn = g.$1 ?? kn;
           bj = g.$2 ?? bj;
           kla = g.$3 ?? kla;
@@ -206,6 +207,11 @@ class KoyOzeti {
       }();
       // her kaynak en çok 3 dk beklenir (analizden gelecek bilgiyi bekleme süresi buna dahil değil)
       Future<List<OzetKart>> sinir(Future<List<OzetKart>> f) => f.timeout(const Duration(minutes: 3));
+      // bildirimde hangi kaynakların beklendiği yazılır (takılan kaynak görünsün)
+      const kaynakAdlari = [
+        'Vikipedi', 'Coğrafi işaret', 'Çevredeki doğa', 'Büyük tesisler', 'Haberler', 'Resmi duyurular', 'Bahçeler',
+        'Baraj doluluğu', 'İklim', 'Köken', 'Köyde ne var', 'Arazi',
+      ];
       final kaynaklar = <Future<List<OzetKart>> Function()>[
         () => sinir(_vikipedi(il, ilce, koy, koyAd, lat, lon)),
         () => sinir(_cografiIsaret(il, ilce, koyAd)),
@@ -231,6 +237,7 @@ class KoyOzeti {
       ];
       var nufus = _nufus(kn);
       final parcalar = List<List<OzetKart>>.filled(kaynaklar.length, const []);
+      final bekleyen = <int>{for (var i = 0; i < kaynaklar.length; i++) i};
       yeni.toplam = kaynaklar.length;
       if (nufus != null) yeni.kartlar = [nufus];
       yeni._haber();
@@ -243,9 +250,12 @@ class KoyOzeti {
                 parcalar[i] = await kaynaklar[i]();
               } catch (_) {}
               yeni.biten++;
+              bekleyen.remove(i);
               yeni.kartlar = _birlestir(nufus, parcalar);
               yeni._haber();
-              ArkaPlan.guncelle('$yazi · ${yeni.biten}/${yeni.toplam} kaynak tarandı');
+              final kalan = [for (final b in bekleyen) if (b < kaynakAdlari.length) kaynakAdlari[b]];
+              ArkaPlan.guncelle('$yazi · ${yeni.biten}/${yeni.toplam} kaynak tarandı'
+                  '${kalan.isEmpty || kalan.length > 3 ? '' : ' · bekleyen: ${kalan.join(', ')}'}');
             }(),
           // köy nüfusu analizden gelince nüfus kartı eklenir
           () async {

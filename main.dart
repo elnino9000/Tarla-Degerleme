@@ -1297,7 +1297,13 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
 
   void _ozetGirdiTamamla() {
     final c = _ozetGirdi;
-    if (c != null && !c.isCompleted) c.complete(_ozetBilgileri());
+    if (c == null || c.isCompleted) return;
+    // bilgiler okunamasa da (sayfa kapanmış olabilir) Köy Özeti bekletilmez: eldekiyle devam eder
+    try {
+      c.complete(_ozetBilgileri());
+    } catch (_) {
+      c.complete((null, null, null, null));
+    }
   }
 
   Future<void> _koyOzetiEsZamanli() async {
@@ -2354,11 +2360,15 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
   }
   // tapuda parsel olmayan, türü teyit edilemeyen kenar / alan: yol sayılmaz, olduğu gibi yazılır
   if ((sayiOku(e?['belirsizCepheM']) ?? 0) > 0) {
-    l.add(Bilgi(ub, Icons.help_outline_rounded, kKehribar, 'Tapuda parsel olmayan alana cephe',
-        '${(sayiOku(e!['belirsizCepheM']) ?? 0).round()} metre', degerRenk: kKehribar));
+    // kullanıcı: "cephe 155 metre diyor, neyin cephesi?" — kadastro yoluna cephe DEĞİLDİR; açıkça söylenir
+    l.add(Bilgi(ub, Icons.help_outline_rounded, kKehribar, 'Tapusuz alana bakan kenar',
+        '${(sayiOku(e!['belirsizCepheM']) ?? 0).round()} metre · parselin bu kenarı tapuda parseli olmayan bir alana '
+        'bakıyor; o alan tapuda yol olarak kayıtlı değil, ne olduğu tapudan anlaşılmıyor',
+        degerRenk: kKehribar));
   } else if (e?['durum'] != 'kadastro' && e?['kadastroYolBelirsiz'] == true && e?['kadastroYolM'] != null) {
-    l.add(Bilgi(ub, Icons.help_outline_rounded, kKehribar, 'En yakın tapuda parsel olmayan alan',
-        mesafe(e!['kadastroYolM']), degerRenk: kKehribar));
+    l.add(Bilgi(ub, Icons.help_outline_rounded, kKehribar, 'En yakın tapusuz alan',
+        '${mesafe(e!['kadastroYolM'])} · tapuda parseli olmayan, ne olduğu tapudan anlaşılmayan alan',
+        degerRenk: kKehribar));
   }
   String yolDegeri(Map y) {
     final tur = '${y['tur'] ?? ''}';
@@ -4853,9 +4863,6 @@ Widget _afisSatir(Bilgi b) => Padding(
         if (b.not != null) uyarilar.add(Bilgi('', b.ikon, kYesil, 'Köy içi', '', not: b.not));
       } else if (b.bolum == 'Ulaşım' && b.baslik == 'Kadastro yoluna cephe') {
         ozet.add(('yol', 'Yola cephe', v, 'kadastro yolu', kYesil));
-      } else if (b.bolum == 'Ulaşım' && b.baslik == 'Tapuda parsel olmayan alana cephe') {
-        ozet.add(('yol', 'Cephe', v, 'tapuda parsel yok', kKehribar));
-        if (b.not != null) uyarilar.add(Bilgi('', b.ikon, kKehribar, 'Cephe', '', not: b.not));
       } else if (b.bolum == 'Ulaşım' && b.baslik == 'En yakın kadastro yolu') {
         final i = v.indexOf(' · ');
         ozet.add(('yol', 'Kadastro yolu', i < 0 ? v : v.substring(0, i), i < 0 ? null : v.substring(i + 3), kKehribar));
