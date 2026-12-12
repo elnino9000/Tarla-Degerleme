@@ -127,6 +127,13 @@ void main() {
             'gecim': {'konaklama': 120, 'sanayi': 0, 'sera': 0},
           }),
           'Dağlık · ağaçlık / ormanlık · turizmi yoğun');
+      // ekili ürün "bahçe" diye yazılmaz (Çifteçeşmeler: "çeltik bahçeleri")
+      final b = Bolge.baslik({
+        'sekil': {'tur': 'Ova / düzlük'},
+        'urunler': [['Çeltik', 1.0]],
+      })!;
+      expect(b, contains('çeltik ağırlıklı'));
+      expect(b, isNot(contains('bahçe')));
     });
   });
 

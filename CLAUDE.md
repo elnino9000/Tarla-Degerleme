@@ -275,10 +275,11 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
       **Bakı (yamacın yönü) yazılmaz** (kullanıcı: gereksiz).
     - Manzara: yükseklik kesitiyle parselden deniz (25 km) / en yakın adlı göl-baraj (15 km) görünüyorsa yazılır.
     - Arazi örtüsü (3 km, en güncel yıl) ve değişim (ilk yıl → son yıl): yerleşim 1 puan ve %25, diğerleri 3 puan.
-    - Bahçe ve bağlar (5 km, haritada türü işli kayıtlar; en az 100 dönüm ve 5 kayıt).
+    - Bahçe ve ürünler (5 km, haritada türü işli bahçe / bağ / ekili alan kayıtları; en az 100 dönüm ve 5 kayıt);
+      kısa özette "<ürün> ağırlıklı" (çeltik bahçe değildir), sera → seracılık, bağ → bağlık.
     - 10 km içinde kayıt sayıları: konaklama, sanayi / fabrika, maden / taş ocağı, rüzgâr türbini, güneş santrali, sera.
     - En yakın diri fay (30 km içinde; GEM diri fay haritası, Türkiye bölümü MTA kaynaklı; yaklaşık, 2 km altı sayısız).
-    - Kısaca: en az iki ölçümden: şekil · baskın örtü (≥%40) · baskın bahçe (≥%50) · konaklama ≥50 "turizmi yoğun" ·
+    - Kısaca: en az iki ölçümden: şekil · baskın örtü (≥%40) · baskın ürün (≥%50) · konaklama ≥50 "turizmi yoğun" ·
       sanayi ≥15 · sera ≥50 · yerleşim artışı · deniz manzarası.
     - "İmar gelecek" gibi tahmin yazılmaz; resmi statü (turizm merkezi, büyük ova vb.) açık kaynağı bulunmadığı için yok.
       AFAD deprem tehlike değeri e-Devlet girişi istediği için yok.

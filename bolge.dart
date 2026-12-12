@@ -398,7 +398,7 @@ out tags geom qt;
               ? 'fidancılık'
               : ad.contains('(bağ)')
                   ? 'bağlık'
-                  : '${trKucuk(ad)} bahçeleri');
+                  : '${trKucuk(ad)} ağırlıklı');
     }
     final g = s['gecim'] as Map?;
     if (g != null) {

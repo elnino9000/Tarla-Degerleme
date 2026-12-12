@@ -2278,7 +2278,7 @@ List<Bilgi> bolgeSatirlari(Map? b) {
     var i = 0;
     for (final u in ur.take(8)) {
       if (u is! List || (u[1] as num) < 0.005) continue;
-      l.add(Bilgi(bb, Icons.eco_rounded, kYesil, '${i == 0 ? 'Bahçe ve bağlar (5 km)' : 'Bahçe'}: ${u[0]}',
+      l.add(Bilgi(bb, Icons.eco_rounded, kYesil, '${i == 0 ? 'Bahçe ve ürünler (5 km)' : 'Ürün'}: ${u[0]}',
           _yuzdeYaz(u[1] as num)));
       i++;
     }
