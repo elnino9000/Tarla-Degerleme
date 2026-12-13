@@ -132,6 +132,15 @@ class KoyOzeti {
       RegExp('(^|[^a-zçğıöşüâîû])${RegExp.escape(w)}').hasMatch(metin);
 
   static final Map<String, OzetIs> _isler = {};
+
+  /// Bu köy için başlatılmış (sürüyor ya da bitmiş) özet; parsel sayfası ve afiş buradan okur.
+  static OzetIs? mevcut(String il, String ilce, String koy) => _isler['$il|$ilce|$koy'];
+
+  /// Köyün kapak fotoğrafı (parsel sayfası bulunca yazar; afiş de aynısını gösterir).
+  static final Map<String, String> kapaklar = {};
+
+  /// Nüfus gidişatı (son 10 yıl, sabit eşikli başlık); parsel sayfasındaki tek nüfus bölümünde yazılır.
+  static OzetKart? nufusGidisi(Map? n) => _nufus(n);
   static const _diskSaat = 24;
 
   static Future<List<OzetKart>?> _diskOku(String anahtar) async {
@@ -226,7 +235,7 @@ class KoyOzeti {
       // bildirimde hangi kaynakların beklendiği yazılır (takılan kaynak görünsün)
       const kaynakAdlari = [
         'Vikipedi', 'Coğrafi işaret', 'Çevredeki doğa', 'Büyük tesisler', 'Haberler', 'Resmi duyurular', 'Bahçeler',
-        'Baraj doluluğu', 'İklim', 'Köken', 'Köyde ne var', 'Arazi',
+        'Baraj doluluğu', 'İklim', 'Köken', 'Köyde ne var',
       ];
       final kaynaklar = <Future<List<OzetKart>> Function()>[
         () => sinir(ikiAdla((k, ka) => _vikipedi(il, ilce, k, ka, lat, lon))),
@@ -246,10 +255,7 @@ class KoyOzeti {
           await gF;
           return sinir(_koydeNeVar(kla ?? lat, klo ?? lon));
         },
-        () async {
-          await gF;
-          return sinir(_arazi(koyAd, kla ?? lat, klo ?? lon));
-        },
+        // "Köyün arazisi" kartı kaldırıldı (kullanıcı: Bölge başlığında benzeri var, tekrar olmasın)
       ];
       var nufus = _nufus(kn);
       final parcalar = List<List<OzetKart>>.filled(kaynaklar.length, const []);
@@ -2403,9 +2409,22 @@ class _KoyOzetiSayfasiState extends State<KoyOzetiSayfasi> {
     );
   }
 
+  Widget _kart(OzetKart k) => OzetKartGorunum(k, ac: _ac);
+}
+
+/// Köy Özeti kartı (parsel sayfasında ve afişte aynı görünüm). [ac] verilmezse dokunma yoktur (afiş).
+class OzetKartGorunum extends StatelessWidget {
+  final OzetKart k;
+  final void Function(String?)? ac;
+  const OzetKartGorunum(this.k, {super.key, this.ac});
+  void _ac(String? url) => ac?.call(url);
+  @override
+  Widget build(BuildContext context) => _kart(k);
+
+  /// İklim (kullanıcı: sade ve anlaşılır): üç satır — Kış, Yaz, Yağış. Her satırda sabit eşikli hüküm ve
+  /// dayandığı rakamlar yan yana.
   Widget _iklimKutusu(OzetKart k) {
     final ik = k.iklim!;
-    const renkler = [Colors.white, Color(0xFF8FD0FF), Color(0xFFFFB65C), Color(0xFF5AB8FF)];
     String sayiYaz(num v, {int ondalik = 0}) {
       if (ondalik == 0 && v.abs() >= 1000) {
         final r = v.round().abs().toString();
@@ -2414,51 +2433,39 @@ class _KoyOzetiSayfasiState extends State<KoyOzetiSayfasi> {
       return v.toStringAsFixed(ondalik).replaceAll('.', ',').replaceAll('-', '−');
     }
 
-    Widget karo(IconData ikon, Color r, String ad, String deger, String alt) => Container(
-          padding: const EdgeInsets.fromLTRB(10, 9, 10, 9),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: r.withValues(alpha: 0.22)),
-            gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [r.withValues(alpha: 0.12), r.withValues(alpha: 0.03)]),
-          ),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Row(children: [
-              Icon(ikon, color: r, size: 15),
-              const SizedBox(width: 5),
-              Flexible(
-                  child: Text(ad,
-                      maxLines: 1,
-                      overflow: TextOverflow.visible,
-                      style: const TextStyle(color: Color(0xFFC9D0EA), fontSize: 11.5, fontWeight: FontWeight.w800))),
-            ]),
-            const SizedBox(height: 3),
-            Text(deger, style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w900, height: 1.1)),
-            Text(alt, style: const TextStyle(color: Color(0xFF7A83AD), fontSize: 10.5, fontWeight: FontWeight.w700)),
-          ]),
-        );
-    final ust = <Widget>[
-      if (ik['karGun'] is num) karo(Icons.ac_unit_rounded, renkler[1], 'Kar', '${(ik['karGun'] as num).round()} gün', 'yılda'),
+    final parca = KoyOzeti.iklimCumlesi(ik);
+    String hukum(int kod) => parca.where((x) => x.$2 == kod).map((x) => x.$1).join(', ');
+    final satirlar = <(IconData, Color, String, String, List<String>)>[
       if (ik['kisGece'] is num)
-        karo(Icons.nightlight_round, const Color(0xFFB9A7FF), 'Kış gecesi',
-            '${sayiYaz(ik['kisGece'] as num, ondalik: 1)} °C', 'ortalama'),
-      if (ik['donGun'] is num)
-        karo(Icons.thermostat_rounded, const Color(0xFFC9D0EA), 'Don', '${(ik['donGun'] as num).round()} gün', 'yılda'),
-    ];
-    final alt = <(int, Widget)>[
+        (
+          Icons.ac_unit_rounded,
+          const Color(0xFF8FD0FF),
+          'Kış',
+          hukum(1),
+          [
+            if (ik['karGun'] is num) 'yılda ${(ik['karGun'] as num).round()} gün kar',
+            if (ik['donGun'] is num) 'yılda ${(ik['donGun'] as num).round()} gün don',
+            'kış geceleri ${sayiYaz(ik['kisGece'] as num, ondalik: 1)} °C',
+          ]
+        ),
       if (ik['yazGunduz'] is num)
         (
-          1,
-          karo(Icons.wb_sunny_outlined, renkler[2], 'Yaz gündüzü', '${sayiYaz(ik['yazGunduz'] as num, ondalik: 1)} °C',
-              (ik['sicak35'] as num? ?? 0) >= 1 ? '${(ik['sicak35'] as num).round()} gün 35°+' : 'ortalama')
+          Icons.wb_sunny_rounded,
+          const Color(0xFFFFB65C),
+          'Yaz',
+          hukum(2),
+          [
+            'gündüz ${sayiYaz(ik['yazGunduz'] as num, ondalik: 1)} °C',
+            if ((ik['sicak35'] as num? ?? 0) >= 1) 'yılda ${(ik['sicak35'] as num).round()} gün 35 °C üstü',
+          ]
         ),
       if (ik['yagis'] is num)
         (
-          2,
-          karo(Icons.water_drop_outlined, renkler[3], 'Yağış', '${sayiYaz((ik['yagis'] as num).round())} litre',
-              "m²'ye yılda · Türkiye ort. 573")
+          Icons.water_drop_rounded,
+          const Color(0xFF5AB8FF),
+          'Yağış',
+          hukum(3),
+          ["m²'ye yılda ${sayiYaz((ik['yagis'] as num).round())} litre", 'Türkiye ortalaması 573'],
         ),
     ];
     return Container(
@@ -2475,29 +2482,33 @@ class _KoyOzetiSayfasiState extends State<KoyOzetiSayfasi> {
           Expanded(
             child: Text(k.baslik, style: const TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.w900)),
           ),
-          Text('son 10 yıl', style: const TextStyle(color: Color(0xFF8B93BD), fontSize: 11.5, fontWeight: FontWeight.w800)),
+          const Text('son 10 yıl', style: TextStyle(color: Color(0xFF8B93BD), fontSize: 11.5, fontWeight: FontWeight.w800)),
         ]),
-        const SizedBox(height: 8),
-        Text.rich(
-          TextSpan(children: [
-            for (final p in KoyOzeti.iklimCumlesi(ik)) TextSpan(text: p.$1, style: TextStyle(color: renkler[p.$2])),
-          ]),
-          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, height: 1.25),
-        ),
-        const SizedBox(height: 10),
-        if (ust.isNotEmpty)
-          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            for (var i = 0; i < ust.length; i++) ...[if (i > 0) const SizedBox(width: 7), Expanded(child: ust[i])],
-          ]),
-        if (alt.isNotEmpty) ...[
-          const SizedBox(height: 7),
-          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            for (var i = 0; i < alt.length; i++) ...[
-              if (i > 0) const SizedBox(width: 7),
-              Expanded(flex: alt[i].$1, child: alt[i].$2)
-            ],
-          ]),
-        ],
+        for (final s in satirlar)
+          Container(
+            margin: const EdgeInsets.only(top: 8),
+            padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(14),
+              color: s.$2.withValues(alpha: 0.08),
+              border: Border.all(color: s.$2.withValues(alpha: 0.22)),
+            ),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Icon(s.$1, color: s.$2, size: 20),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text.rich(TextSpan(children: [
+                    TextSpan(text: '${s.$3}  ', style: TextStyle(color: s.$2)),
+                    TextSpan(text: s.$4, style: const TextStyle(color: Colors.white)),
+                  ]), style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w900, height: 1.2)),
+                  const SizedBox(height: 2),
+                  Text(s.$5.join(' · '),
+                      style: const TextStyle(color: Color(0xFFC9D0EA), fontSize: 13, fontWeight: FontWeight.w800, height: 1.3)),
+                ]),
+              ),
+            ]),
+          ),
       ]),
     );
   }

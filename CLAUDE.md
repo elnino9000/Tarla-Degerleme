@@ -3,10 +3,11 @@
 Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
 
 1. **Uygulama asla öngöremez, tahmin yürütemez.** Eğim ve iklim dışında hiçbir veriyi kendince yorumlayamaz.
-   İklim (kullanıcı isteği): Köy Özeti'nde son 10 yılın ölçümü sabit eşiklerle tek cümlede özetlenir
-   (kış, kar, yaz, yağış); dayandığı rakamlar aynı kutuda yazılır. Parsel ekranında ve afişte iklim yoktur.
-   Nüfus (kullanıcı isteği): Köy Özeti'nde son 10 yılın değişimi sabit eşiklerle tek başlıkta (artıyor / hafif artıyor /
-   yerinde sayıyor / hafif azalıyor / azalıyor / hızla azalıyor), son 3 yıl farklıysa ayrıca; yıl yıl liste yok.
+   İklim (kullanıcı isteği, sade): Köy bölümünde son 10 yılın ölçümü üç satır: Kış / Yaz / Yağış; her satırda sabit
+   eşikli hüküm ("serin, ara sıra kar görür") ve dayandığı rakamlar yan yana.
+   Nüfus (kullanıcı isteği): TEK nüfus bölümü (parsel sayfasındaki tablo); son 10 yılın değişimi sabit eşiklerle
+   tek başlıkta (artıyor / hafif artıyor / yerinde sayıyor / hafif azalıyor / azalıyor / hızla azalıyor), son 3 yıl
+   farklıysa ayrıca, bu bölümün başında yazılır. Köy bilgilerinde ayrı nüfus kartı yoktur (iki kez yazılmaz).
    Köy düzeyinde göç / ölüm verisi yayımlanmadığı için "göç veriyor" gibi sebep yazılmaz.
    Bölge (kullanıcı isteği): parsel sayfasındaki "Bölge" başlığında arazi şekli ve tek satırlık "Kısaca" özeti
    sabit eşiklerle ölçümden kurulur (27. madde); dayandığı rakamlar aynı başlıkta yazılır.
@@ -43,7 +44,11 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
    3 km içindeki adlı dereler / çaylar ve parsele 1 km içindeki en yakın adsız dere. Seddesi olmayan adsız sular
    (maden çukuru, atık havuzu, birikinti, havuz) hiç gösterilmez. "Baraj gölü" gibi uydurma ad konmaz.
 10. Kaba (yaklaşık) bir ölçümün yanılma payı mesafeden büyükse sayı yazılmaz (ör. deniz "3 km'den yakın, yaklaşık").
-11. **Köy Özeti** ayrı bir sayfadır (3B görünümün altındaki tuş) ve kendi paylaş tuşu vardır; parsel afişine girmez.
+11. **Köy bilgileri (eski "Köy Özeti") parsel sayfasının parçasıdır** (kullanıcı isteği, Aralık 2026): ayrı sayfa / tuş
+    yoktur; parsel sorgusuyla AYNI ANDA sorulur, yükleme çubuğu ORTAKTIR (analiz adımları + köy kaynakları birlikte).
+    Kartlar parsel listesinde "Köy · <ad>" başlığında (kapak fotoğrafıyla) görünür ve afişe de aynen girer (8. madde).
+    Tekrar yok: "köyün arazisi" kartı kaldırıldı (Bölge'de var); Bölge'de ürün satırı varsa "çevredeki bahçeler"
+    yazılmaz; nüfus tek bölümde (1. madde).
     Yalnızca kaynağı gösterilebilen bilgi yazılır (Vikipedi cümlesi aynen, Türk Patent, TÜİK, OpenStreetMap,
     haberler). Haberler "Resmi kaynak / Yetkili açıklaması / Haber" diye ayrılır, kaynak ve tarihle yazılır.
     "Meşhur" yer = kendi Vikipedi/Wikidata kaydı olan yer; meşhur ürün = Türk Patent'te tescilli coğrafi işaret.

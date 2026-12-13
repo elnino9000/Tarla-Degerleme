@@ -1215,6 +1215,42 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
 
 
   bool _calisiyor = false;
+  // Köy Özeti artık bu sayfanın parçası: parsel sorgusuyla aynı anda sorulur, kartları burada görünür
+  OzetIs? _ozet;
+  void _ozetDegisti() {
+    if (mounted) setState(() {});
+  }
+
+  void _ozetBagla(OzetIs i) {
+    if (identical(_ozet, i)) return;
+    _ozet?.removeListener(_ozetDegisti);
+    _ozet = i;
+    i.addListener(_ozetDegisti);
+    _kapakGetir();
+    if (mounted) setState(() {});
+  }
+
+  /// Köyün kapak fotoğrafı (Köy bölümünün başında; afişte de aynısı)
+  Future<void> _kapakGetir() async {
+    final anahtarK = '${k.il}|${k.ilce}|${k.mahalleYazi}';
+    if (KoyOzeti.kapaklar.containsKey(anahtarK)) return;
+    final mk = _parselMerkezi();
+    if (mk == null) return;
+    final m = _koyOzetiSayfasi(mk).koyMerkezi ?? mk;
+    String? anahtar;
+    try {
+      anahtar = await Ayarlar.googleAnahtar();
+    } catch (_) {}
+    try {
+      var f = await KoyOzeti.googleKoyFotografi(k.il, k.ilce, k.mahalleYazi, m.latitude, m.longitude, anahtar);
+      f ??= (await KoyOzeti.koyFotografi(k.il, k.ilce, k.mahalleYazi))?.$1;
+      if (f != null) {
+        KoyOzeti.kapaklar[anahtarK] = f;
+        if (mounted) setState(() {});
+      }
+    } catch (_) {}
+  }
+
   String? _durum;
   double? _oran;
   int _sn = 0;
@@ -1315,7 +1351,7 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
     try {
       anahtar = await Ayarlar.googleAnahtar();
     } catch (_) {}
-    KoyOzeti.baslat(
+    _ozetBagla(KoyOzeti.baslat(
       googleAnahtar: anahtar,
       il: k.il,
       ilce: k.ilce,
@@ -1323,7 +1359,7 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
       lat: mk.latitude,
       lon: mk.longitude,
       girdi: _ozetGirdi!.future,
-    );
+    ));
   }
 
   /// Analiz zaten bitmiş bir parsel açılınca: Köy Özeti hazır değilse arka planda başlar.
@@ -1335,7 +1371,7 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
     try {
       anahtar = await Ayarlar.googleAnahtar();
     } catch (_) {}
-    KoyOzeti.baslat(
+    _ozetBagla(KoyOzeti.baslat(
       googleAnahtar: anahtar,
       il: w.il,
       ilce: w.ilce,
@@ -1346,7 +1382,7 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
       barajlar: w.barajlar,
       koyLat: w.koyMerkezi?.latitude,
       koyLon: w.koyMerkezi?.longitude,
-    );
+    ));
   }
 
   /// Analiz bitti ama bir kaynak o sırada yanıt vermemiş mi (harita, hizmetler, göl / deniz, projeler, merkezler)
@@ -1473,6 +1509,7 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
   @override
   void dispose() {
     _saat?.cancel();
+    _ozet?.removeListener(_ozetDegisti);
     // sayfa kapandı: yarım kalan analizin tapu sorguları durur, sonuç kaydedilmez
     if (_calisiyor) TkgmNokta.durdu = true;
     super.dispose();
@@ -1559,6 +1596,16 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
       });
     }
     _koyOzetiOnceden();
+  }
+
+  /// Ortak yükleme oranı: parsel analizi (biten adımlar) ile köy kaynaklarının (biten / toplam) ağırlıklı toplamı.
+  double? _ortakOran() {
+    final o = _ozet;
+    final koy = (o == null || o.toplam == 0) ? null : (o.bitti ? 1.0 : o.biten / o.toplam);
+    final analiz = _calisiyor ? _oran : 1.0;
+    if (analiz == null) return null;
+    if (koy == null) return _calisiyor ? analiz * 0.8 : null;
+    return analiz * 0.8 + koy * 0.2;
   }
 
   /// Google Earth: uygulama Türkiye'de Google Play'de yok; doğrudan Google Earth Web açılır,
@@ -1779,15 +1826,6 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
               return Analiz.kmArasi(la1, lo1, la2, lo2) * 1000;
             }(),
           ),
-          if (mk != null) ...[
-            const SizedBox(height: 10),
-            _KucukDugme(
-              yazi: 'Köy Özeti',
-              ikon: Icons.holiday_village_rounded,
-              renk: kKehribar,
-              onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => _koyOzetiSayfasi(mk))),
-            ),
-          ],
           bosluk,
           if (mk != null)
             Row(children: [
@@ -1811,7 +1849,16 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
               ),
             ]),
           bosluk,
-          if (_calisiyor) ...[_IlerlemeKarti(durum: _durum ?? 'Analiz ediliyor...', oran: _oran, sn: _sn), bosluk],
+          // ORTAK yükleme: parsel analizi ve köy bilgileri tek çubukta (biten işlerin oranı)
+          if (_calisiyor || (_ozet != null && !_ozet!.bitti && _ozet!.toplam > 0)) ...[
+            _IlerlemeKarti(
+                durum: _calisiyor
+                    ? (_durum ?? 'Analiz ediliyor...')
+                    : 'Köy bilgileri taranıyor · ${_ozet!.biten} / ${_ozet!.toplam} kaynak',
+                oran: _ortakOran(),
+                sn: _sn),
+            bosluk
+          ],
           if (!_calisiyor && a?['onBakis'] == true) ...[
             _KucukDugme(
               yazi: 'Tam analiz yap',
@@ -4652,7 +4699,7 @@ class _NufusCizgisi extends CustomPainter {
   bool shouldRepaint(_NufusCizgisi o) => false;
 }
 
-Widget _afisNufus(List<(int, int, int?)> seri, {String? sira}) {
+Widget _afisNufus(List<(int, int, int?)> seri, {String? sira, OzetKart? gidis}) {
   final ilk = seri.first, son = seri.last;
   final fark = son.$2 - ilk.$2;
   final yuzde = ilk.$2 == 0 ? null : fark * 100 / ilk.$2;
@@ -4663,6 +4710,19 @@ Widget _afisNufus(List<(int, int, int?)> seri, {String? sira}) {
             ? null
             : Text('$yilSay yılda ${fark == 0 ? '%0' : '${fark > 0 ? '+' : '−'}%${sayi(yuzde.abs(), ondalik: 0)}'}',
                 style: TextStyle(color: _degisimRengi(fark), fontSize: 10, fontWeight: FontWeight.w900))),
+    // tek nüfus bölümü (Köy Özeti'ndeki ayrı nüfus kartı buraya katıldı): son 10 yılın sabit eşikli gidişi
+    if (gidis != null)
+      Padding(
+        padding: const EdgeInsets.only(bottom: 4),
+        child: Text.rich(
+            TextSpan(children: [
+              TextSpan(text: '${gidis.baslik}  ', style: TextStyle(color: gidis.renk, fontSize: 13.5, fontWeight: FontWeight.w900)),
+              TextSpan(
+                  text: gidis.aciklama ?? '',
+                  style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w800)),
+            ]),
+            style: const TextStyle(height: 1.3)),
+      ),
     SizedBox(height: 30, child: CustomPaint(painter: _NufusCizgisi(seri))),
     const SizedBox(height: 3),
     Row(children: [
@@ -4685,6 +4745,69 @@ Widget _afisNufus(List<(int, int, int?)> seri, {String? sira}) {
         child: Text(sira, style: const TextStyle(color: kKehribar, fontSize: 10.5, fontWeight: FontWeight.w800)),
       ),
   ]);
+}
+
+/// Köy bölümü (eskiden ayrı "Köy Özeti" sayfası): parsel sorgusuyla aynı anda sorulan köy bilgileri.
+/// Uygulamada ve afişte aynı kartlar. Tekrar etmesin diye: nüfus kartı nüfus bölümüne katıldı; "köyün arazisi"
+/// kaldırıldı (Bölge'de var); Bölge'de ürün satırı varsa "çevredeki bahçeler" kartı yazılmaz.
+List<Widget> _afisKoy(Kayit k, Map a, {bool uygulama = false}) {
+  final ozet = KoyOzeti.mevcut(k.il, k.ilce, k.mahalleYazi);
+  final bolgeUrun = a['bolgeOzeti'] is Map && Bolge.cumleler(a['bolgeOzeti'] as Map).any((c) => c.$3 == 'urun');
+  final kartlar = [
+    for (final x in ozet?.kartlar ?? const <OzetKart>[])
+      if (!x.etiket.startsWith('NÜFUS') &&
+          !x.etiket.startsWith('KÖYÜN ARAZİSİ') &&
+          !(bolgeUrun && x.etiket.startsWith('ÇEVREDEKİ BAHÇELER')))
+        x
+  ];
+  final foto = KoyOzeti.kapaklar['${k.il}|${k.ilce}|${k.mahalleYazi}'];
+  if (kartlar.isEmpty && foto == null) return const [];
+  final ad = k.mahalleYazi.replaceAll(RegExp(r'\s+(Köyü|Mahallesi)$'), '');
+  void ac(String? url) {
+    if (url == null || url.isEmpty) return;
+    launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+  }
+
+  return [
+    _afisBaslik('Köy · $ad'),
+    if (foto != null)
+      Padding(
+        padding: const EdgeInsets.only(top: 6),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(16),
+          child: SizedBox(
+            height: 170,
+            child: Stack(fit: StackFit.expand, children: [
+              Image.network(foto,
+                  fit: BoxFit.cover,
+                  headers: const {'User-Agent': 'TarlaAnaliz/1.0 (kisisel uygulama)'},
+                  errorBuilder: (_, __, ___) => const ColoredBox(color: Color(0xFF1D3A55))),
+              const DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      stops: [0.45, 1],
+                      colors: [Color(0x00000000), Color(0xE605070F)]),
+                ),
+              ),
+              Positioned(
+                left: 12,
+                bottom: 8,
+                right: 12,
+                child: Text('$ad · ${k.ilce} / ${k.il}',
+                    style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 17,
+                        fontWeight: FontWeight.w900,
+                        shadows: [Shadow(color: Colors.black, blurRadius: 8)])),
+              ),
+            ]),
+          ),
+        ),
+      ),
+    for (final x in kartlar) Padding(padding: const EdgeInsets.only(top: 8), child: OzetKartGorunum(x, ac: uygulama ? ac : null)),
+  ];
 }
 
 /// İlçe içindeki nüfus sırası; yalnızca ilk 5'teyse yazılır (TÜİK, ilçe sayfasındaki tablo).
@@ -4935,7 +5058,8 @@ Widget _afisSatir(Bilgi b) => Padding(
         _afisBaslik(bl.$1),
         for (final b in bl.$2) _afisSatir(b),
       ],
-      if (nufusVar && nSeri.length >= 2) _afisNufus(nSeri, sira: nufusSirasiYazi(a)),
+      if (nufusVar && nSeri.length >= 2)
+        _afisNufus(nSeri, sira: nufusSirasiYazi(a), gidis: KoyOzeti.nufusGidisi(a['koyNufus'] as Map?)),
       if (konum.isNotEmpty) _afisKonum(konum, onSil: onSil, parsel: yolParsel),
       if (onSorgula != null && a['bitti'] == true) ...[
         if (konum.isEmpty) _afisBaslik('Konum ve uzaklıklar'),
@@ -4956,6 +5080,7 @@ Widget _afisSatir(Bilgi b) => Padding(
         else
           for (final b in bl.$2) _afisSatir(b),
       ],
+      ..._afisKoy(k, a, uygulama: uygulama),
       if (_afisGecmisUydu(k, a) case final w?) w,
       const SizedBox(height: 4),
     ];

@@ -105,6 +105,25 @@ void main() {
     });
   });
 
+  group('Köy bilgileri parsel sayfasında (tek sayfa)', () {
+    test('tek nüfus bölümü: 10 yıllık gidiş başlığı nüfus bölümüne gelir', () {
+      final seri = {'2015': 211, '2016': 182, '2017': 176, '2018': 180, '2019': 186, '2020': 187, '2021': 174,
+        '2022': 168, '2023': 164, '2024': 150, '2025': 150};
+      final g = KoyOzeti.nufusGidisi({'okuma': 3, 'seri': seri});
+      expect(g, isNotNull);
+      expect(g!.baslik.toLowerCase(), contains('azal'));
+      expect(g.aciklama, contains('2015: 211'));
+      expect(g.aciklama, contains('2025: 150'));
+    });
+    test('iklim üç satıra ayrılır: kış, yaz, yağış hükümleri', () {
+      final p = KoyOzeti.iklimCumlesi({'kisGece': 4.2, 'donGun': 17, 'karGun': 5, 'yazGunduz': 27.9, 'sicak35': 1, 'yagis': 669});
+      String h(int kod) => p.where((x) => x.$2 == kod).map((x) => x.$1).join(', ');
+      expect(h(1), 'serin, ara sıra kar görür');
+      expect(h(2), 'ılık');
+      expect(h(3), 'Orta düzeyde yağış alır');
+    });
+  });
+
   group('Bölge (sabit eşikler)', () {
     test('arazi şekli kabartıdan adlandırılır', () {
       expect(Bolge.sekilAdi(100, [95, 110, 120])['tur'], 'Ova / düzlük');
