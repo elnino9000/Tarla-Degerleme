@@ -384,3 +384,13 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
     - Orman ve dere için resmî kayıt: çevredeki parsellerin TAPU NİTELİĞİ ("Orman", "Dere" vb.) Çevre bölümünde
       "Tapuda orman" / "Tapuda dere / su" satırıyla (uzaklık, nitelik, ada/parsel) yazılır; haritadaki (OSM) orman
       "Haritada orman alanı" diye ayrı satırdır. Orman Genel Müdürlüğü'nün açık harita servisi bulunamadı.
+34. **Sarıca ekran kontrolü (14 Aralık 2026):**
+    - Vikipedi metninde bölüm başlıkları ("== Tarihçe ==") cümleye yapışıp cümleyi düşürüyordu; `KoyOzeti.vikiCumleleri`
+      başlıkları ayırır (köyün eski adı gibi bilgiler yeniden çıkar).
+    - Gece ışığı ~500 m çözünürlüktedir: daha geniş görünüm (yakınlık 8,6) ve hafif yumuşatma; kare kare görünmez.
+    - Konum ve uzaklıklar listesinde solda imar izinli yerlerdeki gibi yol şeridi; su satırlarında türü her zaman yazılır
+      ("Kocaçay · 2,0 km · dere"). Planlanan proje kum saati simgesiyle.
+    - Bölge kısa cümlelerle (her satır ≤130 harf): "Tepelik. Parsel 53 metrede, düz bir yerde; çevrede yükseklik ..."
+      başlıklar: Arazi / Çevre (2 km) / Değişim / Ürün (5 km) / 10 km içinde.
+    - İklim tek bakış: her satır mevsim + tek kelime hüküm + büyük rakam (kış / yaz ortalama °C, yıllık mm);
+      altında yalnızca kar günü ve Türkiye ortalaması.

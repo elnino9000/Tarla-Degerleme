@@ -557,6 +557,15 @@ class KoyOzeti {
     }
   }
 
+  /// Vikipedi düz metnini cümlelere ayırır; bölüm başlıkları ("== Tarihçe ==") cümleye yapışmaz.
+  static List<String> vikiCumleleri(String metin) => metin
+      .replaceAll(RegExp(r'=+[^=\n]*=+'), '\n')
+      .replaceAll(RegExp(r'\n+'), ' ')
+      .split(RegExp(r'(?<=[.!?])\s+'))
+      .map((c) => c.trim())
+      .where((c) => c.length > 20 && c.length < 400 && !c.startsWith('='))
+      .toList();
+
   static Future<List<OzetKart>> _vikipedi(String il, String ilce, String koy, String koyAd, double lat, double lon) async {
     final ara = await _getir('https://tr.wikipedia.org/w/api.php?action=query&list=search&format=json&srlimit=6'
         '&srsearch=${Uri.encodeQueryComponent('$koyAd ${adSade(ilce)}')}');
@@ -584,12 +593,9 @@ class KoyOzeti {
     // sayfa gerçekten bu ilçeyi anlatıyor mu
     if (!_k(metin).contains(_k(adSade(ilce)))) return [];
     final url = 'https://tr.wikipedia.org/wiki/${Uri.encodeComponent(baslik.replaceAll(' ', '_'))}';
-    final cumleler = metin
-        .replaceAll(RegExp(r'\n+'), ' ')
-        .split(RegExp(r'(?<=[.!?])\s+'))
-        .map((c) => c.trim())
-        .where((c) => c.length > 20 && c.length < 400 && !c.startsWith('='))
-        .toList();
+    // bölüm başlıkları ("== Tarihçe ==") ayrı satırdır: kaldırılır. (Hata: başlık sonraki cümleye yapışıp "=" ile
+    // başladığı için cümle atılıyordu → Sarıca / Dörtyol'un "Köyün adı 1902 kayıtlarında Sarıcak" bilgisi çıkmıyordu)
+    final cumleler = vikiCumleleri(metin);
 
     const kokenSoz = [
       'muhacir', 'mübadil', 'mübadele', 'göçmen', 'yörük', 'türkmen', 'çerkez', 'abaza', 'gürcü', 'boşnak',
@@ -2453,47 +2459,40 @@ class OzetKartGorunum extends StatelessWidget {
     }
 
     final parca = KoyOzeti.iklimCumlesi(ik);
-    String hukum(int kod) => parca.where((x) => x.$2 == kod).map((x) => x.$1).join(', ');
-    final satirlar = <(IconData, Color, String, String, List<String>)>[
+    // SADE (kullanıcı isteği): her satır tek bakış — mevsim, tek kelime hüküm, büyük rakam; kar / Türkiye ortalaması küçük
+    String ilk(int kod) => parca.where((x) => x.$2 == kod).map((x) => x.$1).firstOrNull ?? '';
+    final kar = (ik['karGun'] as num?) ?? 0;
+    final satirlar = <(IconData, Color, String, String, String, String?)>[
       if (ik['kisOrt'] is num || ik['kisGece'] is num)
         (
           Icons.ac_unit_rounded,
           const Color(0xFF8FD0FF),
           'Kış',
-          hukum(1),
-          [
-            if (ik['kisOrt'] is num)
-              'ortalama ${sayiYaz(ik['kisOrt'] as num)} °C'
-            else
-              'kış geceleri ${sayiYaz(ik['kisGece'] as num)} °C',
-            if ((ik['karGun'] as num? ?? 0) >= 0.5) 'yılda ${(ik['karGun'] as num).round()} gün kar',
-          ]
+          ilk(1),
+          '${sayiYaz((ik['kisOrt'] ?? ik['kisGece']) as num)} °C',
+          kar >= 0.5 ? 'yılda ${kar.round()} gün kar' : 'kar yağmaz',
         ),
       if (ik['yazOrt'] is num || ik['yazGunduz'] is num)
         (
           Icons.wb_sunny_rounded,
           const Color(0xFFFFB65C),
           'Yaz',
-          hukum(2),
-          [
-            if (ik['yazOrt'] is num)
-              'ortalama ${sayiYaz(ik['yazOrt'] as num)} °C'
-            else
-              'gündüzleri ${sayiYaz(ik['yazGunduz'] as num)} °C',
-            if (ik['yazGunduz'] is num && ik['yazOrt'] is num) 'öğleden sonra ${sayiYaz(ik['yazGunduz'] as num)} °C',
-          ]
+          ilk(2),
+          '${sayiYaz((ik['yazOrt'] ?? ik['yazGunduz']) as num)} °C',
+          null,
         ),
       if (ik['yagis'] is num)
         (
           Icons.water_drop_rounded,
           const Color(0xFF5AB8FF),
           'Yağış',
-          hukum(3),
-          ["yılda ${sayiYaz((ik['yagis'] as num).round())} mm", 'Türkiye ortalaması ${KoyOzeti.turkiyeYagis} mm'],
+          trKucuk(KoyOzeti.yagisHukmu(ik['yagis'] as num)).replaceAll(' (türkiye ortalaması kadar)', ''),
+          '${sayiYaz((ik['yagis'] as num).round())} mm',
+          'Türkiye ortalaması ${KoyOzeti.turkiyeYagis} mm',
         ),
     ];
     return Container(
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
       decoration: BoxDecoration(
         color: const Color(0xFF0E1224),
         borderRadius: BorderRadius.circular(20),
@@ -2503,34 +2502,29 @@ class OzetKartGorunum extends StatelessWidget {
         Row(children: [
           const Icon(Icons.wb_cloudy_rounded, color: Color(0xFF5AB8FF), size: 17),
           const SizedBox(width: 6),
-          Expanded(
-            child: Text(k.baslik, style: const TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.w900)),
+          const Expanded(
+            child: Text('İklim', style: TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.w900)),
           ),
-          const Text('son 10 yıl', style: TextStyle(color: Color(0xFF8B93BD), fontSize: 11.5, fontWeight: FontWeight.w800)),
+          const Text('son 10 yıl ortalaması', style: TextStyle(color: Color(0xFF8B93BD), fontSize: 11.5, fontWeight: FontWeight.w800)),
         ]),
+        const SizedBox(height: 4),
         for (final s in satirlar)
-          Container(
-            margin: const EdgeInsets.only(top: 8),
-            padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(14),
-              color: s.$2.withValues(alpha: 0.08),
-              border: Border.all(color: s.$2.withValues(alpha: 0.22)),
-            ),
-            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Icon(s.$1, color: s.$2, size: 20),
-              const SizedBox(width: 8),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 5),
+            child: Row(children: [
+              Icon(s.$1, color: s.$2, size: 22),
+              const SizedBox(width: 10),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text.rich(TextSpan(children: [
                     TextSpan(text: '${s.$3}  ', style: TextStyle(color: s.$2)),
                     TextSpan(text: s.$4, style: const TextStyle(color: Colors.white)),
-                  ]), style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w900, height: 1.2)),
-                  const SizedBox(height: 2),
-                  Text(s.$5.join(' · '),
-                      style: const TextStyle(color: Color(0xFFC9D0EA), fontSize: 13, fontWeight: FontWeight.w800, height: 1.3)),
+                  ]), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, height: 1.2)),
+                  if (s.$6 != null)
+                    Text(s.$6!, style: const TextStyle(color: Color(0xFF9AA3CC), fontSize: 12, fontWeight: FontWeight.w800)),
                 ]),
               ),
+              Text(s.$5, style: TextStyle(color: s.$2, fontSize: 20, fontWeight: FontWeight.w900)),
             ]),
           ),
       ]),

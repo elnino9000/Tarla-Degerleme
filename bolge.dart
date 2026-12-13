@@ -456,11 +456,11 @@ out tags geom qt;
   // Yüzde yerine "her 10 dönümün 7'si tarla", değişim için dönüm yazılır. Rakamlar ölçümün kendisidir (1. madde).
   static const _sinifCumle = {
     5: 'tarla',
-    2: 'ağaçlık (orman, zeytinlik, meyve bahçesi)',
-    11: 'çayır, mera, çalılık',
-    7: 'yerleşim ve yol',
-    8: 'kayalık, çıplak toprak',
-    4: 'sulak alan, saz',
+    2: 'ağaçlık',
+    11: 'çayır / mera',
+    7: 'yerleşim',
+    8: 'kayalık',
+    4: 'sulak alan',
     9: 'kar, buz',
   };
   static const _sekilCumle = {
@@ -470,6 +470,19 @@ out tags geom qt;
     'Dağlık': 'Dağlık bir bölge',
     'Sarp dağlık': 'Sarp, dağlık bir bölge',
     'Yüksek ova / plato': 'Yüksekte, düz bir bölge (plato)',
+  };
+  static const _sekilKisa = {
+    'Ova / düzlük': 'Düz, ova',
+    'Hafif engebeli': 'Hafif engebeli',
+    'Tepelik, engebeli': 'Tepelik',
+    'Dağlık': 'Dağlık',
+    'Sarp dağlık': 'Sarp dağlık',
+    'Yüksek ova / plato': 'Yüksek düzlük (plato)',
+  };
+  static const _yerKisa = {
+    'çevresine göre yüksekte (sırt / tepe)': 'sırtta',
+    'çevresine göre alçakta (vadi / ova tabanı)': 'vadi tabanında',
+    'yamaçta': 'yamaçta',
   };
   static const _yerCumle = {
     'çevresine göre yüksekte (sırt / tepe)': 'sırtta / tepede',
@@ -507,9 +520,9 @@ out tags geom qt;
     return l;
   }
 
-  static String _ondaCumle(List<(String, int)> l) {
-    if (l.length == 1) return 'neredeyse tamamı ${l.first.$1}';
-    return 'her 10 dönümünün ${[for (final e in l) '${e.$2}${_ek(e.$2)} ${e.$1}'].join(', ')}';
+  static String _ondaCumle(List<(String, int)> l, {String birim = 'dönümün'}) {
+    if (l.length == 1) return 'Neredeyse tamamı ${l.first.$1}';
+    return '10 $birim ${[for (final e in l) '${e.$2}${_ek(e.$2)} ${e.$1}'].join(', ')}';
   }
 
   // yıl ekleri: 2017'den / 2019'dan / 2024'ten; 2025'e / 2026'ya / 2030'a
@@ -529,25 +542,25 @@ out tags geom qt;
   /// [parselRakim]: parsel sayfasındaki ölçülmüş rakım (eğim ölçümü). Verilirse cümlede o yazılır; aynı sayfada iki
   /// farklı rakım görünmez (kullanıcı: üstte 1.129, bölgede 1.128 metre yazıyordu).
   static List<(String, String, String)> cumleler(Map b, {num? parselRakim, num? parselEgim}) {
+    // KISA VE ANLAŞILIR (kullanıcı: "uzun uzun yazıyor"): her satır tek kısa cümle, yüzde yok, ölçüm rakamıyla.
     final l = <(String, String, String)>[];
     final sk = b['sekil'] as Map?;
-    // eski kayıtlar 3 km ile ölçülmüştü: cümle ölçüldüğü yarıçapı yazar
+    // eski kayıtlar 3 km ile ölçülmüştü: başlık ölçüldüğü yarıçapı yazar
     String rYaz(Map? m) => _sayi(((m?['r'] as num?) ?? 3).round());
     if (sk != null) {
       final mn = (sk['min'] as num).round(), mx = (sk['max'] as num).round();
-      var yer = _yerCumle[sk['yer']];
-      // "yamaç" eğimli yerdir: parselin kendi ölçülen eğimi düzse (%6 altı) yamaç yazılmaz (kullanıcı: Sarıca,
-      // her yer düz ama "yamaçta" yazıyordu; 2 km'lik dairedeki yükseklik farkı parselin kendisini anlatmaz)
+      var yer = _yerKisa[sk['yer']];
+      // "yamaç" eğimli yerdir: parselin kendi ölçülen eğimi düzse (%6 altı) yamaç yazılmaz (Sarıca kontrolü)
       if (parselEgim != null && parselEgim < 6 && (sk['yer'] == 'yamaçta' || sk['yer'] == null)) {
         yer = 'düz bir yerde';
       } else if (parselEgim != null && parselEgim >= 6 && sk['yer'] == 'yamaçta') {
         yer = 'eğimli bir yamaçta';
       }
+      final pr = parselRakim != null && parselRakim >= mn - 5 && parselRakim <= mx + 5 ? parselRakim.round() : sk['parsel'] as num;
       l.add((
         'Arazi',
-        '${_sekilCumle[sk['tur']] ?? '${sk['tur']} bir bölge'}. Parselin çevresindeki ${rYaz(sk)} km\'lik dairede '
-            'en alçak yer ${mn <= 0 ? 'deniz seviyesi' : '${_sayi(mn)} metre'}, en yüksek yer ${_sayi(mx)} metre; '
-            'parsel ${_sayi(parselRakim != null && parselRakim >= mn - 5 && parselRakim <= mx + 5 ? parselRakim.round() : sk['parsel'] as num)} metrede${yer == null ? '' : ', $yer'}.',
+        '${_sekilKisa[sk['tur']] ?? sk['tur']}. Parsel ${_sayi(pr)} metrede${yer == null ? '' : ', $yer'}; '
+            'çevrede yükseklik ${mn <= 0 ? 'deniz seviyesinden' : '${_sayi(mn)} metreden'} ${_sayi(mx)} metreye çıkıyor.',
         'sekil'
       ));
     }
@@ -561,7 +574,7 @@ out tags geom qt;
       final pay = onda([for (final e in oran.entries) if (_sinifCumle[e.key] != null) (_sinifCumle[e.key]!, e.value)]);
       if (pay.isNotEmpty) {
         final az = (oran[7] ?? 0) < 0.05 ? ' Yerleşim çok az.' : '';
-        l.add(('Çevredeki arazi', 'Parselin çevresindeki ${rYaz(o)} km\'lik dairenin ${_ondaCumle(pay)}.$az', 'ortu'));
+        l.add(('Çevre (${rYaz(o)} km)', '${_ondaCumle(pay)}.$az', 'ortu'));
       }
       final d = degisim(o);
       if (d.isNotEmpty) {
@@ -569,34 +582,34 @@ out tags geom qt;
         final alan = (o['karaDonum'] as num?)?.toDouble() ?? math.pi * rr * rr * 1000;
         final parca = [
           for (final e in d)
-            '${_sinifCumle[e.$1]} yaklaşık ${_sayi(((e.$3 - e.$2).abs() * alan / 100).round() * 100)} dönüm '
+            '${_sinifCumle[e.$1]} ${_sayi(((e.$3 - e.$2).abs() * alan / 100).round() * 100)} dönüm '
                 '${e.$3 > e.$2 ? 'arttı' : 'azaldı'}'
         ];
-        l.add(('Değişim', '${yilDen((o['ilkYil'] as num).toInt())} ${yilE((o['yil'] as num).toInt())} bu ${rYaz(o)} km\'lik dairede ${parca.join('; ')}.', 'degisim'));
+        l.add(('Değişim', '${yilDen((o['ilkYil'] as num).toInt())} bu yana ${parca.join(', ')}.', 'degisim'));
       }
     }
     final ur = b['urunler'] as List?;
     if (ur != null && ur.isNotEmpty) {
       final pay = onda([for (final u in ur) if (u is List) (trKucuk('${u[0]}'), (u[1] as num).toDouble())]);
       if (pay.isNotEmpty) {
-        l.add(('Ekili / dikili ürün', 'Haritada türü kayıtlı bahçe ve tarlaların (5 km) ${_ondaCumle(pay)}.', 'urun'));
+        l.add(('Ürün (5 km)', '${_ondaCumle(pay, birim: 'bahçe / tarlanın')}.', 'urun'));
       }
     }
     final g = b['gecim'] as Map?;
     if (g != null) {
       const ad = {
-        'konaklama': 'konaklama yeri (otel, pansiyon, kamp)',
-        'sanayi': 'sanayi alanı / fabrika',
+        'konaklama': 'konaklama yeri',
+        'sanayi': 'fabrika / sanayi',
         'ocak': 'maden / taş ocağı',
         'ruzgar': 'rüzgâr türbini',
         'gunes': 'güneş santrali',
-        'sera': 'sera alanı',
+        'sera': 'sera',
       };
       final parca = [
         for (final e in ad.entries)
           if (((g[e.key] as num?) ?? 0) > 0) '${_sayi(g[e.key] as num)} ${e.value}'
       ];
-      if (parca.isNotEmpty) l.add(('10 km içinde', '${parca.join(', ')} kayıtlı.', 'gecim'));
+      if (parca.isNotEmpty) l.add(('10 km içinde', '${parca.join(', ')}.', 'gecim'));
     }
     return l;
   }

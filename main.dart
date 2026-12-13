@@ -2461,7 +2461,7 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
     if (w is! Map) continue;
     final ad = '${w['ad'] ?? ''}';
     final yapim = w['durum'] == 'Yapımda';
-    l.add(Bilgi(ub, Icons.construction_rounded, yapim ? kYesil : kKehribar,
+    l.add(Bilgi(ub, yapim ? Icons.construction_rounded : Icons.hourglass_top_rounded, yapim ? kYesil : kKehribar,
         '${w['tur']}${ad.isEmpty ? '' : ' ($ad)'}',
         '${mesafe(w['m'])} · ${yapim ? 'yapımda' : 'planlı'}',
         degerRenk: yapim ? kYesil : kKehribar));
@@ -2659,15 +2659,16 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
     if (gl['tur'] == 'Nehir / çay' && dereAdlari.contains('${gl['ad']}')) continue;
     konum.add(((sayiOku(gl['km']) ?? 0) * 1000,
         Bilgi(kb, suSimge('${gl['tur']}'), kRenkSu, suAdiDuzelt('${gl['ad']}'),
-            '${_kmYaz(gl['km'])} kuş uçuşu${golAdiTuruIceriyor(gl) ? '' : ' · ${gl['tur']}'}')));
+            '${_kmYaz(gl['km'])} kuş uçuşu · ${trKucuk('${gl['tur']}')}')));
   }
   // dereler, çaylar, kanallar da konum listesinde, uzaklık sırasıyla (kullanıcı isteği)
   if (!osmYok(a)) {
     for (final w in (a['sular'] as List? ?? const [])) {
       if (w is! Map || (sayiOku(w['m']) ?? 1e9) <= 50) continue; // "Parselin dibinde" satırında yazılı
       final ad = suAdi(w);
+      // suyun türü her zaman yazılır ("Kocaçay · 2,0 km · dere"): ad türünü söylese de söylemese de
       konum.add((sayiOku(w['m']) ?? 1e9, Bilgi(kb, suSimge('${w['tur']}'), kRenkSu, ad ?? '${w['tur']}',
-          '${mesafe(w['m'])}${ad == null ? ' · adı haritada kayıtlı değil' : ''}'
+          '${mesafe(w['m'])}${ad == null ? ' · adı haritada kayıtlı değil' : ' · ${trKucuk('${w['tur']}')}'}'
           '${w['mevsimlik'] == true ? ' · mevsimlik' : ''}')));
     }
   }
@@ -2847,7 +2848,9 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
   }
   for (final x in secilen) {
     final renk = x.durum == 'Yapımda' ? kYesil : (x.durum == 'Planlı' ? kKehribar : kMavi);
-    l.add(Bilgi(prb, x.bolge ? Icons.trending_up_rounded : Icons.construction_rounded, renk,
+    // planlanan proje kum saati, yapımı süren inşaat simgesiyle (kullanıcı isteği)
+    final planli = x.durum == 'Planlı' || trKucuk('${x.tur} ${x.durum}').contains('planlan');
+    l.add(Bilgi(prb, planli ? Icons.hourglass_top_rounded : (x.bolge ? Icons.trending_up_rounded : Icons.construction_rounded), renk,
         '${x.tur}${x.ad.isEmpty ? '' : ' (${x.ad})'}',
         x.bolge ? '${_kmYaz(x.km)} · ${x.durum}' : '${mesafe(x.km * 1000)}${x.durum.isEmpty ? '' : ' · ${trKucuk(x.durum)}'}'));
   }
@@ -4943,13 +4946,15 @@ Widget _siraliSatir(int no, IconData ikon, Color renk, String ad, String? alt, S
         border: Border.all(color: tesis ? const Color(0x44FF5C6C) : const Color(0xFF20264A)),
       ),
       child: Row(children: [
-        SizedBox(
-          width: 16,
-          child: Text('$no',
-              textAlign: TextAlign.center,
-              style: const TextStyle(color: kSoluk, fontSize: 11, fontWeight: FontWeight.w900)),
-        ),
-        const SizedBox(width: 6),
+        if (no > 0) ...[
+          SizedBox(
+            width: 16,
+            child: Text('$no',
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: kSoluk, fontSize: 11, fontWeight: FontWeight.w900)),
+          ),
+          const SizedBox(width: 6),
+        ],
         Container(
           width: 30,
           height: 30,
@@ -5001,7 +5006,14 @@ Widget _afisKonum(List<Bilgi> l, {void Function(Map)? onSil, (double, double)? p
   final mesafeRe = RegExp(r'^([\d.,]+ (?:metre|km|m))(?![a-zçğıöşü])\s*(.*)$');
   return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
     _afisBaslik('Konum ve uzaklıklar · yakından uzağa'),
-    const SizedBox(height: 2),
+    SizedBox(
+      height: 22,
+      child: Row(children: [
+        SizedBox(width: 34, height: 22, child: CustomPaint(painter: _YolParcasi(0, false))),
+        const SizedBox(width: 8),
+        const Text('parsel', style: TextStyle(color: kSoluk, fontSize: 10, fontWeight: FontWeight.w700)),
+      ]),
+    ),
     for (var i = 0; i < l.length; i++)
       () {
         final b = l[i];
@@ -5019,7 +5031,13 @@ Widget _afisKonum(List<Bilgi> l, {void Function(Map)? onSil, (double, double)? p
           ayr = ayr.substring(arac.end).trim();
         }
         if (ayr.startsWith('·')) ayr = ayr.substring(1).trim();
-        return _dokunYol(_siraliSatir(i + 1, b.ikon, r, b.baslik, ayr, uz, sure,
+        // soldaki yol şeridi (imar izinli yerlerdeki gibi): parselden yakından uzağa
+        return IntrinsicHeight(
+            child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          SizedBox(width: 34, child: CustomPaint(painter: _YolParcasi(i + 1, i == l.length - 1))),
+          const SizedBox(width: 4),
+          Expanded(
+              child: _dokunYol(_siraliSatir(0, b.ikon, r, b.baslik, ayr, uz, sure,
             son: b.ozelYer != null && onSil != null
                 ? GestureDetector(
                     onTap: () => onSil(b.ozelYer!),
@@ -5028,7 +5046,8 @@ Widget _afisKonum(List<Bilgi> l, {void Function(Map)? onSil, (double, double)? p
                       child: Icon(Icons.close_rounded, color: kSoluk, size: 18),
                     ),
                   )
-                : null), b, parsel);
+                : null), b, parsel)),
+        ]));
       }(),
   ]);
 }
@@ -5827,12 +5846,15 @@ Widget? _afisGecmisUydu(Kayit k, Map a) {
             Positioned.fill(
               child: Container(
                 color: const Color(0xFF0A102A),
-                child: ColorFiltered(
+                child: ImageFiltered(
+                  imageFilter: ui.ImageFilter.blur(sigmaX: 1.6, sigmaY: 1.6, tileMode: TileMode.decal),
+                  child: ColorFiltered(
                   colorFilter: renk,
                   child: FlutterMap(
                     options: MapOptions(
                       initialCenter: merkez,
-                      initialZoom: 9.6,
+                      // ışık verisi ~500 m çözünürlükte: fazla büyütülünce kare kare görünüyordu (kullanıcı)
+                      initialZoom: 8.6,
                       backgroundColor: const Color(0xFF0A102A),
                       interactionOptions: const InteractionOptions(flags: InteractiveFlag.none),
                     ),
@@ -5844,6 +5866,7 @@ Widget? _afisGecmisUydu(Kayit k, Map a) {
                         maxZoom: 12,
                       ),
                     ],
+                  ),
                   ),
                 ),
               ),

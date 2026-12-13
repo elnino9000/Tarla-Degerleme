@@ -142,6 +142,13 @@ void _kuralSinavlari() {
       expect(g.aciklama, contains('2015: 211'));
       expect(g.aciklama, contains('2025: 150'));
     });
+    test('Vikipedi bölüm başlığı cümleyi yutmaz (Sarıca: "Köyün adı 1902 kayıtlarında Sarıcak")', () {
+      const metin = 'Sarıca, Çanakkale ilinin Biga ilçesine bağlı bir köydür.\n\n\n== Tarihçe ==\n'
+          'Köyün adı, 1902 yılı kayıtlarında Sarıcak olarak geçmektedir.\n\n\n== Coğrafya ==\nKöy, Biga ilçe merkezine 10 km uzaklıktadır.';
+      final c = KoyOzeti.vikiCumleleri(metin);
+      expect(c, contains('Köyün adı, 1902 yılı kayıtlarında Sarıcak olarak geçmektedir.'));
+      expect(c.any((s) => s.contains('=')), isFalse);
+    });
     test('iklim üç satıra ayrılır: kış, yaz, yağış hükümleri', () {
       final p = KoyOzeti.iklimCumlesi({'kisGece': 4.2, 'donGun': 17, 'karGun': 5, 'yazGunduz': 27.9, 'sicak35': 1, 'yagis': 669});
       String h(int kod) => p.where((x) => x.$2 == kod).map((x) => x.$1).join(', ');
@@ -203,14 +210,18 @@ void _kuralSinavlari() {
       final metin = c.map((e) => '${e.$1}: ${e.$2}').join('\n');
       expect(metin, isNot(contains('%')), reason: metin);
       expect(metin, contains("7'si tarla"));
-      expect(metin, contains('en alçak yer deniz seviyesi, en yüksek yer 261 metre'));
+      expect(metin, contains('deniz seviyesinden 261 metreye'));
       // eski kayıt (yarıçap yazılı değil) 3 km ile ölçülmüştü
-      expect(metin, contains("çevresindeki 3 km'lik dairede"));
+      expect(metin, contains('Çevre (3 km)'));
       expect(metin, contains('Yerleşim çok az'));
-      expect(metin, contains("2017'den 2025'e"));
-      expect(metin, contains('yerleşim ve yol yaklaşık 400 dönüm arttı'));
-      expect(metin, contains('neredeyse tamamı çeltik'));
+      expect(metin, contains("2017'den bu yana"));
+      expect(metin, contains('yerleşim 400 dönüm arttı'));
+      expect(metin, contains('Neredeyse tamamı çeltik'));
       expect(metin, contains('2 rüzgâr türbini'));
+      // kısa ve anlaşılır (kullanıcı: "uzun uzun yazıyor"): her satır en çok 130 harf
+      for (final s in c) {
+        expect(s.$2.length, lessThanOrEqualTo(130), reason: s.$2);
+      }
       expect(Bolge.onda([('a', 0.71), ('b', 0.16), ('c', 0.13)]).fold<int>(0, (x, e) => x + e.$2), 10);
       expect(Bolge.yilDen(2019), "2019'dan");
       expect(Bolge.yilDen(2024), "2024'ten");
@@ -261,9 +272,8 @@ void _kuralSinavlari() {
         'sekil': {'tur': 'Hafif engebeli', 'min': 410, 'max': 520, 'parsel': 450, 'r': 2.0},
         'ortu': {'r': 2.0, 'yil': 2025, 'oran': {'5': 0.8, '2': 0.2}},
       });
-      final metin = c.map((e) => e.$2).join('\n');
-      expect(metin, contains("2 km'lik dairede"), reason: metin);
-      expect(metin, contains("2 km'lik dairenin"), reason: metin);
+      final metin = c.map((e) => '${e.$1}: ${e.$2}').join('\n');
+      expect(metin, contains('Çevre (2 km)'), reason: metin);
       expect(metin, isNot(contains('3 km')), reason: metin);
     });
     test('kısa özet en az iki ölçümle kurulur', () {
@@ -509,7 +519,7 @@ void _parselSinavi((String, String, String, String, String) p) {
       }
       // bölge 2 km'lik dairede ölçülür
       for (final b in satirlar.where((b) => b.bolum == 'Bölge')) {
-        bak(!b.deger.contains("3 km'lik") && !b.deger.contains('(3 km)'), 'bölge 3 km ile ölçülmüş: ${b.deger}');
+        bak(!b.deger.contains("3 km'lik") && b.baslik != 'Çevre (3 km)', 'bölge 3 km ile ölçülmüş: ${b.baslik} ${b.deger}');
       }
       // dereler konum listesinde (Altyapı bölümünde su satırı yok)
       for (final b in satirlar.where((b) => b.bolum == 'Altyapı ve su')) {
