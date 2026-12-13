@@ -9,16 +9,42 @@ concurrency:
   group: apk-yayin
   cancel-in-progress: true
 jobs:
-  # DENEME DÜZENİ: önce bilinen hataların sınavları ve gerçek parsel kontrolleri; biri düşerse sürüm yayımlanmaz
-  kontrol:
+  # DENEME DÜZENİ: önce bilinen hataların sınavları ve gerçek parsel kontrolleri; biri düşerse sürüm yayımlanmaz.
+  # Hız (kullanıcı isteği): kural sınavları ve HER PARSEL ayrı makinede AYNI ANDA çalışır (liste test dosyasından okunur).
+  liste:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    outputs:
+      parcalar: ${{ steps.l.outputs.parcalar }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: l
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import re, json
+          s = open('test/kontrol_test.dart', encoding='utf-8').read()
+          blok = s[s.index('const parseller = ['):]
+          blok = blok[:blok.index('];')]
+          adlar = re.findall(r"^\s*\('[^']*', '[^']*', '([^']*)'", blok, re.M)
+          parcalar = [{'no': 'kurallar', 'ad': 'Kural sınavları'}] + [{'no': str(i), 'ad': a} for i, a in enumerate(adlar)]
+          print('parcalar=' + json.dumps(parcalar, ensure_ascii=False))
+          PY
+          cat "$GITHUB_OUTPUT"
+  kontrol:
+    needs: liste
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        parca: ${{ fromJson(needs.liste.outputs.parcalar) }}
+    name: kontrol (${{ matrix.parca.ad }})
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
           flutter-version: 3.35.x
+          cache: true
       - name: Dosyalari yerlestir
         run: |
           mkdir -p lib assets && mv *.dart lib/
@@ -27,7 +53,7 @@ jobs:
       - name: Sinavlar
         run: |
           set -o pipefail
-          flutter test test/kontrol_test.dart -r expanded --concurrency=2 2>&1 | tee sinav.log
+          flutter test test/kontrol_test.dart -r expanded --concurrency=2 --dart-define=PARSEL=${{ matrix.parca.no }} 2>&1 | tee sinav.log
       - name: Sinav sonucu
         if: always()
         run: grep -E "^\s+\[|satır ·|Expected|Actual|reason|FAILED|Skip|passed|failed|eski|iki kez|hata" sinav.log | head -300 || true
@@ -37,7 +63,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh release delete sinav-hatasi --yes --cleanup-tag || true
-          gh release create sinav-hatasi sinav.log --target "$GITHUB_SHA" --title "Sınav hatası" --notes "Kontrol sınavı düştü; sürüm yayımlanmadı" --prerelease
+          gh release create sinav-hatasi sinav.log --target "$GITHUB_SHA" --title "Sınav hatası" --notes "Kontrol sınavı düştü; sürüm yayımlanmadı" --prerelease || true
   # derleme sınavlarla AYNI ANDA yapılır (beklemeyi kısaltır); yayın ikisi de bitince ve sınav geçtiyse yapılır
   build:
     runs-on: ubuntu-latest

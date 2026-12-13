@@ -23,11 +23,16 @@ const parseller = [
   ('Ordu', 'Ünye', 'Beylerce', '3792', '7'),
   ('Aydın', 'Söke', 'Yenidoğan', '200', '9'),
   ('Balıkesir', 'Bandırma', 'Musakça', '0', '839'),
-  ('Nevşehir', 'Kozaklı', 'Dörtyol', '115', '245'),
-  ('Çanakkale', 'Biga', 'Sarıca', '0', '1032'), // kullanıcı: düz parsele "yamaçta", köy ortasından ölçülüyor // kullanıcı ekranı: hizmetler eksik, "Asfalt yol · Asfalt yol"
+  ('Nevşehir', 'Kozaklı', 'Dörtyol', '115', '245'), // kullanıcı ekranı: hizmetler eksik, "Asfalt yol · Asfalt yol"
+  ('Çanakkale', 'Biga', 'Sarıca', '0', '1032'), // kullanıcı: düz parsele "yamaçta", köy ortasından ölçülüyor
 ];
 
 String k(String s) => trKucuk(s);
+
+// Derleme hızı (kullanıcı isteği): kontrol AYNI ANDA ayrı makinelerde çalışır. PARSEL=kurallar → yalnızca kural
+// sınavları; PARSEL=<sıra no> → yalnızca o parsel; verilmezse hepsi (elle çalıştırma).
+const _secim = String.fromEnvironment('PARSEL', defaultValue: 'hepsi');
+const _kurallar = _secim == 'hepsi' || _secim == 'kurallar';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -39,6 +44,16 @@ void main() {
       const MethodChannel('plugins.flutter.io/path_provider'), (c) async => gecici.path);
 
   // ================================================================ 1) kurallar (hızlı, internetsiz)
+  if (_kurallar) _kuralSinavlari();
+
+  // ================================================================ 2) gerçek parseller (internetle, ön bakış)
+  for (var sira = 0; sira < parseller.length; sira++) {
+    if (_secim != 'hepsi' && _secim != '$sira') continue;
+    _parselSinavi(parseller[sira]);
+  }
+}
+
+void _kuralSinavlari() {
   group('Ad benzerliği (3 aşama)', () {
     test('başka ilçedeki aynı adlı köyün haberi alınmaz', () {
       expect(KoyOzeti.ayniKoy("Bucak Gündoğdu Köyü 4-6 Yaş Kur'an Kursu", 'Gündoğdu', 'Babadağ', 'Denizli'), isFalse);
@@ -390,8 +405,11 @@ void main() {
     }, timeout: const Timeout(Duration(minutes: 5)));
   });
 
-  // ================================================================ 2) gerçek parseller (internetle, ön bakış)
-  for (final (il, ilce, mah, ada, no) in parseller) {
+}
+
+void _parselSinavi((String, String, String, String, String) p) {
+  final (il, ilce, mah, ada, no) = p;
+  {
     test('$mah ($ilce / $il) $ada/$no', () async {
       // Tapu Kadastro bu sunucuya yanıt vermezse sınav düşmez (uygulamanın hatası değil), atlanır
       late final List<Idari> iller;
