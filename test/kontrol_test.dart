@@ -276,10 +276,12 @@ void main() {
 
   group('Resmi kaynaklar (internet)', () {
     test('MEB okul listesi: var olan okul bulunur, türü farklı olan bulunmaz', () async {
-      final var1 = await Analiz.mebOkulVarDene('Ordu', 'Fatih Meydan Ortaokulu');
+      // MEB sitesi yavaş / yanıtsızsa sınav atlanır (internet sorunu, uygulama hatası değil)
+      Future<bool> dene(String il, String ad) =>
+          Analiz.mebOkulVarDene(il, ad).timeout(const Duration(seconds: 60), onTimeout: () => false);
+      final var1 = await dene('Ordu', 'Fatih Meydan Ortaokulu');
       if (!var1) {
-        // MEB sitesi yanıt vermediyse sınav atlanır (internet sorunu, uygulama hatası değil)
-        final yine = await Analiz.mebOkulVarDene('Aydın', 'Akçakonak İlkokulu');
+        final yine = await dene('Aydın', 'Akçakonak İlkokulu');
         if (!yine) {
           markTestSkipped('MEB okul listesi yanıt vermedi');
           return;
@@ -288,7 +290,7 @@ void main() {
       expect(var1, isTrue);
       expect(await Analiz.mebOkulVarDene('Ordu', 'Fatih Meydan Lisesi'), isFalse);
       expect(await Analiz.mebOkulVarDene('Ordu', 'Uydurma Kuşkonmaz İlkokulu'), isFalse);
-    });
+    }, timeout: const Timeout(Duration(minutes: 5)));
   });
 
   // ================================================================ 2) gerçek parseller (internetle, ön bakış)
