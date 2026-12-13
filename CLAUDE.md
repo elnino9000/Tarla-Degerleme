@@ -398,6 +398,7 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
       altında yalnızca kar günü ve Türkiye ortalaması.
 35. **Köy bilgileri bekleme hatası (14 Aralık 2026):** "Büyük tesisler" kaynağı her parselde 3 dakikalık sınıra
     dayanıyordu (ad aramalı ağır harita sorgusu, sunucu tur tekrarlarıyla) ve yükleme %98'de "9/10 kaynak · bekleyen:
-    Büyük tesisler" diye asılı kalıyordu. Artık iki sorgusu aynı anda, her biri en çok 60 sn; kaynağın tamamı en çok
-    75 sn. Gelmeyen sorgu boş sayılır. Yeni bir köy kaynağı eklenirken süresi teşhis çalışmasında ölçülür
+    Büyük tesisler" diye asılı kalıyordu. Artık iki sorgusu aynı anda, her biri en çok 60 sn; harita sunucuları
+    yanıt vermezse YEDEKLER aynı anda sorulur (Photon adıyla arama + Overture yerleri: santral, ocak, fabrika, çöp
+    sahası; en çok 40 sn); kaynağın tamamı en çok 110 sn. Yeni bir köy kaynağı eklenirken süresi teşhis çalışmasında ölçülür
     (`test/koy_teshis_test.dart`, `sureler`), sınırına dayanan kaynak kabul edilmez.

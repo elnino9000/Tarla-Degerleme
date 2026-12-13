@@ -24,6 +24,7 @@ import 'ilerleme.dart';
 
 import 'analiz.dart';
 import 'bolge.dart';
+import 'vektor.dart';
 import 'main.dart' show ArkaPlan;
 
 class OzetSatir {
@@ -262,8 +263,8 @@ class KoyOzeti {
         () => sinir(ikiAdla((k, ka) => _vikipedi(il, ilce, k, ka, lat, lon))),
         () => sinir(_cografiIsaret(il, ilce, koyAd)),
         () => sinir(_cevre(lat, lon)),
-        // en çok 75 sn (iki sorgu aynı anda, her biri 60 sn; Photon yedeği için pay)
-        () => _buyukTesisler(lat, lon).timeout(const Duration(seconds: 75), onTimeout: () => const <OzetKart>[]),
+        // en çok 110 sn (iki sorgu aynı anda, her biri 60 sn; gelmezse yedekler 40 sn)
+        () => _buyukTesisler(lat, lon).timeout(const Duration(seconds: 110), onTimeout: () => const <OzetKart>[]),
         () => sinir(ikiAdla((k, ka) => _haberler(il, ilce, k, ka, lat, lon))),
         () => sinir(ikiAdla((k, ka) => _resmiDuyurular(il, ilce, k, ka, lat, lon))),
         () => sinir(_bahceler(lat, lon)),
@@ -1326,11 +1327,33 @@ out tags center qt;
   nwr[man_made~"^(mineshaft|adit|works)\$"][name](around:10000,$a);
 );
 out tags center qt;
-''', sn: 50).timeout(const Duration(seconds: 60)).catchError((Object _) async => [
-          // yedek aramada yalnızca adı tesis olanlar (hastane, market vb. bu karta girmez)
-          for (final e in await Analiz.photonYakin(Analiz.photonHizmetTesis, lat, lon, 10))
-            if (Analiz.adlaSinifla('${(e['tags'] as Map?)?['name'] ?? ''}')?.$1 == 'tesis') e
-        ]);
+''', sn: 50).timeout(const Duration(seconds: 60)).catchError((Object _) async {
+      // YEDEK (kullanıcı: "kaynaktan çekemiyorsa yedek kaynaktan çeksin"): harita sunucuları yanıt vermezse iki ayrı
+      // kaynak AYNI ANDA sorulur: Photon adres araması (adı tesis olanlar) + Overture yerleri (santral, maden / taş
+      // ocağı, fabrika, çöp sahası türünde kayıtlılar). İkisinden gelenler birleşir.
+      final sonuc = await Future.wait<List>([
+        Analiz.photonYakin(Analiz.photonHizmetTesis, lat, lon, 10)
+            .then<List>((l) => [
+                  for (final e in l)
+                    if (Analiz.adlaSinifla('${(e['tags'] as Map?)?['name'] ?? ''}')?.$1 == 'tesis') e
+                ])
+            .timeout(const Duration(seconds: 40))
+            .catchError((Object _) => <dynamic>[]),
+        OvertureYer.hizmetler(lat, lon, km: 10)
+            .then<List>((l) => [
+                  for (final e in l)
+                    if (((e['tags'] as Map?) ?? const {}).entries.any((t) =>
+                        (t.key == 'power' && t.value == 'plant') ||
+                        (t.key == 'landuse' && (t.value == 'quarry' || t.value == 'landfill')) ||
+                        (t.key == 'man_made' && t.value == 'works') ||
+                        t.key == 'industrial'))
+                      e
+                ])
+            .timeout(const Duration(seconds: 40))
+            .catchError((Object _) => <dynamic>[]),
+      ]);
+      return [...sonuc[0], ...sonuc[1]];
+    });
     // adından: etiketi eksik ya da farklı yazılmış tesisler (santral, ocak, fabrika, çiftlik, çöp sahası...)
     final List adla = await adlaF;
     el.addAll(adla.where((e) => e is Map && Analiz.adlaSinifla('${(e['tags'] as Map?)?['name'] ?? ''}')?.$1 == 'tesis'));
