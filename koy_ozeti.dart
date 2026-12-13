@@ -262,7 +262,8 @@ class KoyOzeti {
         () => sinir(ikiAdla((k, ka) => _vikipedi(il, ilce, k, ka, lat, lon))),
         () => sinir(_cografiIsaret(il, ilce, koyAd)),
         () => sinir(_cevre(lat, lon)),
-        () => sinir(_buyukTesisler(lat, lon)),
+        // en çok 75 sn (iki sorgu aynı anda, her biri 60 sn; Photon yedeği için pay)
+        () => _buyukTesisler(lat, lon).timeout(const Duration(seconds: 75), onTimeout: () => const <OzetKart>[]),
         () => sinir(ikiAdla((k, ka) => _haberler(il, ilce, k, ka, lat, lon))),
         () => sinir(ikiAdla((k, ka) => _resmiDuyurular(il, ilce, k, ka, lat, lon))),
         () => sinir(_bahceler(lat, lon)),
@@ -1304,6 +1305,14 @@ out tags center qt;
   /// boru hattı tesisleri, limanlar. Kaynak: OpenStreetMap.
   static Future<List<OzetKart>> _buyukTesisler(double lat, double lon) async {
     final a = '${lat.toStringAsFixed(6)},${lon.toStringAsFixed(6)}';
+    // HIZ (kullanıcı: "dakikalardır bekliyorum", her parselde 9/10 kaynakta takılıyordu): iki sorgu AYNI ANDA ve her
+    // biri en çok 60 sn beklenir. Ad aramalı sorgu çok ağırdı, harita sunucularının tur tekrarlarıyla her seferinde
+    // 3 dakikalık sınıra dayanıyordu. Gelmeyen sorgu boş sayılır, kart gelen kayıtlarla kurulur.
+    final Future<List> adlaF = Analiz.overpassSorgu('''
+[out:json][timeout:40];
+nwr[name~"${Analiz.adDesenSunucu()}",i][!highway][!"addr:street"][!place][!waterway][!boundary][!natural](around:10000,$a);
+out tags center qt;
+''', sn: 45).timeout(const Duration(seconds: 60)).catchError((Object _) => <dynamic>[]);
     final el = await Analiz.overpassSorgu('''
 [out:json][timeout:45];
 (
@@ -1317,20 +1326,13 @@ out tags center qt;
   nwr[man_made~"^(mineshaft|adit|works)\$"][name](around:10000,$a);
 );
 out tags center qt;
-''', sn: 50).catchError((Object _) async => [
+''', sn: 50).timeout(const Duration(seconds: 60)).catchError((Object _) async => [
           // yedek aramada yalnızca adı tesis olanlar (hastane, market vb. bu karta girmez)
           for (final e in await Analiz.photonYakin(Analiz.photonHizmetTesis, lat, lon, 10))
             if (Analiz.adlaSinifla('${(e['tags'] as Map?)?['name'] ?? ''}')?.$1 == 'tesis') e
         ]);
     // adından: etiketi eksik ya da farklı yazılmış tesisler (santral, ocak, fabrika, çiftlik, çöp sahası...)
-    List adla = const [];
-    try {
-      adla = await Analiz.overpassSorgu('''
-[out:json][timeout:45];
-nwr[name~"${Analiz.adDesenSunucu()}",i][!highway][!"addr:street"][!place][!waterway][!boundary][!natural](around:10000,$a);
-out tags center qt;
-''', sn: 50);
-    } catch (_) {}
+    final List adla = await adlaF;
     el.addAll(adla.where((e) => e is Map && Analiz.adlaSinifla('${(e['tags'] as Map?)?['name'] ?? ''}')?.$1 == 'tesis'));
     String tur(Map t) {
       if (t['power'] == 'plant') {

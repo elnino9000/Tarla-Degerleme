@@ -396,3 +396,8 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
       başlıklar: Arazi / Çevre (2 km) / Değişim / Ürün (5 km) / 10 km içinde.
     - İklim tek bakış: her satır mevsim + tek kelime hüküm + büyük rakam (kış / yaz ortalama °C, yıllık mm);
       altında yalnızca kar günü ve Türkiye ortalaması.
+35. **Köy bilgileri bekleme hatası (14 Aralık 2026):** "Büyük tesisler" kaynağı her parselde 3 dakikalık sınıra
+    dayanıyordu (ad aramalı ağır harita sorgusu, sunucu tur tekrarlarıyla) ve yükleme %98'de "9/10 kaynak · bekleyen:
+    Büyük tesisler" diye asılı kalıyordu. Artık iki sorgusu aynı anda, her biri en çok 60 sn; kaynağın tamamı en çok
+    75 sn. Gelmeyen sorgu boş sayılır. Yeni bir köy kaynağı eklenirken süresi teşhis çalışmasında ölçülür
+    (`test/koy_teshis_test.dart`, `sureler`), sınırına dayanan kaynak kabul edilmez.
