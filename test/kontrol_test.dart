@@ -318,7 +318,6 @@ void main() {
       expect(z.length, 2);
       expect(z.every((v) => v != null && v > 0 && v < 400), isTrue, reason: '$z');
     });
-    });
     test('gece ışığı: önce ve şimdi aynı üründen, yaz başından (NASA Black Marble)', () async {
       Map<String, dynamic>? g;
       try {
