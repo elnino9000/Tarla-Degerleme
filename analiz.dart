@@ -4470,6 +4470,7 @@ out geom($bb) qt;
     return false;
   }
 
+  static List<String> hizmetTeshis = [];
   static Future<List<Map<String, dynamic>>> _onemliYerler(double lat, double lon,
       [String? googleAnahtar, String? ilAd]) async {
     final a = '${lat.toStringAsFixed(6)},${lon.toStringAsFixed(6)}';
@@ -4751,6 +4752,12 @@ out center qt;
         if (sonuc[k]) dogrulandi.add(okullar[k]);
       }
     }
+    // teşhis (yalnızca sınav / teşhis çalışmasında okunur): adayların kaynağı ve doğrulanıp doğrulanmadığı
+    hizmetTeshis = [
+      for (var i = 0; i < adaylar.length; i++)
+        '${adaylar[i].$2.$2} | ${adaylar[i].$1['name:tr'] ?? adaylar[i].$1['name'] ?? ''} | ${kaynakOf[i]} | '
+            '${_kmArasi(lat, lon, adaylar[i].$3, adaylar[i].$4).toStringAsFixed(1)} km | ${dogrulandi.contains(i) ? 'DOĞRULANDI' : 'tek kaynak'}'
+    ];
     final enYakin = <String, Map<String, dynamic>>{};
     for (var i = 0; i < adaylar.length; i++) {
       if (!dogrulandi.contains(i)) continue;

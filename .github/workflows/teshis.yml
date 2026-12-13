@@ -1,0 +1,20 @@
+name: Teshis
+on:
+  workflow_dispatch:
+jobs:
+  teshis:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.35.x
+      - name: Dosyalari yerlestir
+        run: |
+          mkdir -p lib assets && mv *.dart lib/
+          echo '[]' > assets/deniz_kiyi.json
+          flutter pub get
+      - name: Teshis
+        run: flutter test test/teshis_test.dart -r expanded 2>&1 | tee teshis.log

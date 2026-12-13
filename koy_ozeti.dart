@@ -94,6 +94,9 @@ class OzetIs extends ChangeNotifier {
   List<OzetKart> kartlar = const [];
   int biten = 0, toplam = 0;
   bool bitti = false;
+  // her kaynağın süresi (ms) ve hâlâ beklenen kaynaklar (yükleme kartında ve süre kartında görünür)
+  final Map<String, int> sureler = {};
+  List<String> bekleyenler = const [];
   DateTime zaman = DateTime.now();
   OzetIs(this.anahtar);
   void _haber() => notifyListeners();
@@ -267,12 +270,15 @@ class KoyOzeti {
         await Future.wait([
           for (var i = 0; i < kaynaklar.length; i++)
             () async {
+              final t0 = DateTime.now();
               try {
                 // bir kaynak takılırsa (yanıt vermeyen sunucu) özet onu sonsuza kadar beklemez
                 parcalar[i] = await kaynaklar[i]();
               } catch (_) {}
+              yeni.sureler[kaynakAdlari[i]] = DateTime.now().difference(t0).inMilliseconds;
               yeni.biten++;
               bekleyen.remove(i);
+              yeni.bekleyenler = [for (final b in bekleyen) kaynakAdlari[b]];
               yeni.kartlar = _birlestir(nufus, parcalar);
               yeni._haber();
               final kalan = [for (final b in bekleyen) if (b < kaynakAdlari.length) kaynakAdlari[b]];
