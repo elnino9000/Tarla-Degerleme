@@ -4,7 +4,10 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
 
 1. **Uygulama asla öngöremez, tahmin yürütemez.** Eğim ve iklim dışında hiçbir veriyi kendince yorumlayamaz.
    İklim (kullanıcı isteği, sade): Köy bölümünde son 10 yılın ölçümü üç satır: Kış / Yaz / Yağış; her satırda sabit
-   eşikli hüküm ("serin, ara sıra kar görür") ve dayandığı rakamlar yan yana.
+   eşikli hüküm ve dayandığı rakam. Kış / yaz hükmü mevsimin ORTALAMA sıcaklığından (kış Aralık–Şubat, yaz
+   Haziran–Ağustos; ≤−4 çok soğuk, ≤1 soğuk, ≤6 serin, üstü ılık / ≥28 çok sıcak, ≥24 sıcak, ≥20 ılık, altı serin).
+   Yağış Türkiye ortalamasına (573 mm) göre: <350 kurak, <480 az yağışlı, <680 orta (Türkiye ortalaması kadar),
+   <1000 bol yağışlı, üstü çok bol yağışlı.
    Nüfus (kullanıcı isteği): TEK nüfus bölümü (parsel sayfasındaki tablo); son 10 yılın değişimi sabit eşiklerle
    tek başlıkta (artıyor / hafif artıyor / yerinde sayıyor / hafif azalıyor / azalıyor / hızla azalıyor), son 3 yıl
    farklıysa ayrıca, bu bölümün başında yazılır. Köy bilgilerinde ayrı nüfus kartı yoktur (iki kez yazılmaz).
@@ -274,12 +277,14 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
 27. **Bölge başlığı (kullanıcı isteği, Aralık 2026):** parsel sayfasında Parsel bölümünün altında, ayrı kutu değil,
     satır satır "Bölge" başlığı (afişe de girer). Yeri hiç bilmeyen birine tanıtır; her satır ölçüm ya da kayıttır,
     ürün / bölge örnek listesi koda yazılmaz (`bolge.dart`). Gelmeyen parça yazılmaz.
-    - Arazi şekli: 3 km yükseklik ızgarasında rakım farkı: <40 m ova / düzlük, <150 hafif engebeli, <350 tepelik,
+    - YARIÇAP 2 KM (kullanıcı isteği, Aralık 2026): parsel ortada, her yöne 2 km'lik daire (şekil, örtü, değişim);
+      cümle ölçüldüğü yarıçapı yazar ("Parselin çevresindeki 2 km'lik dairede ..."), eski kayıtlar 3 km yazar.
+    - Arazi şekli: 2 km yükseklik ızgarasında rakım farkı: <40 m ova / düzlük, <150 hafif engebeli, <350 tepelik,
       <700 dağlık, üstü sarp dağlık; fark <150 ve en düşük rakım ≥900 m ise yüksek ova / plato. Parselin rakımı ve
       çevresine göre yeri (noktaların %80'inden yüksek: sırt / tepe; %20'sinden alçak: vadi / ova tabanı; arası yamaç).
       **Bakı (yamacın yönü) yazılmaz** (kullanıcı: gereksiz).
     - Manzara: yükseklik kesitiyle parselden deniz (25 km) / en yakın adlı göl-baraj (15 km) görünüyorsa yazılır.
-    - Arazi örtüsü (3 km, en güncel yıl) ve değişim (ilk yıl → son yıl): yerleşim 1 puan ve %25, diğerleri 3 puan.
+    - Arazi örtüsü (2 km, en güncel yıl) ve değişim (ilk yıl → son yıl): yerleşim 1 puan ve %25, diğerleri 3 puan.
     - Bahçe ve ürünler (5 km, haritada türü işli bahçe / bağ / ekili alan kayıtları; en az 100 dönüm ve 5 kayıt);
       kısa özette "<ürün> ağırlıklı" (çeltik bahçe değildir), sera → seracılık, bağ → bağlık.
     - 10 km içinde kayıt sayıları: konaklama, sanayi / fabrika, maden / taş ocağı, rüzgâr türbini, güneş santrali, sera.
@@ -343,3 +348,20 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
       önceki çalışmadan kalmış bildirim kapatılır.
     - Bölge cümlesindeki parsel rakımı, sayfanın üstündeki ölçülmüş rakımla aynı yazılır (iki farklı rakım görünmez).
     - Yol satırında tür etiketle aynıysa yazılmaz ("En yakın asfalt yol · 1,4 km · Asfalt yol" olmaz).
+
+31. **Aralık 2026 kullanıcı istekleri:**
+    - Parselleri karşılaştırma ekranı KALDIRILDI (kullanıcı istemiyor).
+    - Yol süresi mantık kuralı (`yolMakul`): ortalama hız 8 dakikadan uzun yolda saatte 25 km'nin altında ya da
+      saatte 130 km'nin üstündeyse yol tarifi verisi saçmadır; süre / yol uzaklığı yazılmaz, kuş uçuşu km yazılır.
+    - Konum ve uzaklıklar: her türün kendi simgesi ve rengi (`konumSimge`): il merkezi, ilçe merkezi, köy, otoyol,
+      havalimanı, plaj, liman, OSB, tarihî yer (müze / kale / cami-kilise ayrı simge, aynı renk), su, deniz. Aynı tür
+      aynı renk; her şey tek renk (sarı) olmaz.
+    - Dereler / çaylar / kanallar da (adlı 3 km, adsız 1 km; 50 m içindeki "Parselin dibinde"de) Konum ve
+      uzaklıklar listesinde uzaklık sırasıyla yazılır; Altyapı bölümünde su yazılmaz.
+    - SAĞLIK İSTİSNASI (kullanıcı kararı): hastane, ASM / sağlık ocağı, sağlık evi, tıp merkezi, ağız ve diş sağlığı
+      TEK kaynakla da yazılır (adı kayıtlı olmalı); eczane ve diğer hizmetler iki bağımsız kaynak kuralındadır (23).
+    - Fabrika / sanayi satırı: adı + ne ürettiği. Haritadaki sanayi alanının adı yoksa 600 m içindeki adlı fabrika
+      kaydının (harita / Overture) adı yazılır.
+    - Geçmiş / bugün uydu fotoğrafı yerine GECE IŞIĞI (önce / şimdi) gösterilir: koyu zemin, okunur yazı, parsel
+      çizgisi; görüntü yorumlanmaz, yalnızca yılıyla gösterilir.
+

@@ -1572,26 +1572,37 @@ out tags center qt;
     ];
   }
 
+  /// Türkiye'nin uzun yıllar yıllık yağış ortalaması (mm = m²'ye litre).
+  static const turkiyeYagis = 573;
+
+  /// Yağış, Türkiye ortalamasına göre sabit eşiklerle (kullanıcı: "Türkiye standartlarına göre kurak mı, bol yağışlı mı").
+  static String yagisHukmu(num yag) => yag < 350
+      ? 'Kurak'
+      : yag < 480
+          ? 'Az yağışlı'
+          : yag < 680
+              ? 'Orta (Türkiye ortalaması kadar)'
+              : yag < 1000
+                  ? 'Bol yağışlı'
+                  : 'Çok bol yağışlı';
+
   /// İklim değerlendirmesi: sabit eşiklerle, her hükmün rakamı kutularda yanında yazılır.
   /// Döner: [(metin, renk kodu)] — 0 düz, 1 kış/kar, 2 yaz, 3 yağış.
+  /// Kış ve yaz hükmü mevsimin ORTALAMA sıcaklığından (kış Aralık–Şubat, yaz Haziran–Ağustos);
+  /// eski kayıtlarda ortalama yoksa kış gecesi / yaz gündüzü değerlerinden.
   static List<(String, int)> iklimCumlesi(Map ik) {
+    final ko = (ik['kisOrt'] as num?)?.toDouble(), yo = (ik['yazOrt'] as num?)?.toDouble();
     final kg = (ik['kisGece'] as num?)?.toDouble();
-    final dn = (ik['donGun'] as num?)?.toDouble() ?? 0;
     final kar = (ik['karGun'] as num?)?.toDouble();
     final yg = (ik['yazGunduz'] as num?)?.toDouble();
-    final s35 = (ik['sicak35'] as num?)?.toDouble() ?? 0;
     final yag = (ik['yagis'] as num?)?.toDouble();
     final l = <(String, int)>[];
-    if (kg != null) {
-      final kis = kg <= -8
-          ? (dn >= 120 ? 'çok sert ve uzun' : 'çok sert')
-          : kg <= -3
-              ? 'sert'
-              : kg <= 1
-                  ? 'soğuk'
-                  : kg <= 5
-                      ? 'serin'
-                      : 'ılık';
+    final kis = ko != null
+        ? (ko <= -4 ? 'çok soğuk' : ko <= 1 ? 'soğuk' : ko <= 6 ? 'serin' : 'ılık')
+        : kg == null
+            ? null
+            : (kg <= -8 ? 'çok soğuk' : kg <= -1 ? 'soğuk' : kg <= 5 ? 'serin' : 'ılık');
+    if (kis != null) {
       l.add(('Kışı ', 0));
       l.add((kis, 1));
       if (kar != null) {
@@ -1611,33 +1622,18 @@ out tags center qt;
       }
       l.add(('. ', 0));
     }
-    if (yg != null) {
+    final yaz = yo != null
+        ? (yo >= 28 ? 'çok sıcak' : yo >= 24 ? 'sıcak' : yo >= 20 ? 'ılık' : 'serin')
+        : yg == null
+            ? null
+            : (yg >= 35 ? 'çok sıcak' : yg >= 30 ? 'sıcak' : yg >= 26 ? 'ılık' : 'serin');
+    if (yaz != null) {
       l.add(('Yazı ', 0));
-      l.add((
-        (s35 >= 30 || yg >= 35)
-            ? 'kavurucu sıcak'
-            : yg >= 31
-                ? 'sıcak'
-                : yg >= 27
-                    ? 'ılık'
-                    : 'serin',
-        2
-      ));
+      l.add((yaz, 2));
       l.add(('. ', 0));
     }
     if (yag != null) {
-      l.add((
-        yag >= 1000
-            ? 'Çok yağış alır'
-            : yag >= 700
-                ? 'Bol yağış alır'
-                : yag >= 450
-                    ? 'Orta düzeyde yağış alır'
-                    : yag >= 300
-                        ? 'Az yağış alır'
-                        : 'Pek yağış almaz',
-        3
-      ));
+      l.add((yagisHukmu(yag), 3));
       l.add(('.', 0));
     }
     return l;
@@ -2459,27 +2455,32 @@ class OzetKartGorunum extends StatelessWidget {
     final parca = KoyOzeti.iklimCumlesi(ik);
     String hukum(int kod) => parca.where((x) => x.$2 == kod).map((x) => x.$1).join(', ');
     final satirlar = <(IconData, Color, String, String, List<String>)>[
-      if (ik['kisGece'] is num)
+      if (ik['kisOrt'] is num || ik['kisGece'] is num)
         (
           Icons.ac_unit_rounded,
           const Color(0xFF8FD0FF),
           'Kış',
           hukum(1),
           [
-            if (ik['karGun'] is num) 'yılda ${(ik['karGun'] as num).round()} gün kar',
-            if (ik['donGun'] is num) 'yılda ${(ik['donGun'] as num).round()} gün don',
-            'kış geceleri ${sayiYaz(ik['kisGece'] as num, ondalik: 1)} °C',
+            if (ik['kisOrt'] is num)
+              'ortalama ${sayiYaz(ik['kisOrt'] as num)} °C'
+            else
+              'kış geceleri ${sayiYaz(ik['kisGece'] as num)} °C',
+            if ((ik['karGun'] as num? ?? 0) >= 0.5) 'yılda ${(ik['karGun'] as num).round()} gün kar',
           ]
         ),
-      if (ik['yazGunduz'] is num)
+      if (ik['yazOrt'] is num || ik['yazGunduz'] is num)
         (
           Icons.wb_sunny_rounded,
           const Color(0xFFFFB65C),
           'Yaz',
           hukum(2),
           [
-            'gündüz ${sayiYaz(ik['yazGunduz'] as num, ondalik: 1)} °C',
-            if ((ik['sicak35'] as num? ?? 0) >= 1) 'yılda ${(ik['sicak35'] as num).round()} gün 35 °C üstü',
+            if (ik['yazOrt'] is num)
+              'ortalama ${sayiYaz(ik['yazOrt'] as num)} °C'
+            else
+              'gündüzleri ${sayiYaz(ik['yazGunduz'] as num)} °C',
+            if (ik['yazGunduz'] is num && ik['yazOrt'] is num) 'öğleden sonra ${sayiYaz(ik['yazGunduz'] as num)} °C',
           ]
         ),
       if (ik['yagis'] is num)
@@ -2488,7 +2489,7 @@ class OzetKartGorunum extends StatelessWidget {
           const Color(0xFF5AB8FF),
           'Yağış',
           hukum(3),
-          ["m²'ye yılda ${sayiYaz((ik['yagis'] as num).round())} litre", 'Türkiye ortalaması 573'],
+          ["yılda ${sayiYaz((ik['yagis'] as num).round())} mm", 'Türkiye ortalaması ${KoyOzeti.turkiyeYagis} mm'],
         ),
     ];
     return Container(

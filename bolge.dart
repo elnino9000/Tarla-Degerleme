@@ -1,6 +1,6 @@
 // Bölge: parselin bulunduğu yeri tanıtan ölçümler (kullanıcı isteği, Aralık 2026).
 // Her satır bir ölçüme ya da kayda dayanır; ürün / bölge adı koda yazılmaz, veriden okunur.
-//  - Arazi şekli: yükseklik ızgarası (3 km), sabit eşiklerle (ova / engebeli / dağlık ...).
+//  - Arazi şekli: yükseklik ızgarası (2 km yarıçap), sabit eşiklerle (ova / engebeli / dağlık ...).
 //  - Manzara: yükseklik kesitiyle parselden deniz / göl görünüyor mu (arazi engeli).
 //  - Arazi örtüsü ve değişim: uydu arazi örtüsü haritası (10 m, yıllık; 2017 ve en güncel yıl).
 //  - Bahçe ve bağlar (5 km), geçim göstergeleri (10 km): OpenStreetMap kayıtları.
@@ -93,9 +93,12 @@ class Bolge {
     }
   }
 
-  /// 3 km çevrenin yükseklik ızgarası: rakım aralığı (kabartı) sabit eşiklerle adlandırılır.
+  /// Bölge ölçümlerinin yarıçapı (kullanıcı isteği, Aralık 2026): parsel ortada, her yöne 2 km'lik daire.
+  static const yaricap = 2.0;
+
+  /// 2 km çevrenin yükseklik ızgarası: rakım aralığı (kabartı) sabit eşiklerle adlandırılır.
   static Future<Map<String, dynamic>?> _sekil(double lat, double lon) async {
-    const r = 3.0;
+    const r = yaricap;
     final dA = r / 111.32, dO = r / (111.32 * math.cos(lat * math.pi / 180));
     final ll = <LatLng>[LatLng(lat, lon)];
     for (var j = 0; j < 11; j++) {
@@ -109,7 +112,7 @@ class Bolge {
     final z0 = z.isNotEmpty ? z.first : null;
     final cevre = [for (final v in z.skip(1)) if (v != null) v];
     if (z0 == null || cevre.length < 50) return null;
-    return sekilAdi(z0, cevre);
+    return {...sekilAdi(z0, cevre), 'r': yaricap};
   }
 
   /// Sabit eşikler (sınavda da denetlenir).
@@ -202,7 +205,7 @@ class Bolge {
     return true;
   }
 
-  // ------------------------------------------------ arazi örtüsü (3 km) ve 2017'den bu yana değişim
+  // ------------------------------------------------ arazi örtüsü (2 km) ve 2017'den bu yana değişim
   /// Arazi örtüsü: Esri uydu arazi haritası → yedeği Microsoft Planetary Computer'daki aynı veri (Impact Observatory
   /// 10 m yıllık arazi örtüsü, aynı sınıf numaraları). Biri yanıt vermezse diğerine kendiliğinden geçilir.
   static Future<Map<String, dynamic>?> _ortu(double lat, double lon) => Yedek.sirayla<Map<String, dynamic>?>([
@@ -211,7 +214,8 @@ class Bolge {
       ], sure: const Duration(seconds: 100), gecerli: (m) => m != null);
 
   static List<List<double>> _halka(double lat, double lon) {
-    final dLat = 3 / 111.32, dLon = 3 / (111.32 * math.cos(lat * math.pi / 180));
+    const r = yaricap;
+    final dLat = r / 111.32, dLon = r / (111.32 * math.cos(lat * math.pi / 180));
     return [
       for (var i = 0; i <= 48; i++) [lon + dLon * math.cos(i * math.pi / 24), lat + dLat * math.sin(i * math.pi / 24)]
     ];
@@ -222,7 +226,10 @@ class Bolge {
     return {for (final e in m.entries) '${e.key}': e.value / t};
   }
 
-  static Future<Map<String, dynamic>?> _ortuPc(double lat, double lon) => ortuPcHalka([_halka(lat, lon)]);
+  static Future<Map<String, dynamic>?> _ortuPc(double lat, double lon) async {
+    final m = await ortuPcHalka([_halka(lat, lon)]);
+    return m == null ? null : {...m, 'r': yaricap};
+  }
 
   /// Planetary Computer'dan verilen alanın (halkalar, [boylam, enlem]) en güncel ve ilk yıl sınıf oranları.
   static Future<Map<String, dynamic>?> ortuPcHalka(List<List<List<double>>> halkalar) async {
@@ -276,7 +283,8 @@ class Bolge {
   }
 
   static Future<Map<String, dynamic>?> _ortuEsri(double lat, double lon) async {
-    final dLat = 3 / 111.32, dLon = 3 / (111.32 * math.cos(lat * math.pi / 180));
+    const r = yaricap;
+    final dLat = r / 111.32, dLon = r / (111.32 * math.cos(lat * math.pi / 180));
     final halka = [
       for (var i = 0; i <= 48; i++) [lon + dLon * math.cos(i * math.pi / 24), lat + dLat * math.sin(i * math.pi / 24)]
     ];
@@ -334,6 +342,7 @@ class Bolge {
     }
 
     return {
+      'r': yaricap,
       'yil': son,
       'oran': oran(s),
       'karaDonum': s.values.fold<int>(0, (a, b) => a + b) * 100 * math.pow(math.cos(lat * math.pi / 180), 2) / 1000, // Web Mercator 10 m piksel
@@ -522,13 +531,15 @@ out tags geom qt;
   static List<(String, String, String)> cumleler(Map b, {num? parselRakim}) {
     final l = <(String, String, String)>[];
     final sk = b['sekil'] as Map?;
+    // eski kayıtlar 3 km ile ölçülmüştü: cümle ölçüldüğü yarıçapı yazar
+    String rYaz(Map? m) => _sayi(((m?['r'] as num?) ?? 3).round());
     if (sk != null) {
       final mn = (sk['min'] as num).round(), mx = (sk['max'] as num).round();
       final yer = _yerCumle[sk['yer']];
       l.add((
         'Arazi',
-        '${_sekilCumle[sk['tur']] ?? '${sk['tur']} bir bölge'}. 3 km çevrede yükseklik '
-            '${mn <= 0 ? 'deniz seviyesinden' : '${_sayi(mn)} metreden'} ${_sayi(mx)} metreye çıkıyor; '
+        '${_sekilCumle[sk['tur']] ?? '${sk['tur']} bir bölge'}. Parselin çevresindeki ${rYaz(sk)} km\'lik dairede '
+            'en alçak yer ${mn <= 0 ? 'deniz seviyesi' : '${_sayi(mn)} metre'}, en yüksek yer ${_sayi(mx)} metre; '
             'parsel ${_sayi(parselRakim != null && parselRakim >= mn - 5 && parselRakim <= mx + 5 ? parselRakim.round() : sk['parsel'] as num)} metrede${yer == null ? '' : ', $yer'}.',
         'sekil'
       ));
@@ -543,17 +554,18 @@ out tags geom qt;
       final pay = onda([for (final e in oran.entries) if (_sinifCumle[e.key] != null) (_sinifCumle[e.key]!, e.value)]);
       if (pay.isNotEmpty) {
         final az = (oran[7] ?? 0) < 0.05 ? ' Yerleşim çok az.' : '';
-        l.add(('Çevredeki arazi', 'Çevredeki (3 km) arazinin ${_ondaCumle(pay)}.$az', 'ortu'));
+        l.add(('Çevredeki arazi', 'Parselin çevresindeki ${rYaz(o)} km\'lik dairenin ${_ondaCumle(pay)}.$az', 'ortu'));
       }
       final d = degisim(o);
       if (d.isNotEmpty) {
-        final alan = (o['karaDonum'] as num?)?.toDouble() ?? 28274;
+        final rr = ((o['r'] as num?) ?? 3).toDouble();
+        final alan = (o['karaDonum'] as num?)?.toDouble() ?? math.pi * rr * rr * 1000;
         final parca = [
           for (final e in d)
             '${_sinifCumle[e.$1]} yaklaşık ${_sayi(((e.$3 - e.$2).abs() * alan / 100).round() * 100)} dönüm '
                 '${e.$3 > e.$2 ? 'arttı' : 'azaldı'}'
         ];
-        l.add(('Değişim', '${yilDen((o['ilkYil'] as num).toInt())} ${yilE((o['yil'] as num).toInt())} 3 km çevrede ${parca.join('; ')}.', 'degisim'));
+        l.add(('Değişim', '${yilDen((o['ilkYil'] as num).toInt())} ${yilE((o['yil'] as num).toInt())} bu ${rYaz(o)} km\'lik dairede ${parca.join('; ')}.', 'degisim'));
       }
     }
     final ur = b['urunler'] as List?;

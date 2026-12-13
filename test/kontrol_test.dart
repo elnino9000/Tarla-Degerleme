@@ -131,7 +131,21 @@ void main() {
       String h(int kod) => p.where((x) => x.$2 == kod).map((x) => x.$1).join(', ');
       expect(h(1), 'serin, ara sıra kar görür');
       expect(h(2), 'ılık');
-      expect(h(3), 'Orta düzeyde yağış alır');
+      expect(h(3), 'Orta (Türkiye ortalaması kadar)');
+    });
+    test('iklim ortalama sıcaklıkla, yağış Türkiye ortalamasına göre', () {
+      String h(Map ik, int kod) => KoyOzeti.iklimCumlesi(ik).where((x) => x.$2 == kod).map((x) => x.$1).join(', ');
+      // Erzurum benzeri: kış ortalaması −8, yaz 18
+      expect(h({'kisOrt': -8.0, 'karGun': 40, 'yazOrt': 18.0, 'yagis': 420}, 1), 'çok soğuk, bol kar yağar');
+      expect(h({'kisOrt': -8.0, 'yazOrt': 18.0}, 2), 'serin');
+      // Antalya benzeri
+      expect(h({'kisOrt': 10.5, 'karGun': 0, 'yazOrt': 28.4}, 1), 'ılık, kar görmez');
+      expect(h({'yazOrt': 28.4}, 2), 'çok sıcak');
+      expect(KoyOzeti.yagisHukmu(300), 'Kurak');
+      expect(KoyOzeti.yagisHukmu(420), 'Az yağışlı');
+      expect(KoyOzeti.yagisHukmu(573), contains('Türkiye ortalaması'));
+      expect(KoyOzeti.yagisHukmu(850), 'Bol yağışlı');
+      expect(KoyOzeti.yagisHukmu(1300), 'Çok bol yağışlı');
     });
   });
 
@@ -173,7 +187,9 @@ void main() {
       final metin = c.map((e) => '${e.$1}: ${e.$2}').join('\n');
       expect(metin, isNot(contains('%')), reason: metin);
       expect(metin, contains("7'si tarla"));
-      expect(metin, contains('deniz seviyesinden 261 metreye'));
+      expect(metin, contains('en alçak yer deniz seviyesi, en yüksek yer 261 metre'));
+      // eski kayıt (yarıçap yazılı değil) 3 km ile ölçülmüştü
+      expect(metin, contains("çevresindeki 3 km'lik dairede"));
       expect(metin, contains('Yerleşim çok az'));
       expect(metin, contains("2017'den 2025'e"));
       expect(metin, contains('yerleşim ve yol yaklaşık 400 dönüm arttı'));
@@ -183,6 +199,38 @@ void main() {
       expect(Bolge.yilDen(2019), "2019'dan");
       expect(Bolge.yilDen(2024), "2024'ten");
       expect(Bolge.yilE(2026), "2026'ya");
+    });
+    test('yol süresi mantık kuralı: 6 km yol 25 dakikada gidilmez', () {
+      expect(yolMakul({'yolM': 6000, 'dk': 25, 'kusM': 5000}), isFalse); // saatte 14 km
+      expect(yolMakul({'yolM': 6000, 'dk': 9, 'kusM': 5000}), isTrue); // saatte 40 km
+      expect(yolMakul({'yolM': 1200, 'dk': 4, 'kusM': 900}), isTrue); // kısa köy yolu
+      expect(yolMakul({'yolM': 100000, 'dk': 30}), isFalse); // saatte 200 km
+      expect(yolMakul({'yolM': 80000, 'dk': 60}), isTrue);
+      expect(yolMakul({'kusM': 5000}), isFalse); // yol tarifi yok
+    });
+    test('konumda her türün kendi simgesi ve rengi; aynı tür aynı renk', () {
+      final il = konumSimge({'grup': 'il'}), ilce = konumSimge({'grup': 'ilce', 'etiket': 'İlçe merkezi'});
+      final komsu = konumSimge({'grup': 'komsuIlce'}), koy = konumSimge({'grup': 'koy'});
+      final kale = konumSimge({'grup': 'bolge', 'etiket': 'Tarihi / turistik yer', 'cins': 'kale'});
+      final antik = konumSimge({'grup': 'bolge', 'etiket': 'Tarihi / turistik yer', 'cins': 'antik kent'});
+      final hava = konumSimge({'grup': 'bolge', 'etiket': 'Havalimanı'});
+      expect(ilce.$2, komsu.$2);
+      expect(kale.$2, antik.$2);
+      expect({il.$2, ilce.$2, koy.$2, kale.$2, hava.$2}.length, 5, reason: 'türler ayrı renkte');
+      expect({il.$1, ilce.$1, koy.$1, kale.$1, hava.$1}.length, 5, reason: 'türler ayrı simgede');
+      expect(suSimge('Nehir / çay'), Icons.waves_rounded);
+      expect(suSimge('Göl'), Icons.water_rounded);
+    });
+    test('bölge parsel ortada, 2 km yarıçaplı dairede ölçülür (kullanıcı isteği)', () {
+      expect(Bolge.yaricap, 2.0);
+      final c = Bolge.cumleler({
+        'sekil': {'tur': 'Hafif engebeli', 'min': 410, 'max': 520, 'parsel': 450, 'r': 2.0},
+        'ortu': {'r': 2.0, 'yil': 2025, 'oran': {'5': 0.8, '2': 0.2}},
+      });
+      final metin = c.map((e) => e.$2).join('\n');
+      expect(metin, contains("2 km'lik dairede"), reason: metin);
+      expect(metin, contains("2 km'lik dairenin"), reason: metin);
+      expect(metin, isNot(contains('3 km')), reason: metin);
     });
     test('kısa özet en az iki ölçümle kurulur', () {
       expect(Bolge.baslik({'sekil': {'tur': 'Dağlık'}}), isNull);
@@ -269,6 +317,26 @@ void main() {
       }
       expect(z.length, 2);
       expect(z.every((v) => v != null && v > 0 && v < 400), isTrue, reason: '$z');
+    });
+    });
+    test('gece ışığı: önce ve şimdi aynı üründen, yaz başından (NASA Black Marble)', () async {
+      Map<String, dynamic>? g;
+      try {
+        g = await Analiz.geceIsigi(37.81, 28.86, bugun: DateTime(2026, 12, 13));
+      } catch (e) {
+        markTestSkipped('NASA GIBS yanıt vermedi: $e');
+        return;
+      }
+      if (g == null) {
+        markTestSkipped('NASA GIBS görüntü vermedi');
+        return;
+      }
+      expect(g['tur'], 'gece');
+      expect('${g['onceTarih']}'.startsWith('2013') || '${g['onceTarih']}'.startsWith('2014') ||
+          '${g['onceTarih']}'.startsWith('2018') || '${g['onceTarih']}'.startsWith('2019'), isTrue, reason: '$g');
+      expect('${g['simdiTarih']}'.startsWith('2026') || '${g['simdiTarih']}'.startsWith('2025'), isTrue, reason: '$g');
+      expect('${g['simdi']}', contains('GapFilled_BRDF_Corrected_DayNightBand'));
+      expect('${g['simdi']}', contains('{z}/{y}/{x}'));
     });
   });
 
@@ -386,6 +454,27 @@ void main() {
       if (bo != null) {
         final sk = bo['sekil'] as Map?;
         if (sk != null) bak((sk['min'] as num) <= (sk['max'] as num), 'rakım aralığı ters');
+      }
+      // yol süresi mantık kuralı: saçma süre konumda yazılmaz (6 km yol 25 dk)
+      for (final b in satirlar.where((b) => b.bolum == 'Konum ve uzaklıklar')) {
+        final m = RegExp(r'^([\d.,]+) (km|metre) \(araçla (?:(\d+) saat ?)?(?:(\d+) dk)?\)').firstMatch(b.deger);
+        if (m == null) continue;
+        final km = double.parse(m.group(1)!.replaceAll('.', '').replaceAll(',', '.')) / (m.group(2) == 'metre' ? 1000 : 1);
+        final dk = int.parse(m.group(3) ?? '0') * 60 + int.parse(m.group(4) ?? '0');
+        if (dk >= 8) bak(km / (dk / 60) >= 24, 'saçma yol süresi: ${b.baslik} ${b.deger}');
+      }
+      // bölge 2 km'lik dairede ölçülür
+      for (final b in satirlar.where((b) => b.bolum == 'Bölge')) {
+        bak(!b.deger.contains("3 km'lik") && !b.deger.contains('(3 km)'), 'bölge 3 km ile ölçülmüş: ${b.deger}');
+      }
+      // dereler konum listesinde (Altyapı bölümünde su satırı yok)
+      for (final b in satirlar.where((b) => b.bolum == 'Altyapı ve su')) {
+        bak(b.ikon != Icons.water_rounded && b.ikon != Icons.waves_rounded, 'su Altyapı bölümünde: ${b.baslik}');
+      }
+      // Kozaklı: ilçe devlet hastanesi tek kaynakta (Overture / meta) kayıtlı; sağlık istisnasıyla yazılmalı
+      if (mah == 'Dörtyol' && (a['onemliYerler'] as List?) != null &&
+          Analiz.hizmetTeshis.any((s) => s.startsWith('Hastane |') && s.contains('overture'))) {
+        bak((a['onemliYerler'] as List).any((h) => h is Map && h['tur'] == 'Hastane'), 'Kozaklı hastanesi yok');
       }
       // satırın değeri etiketini tekrar etmez ("En yakın asfalt yol · 1,4 km · Asfalt yol" olmaz)
       for (final b in satirlar.where((b) => b.baslik == 'En yakın asfalt yol' || b.baslik == 'En yakın ana yol')) {

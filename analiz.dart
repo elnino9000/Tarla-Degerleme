@@ -606,6 +606,12 @@ class Analiz {
       final tr = [for (final x in parcalar) if (ad[x] != null) ad[x]!];
       if (tr.isNotEmpty && !(tr.length == 1 && tr.first == 'fabrika')) return tr.toSet().join(', ');
     }
+    // Overture kaydının türü (ör. "textile_mill", "dairy_manufacturer"): sözcüklerinden üretim
+    final ot = '${t['overture_tur'] ?? ''}'.toLowerCase();
+    if (ot.isNotEmpty) {
+      final tr = [for (final x in ot.split(RegExp(r'[_\s]+'))) if (ad[x] != null && ad[x] != 'fabrika') ad[x]!];
+      if (tr.isNotEmpty) return tr.toSet().join(', ');
+    }
     return null;
   }
 
@@ -783,7 +789,7 @@ class Analiz {
       hata('Yakındaki hizmet ve tesisler (OpenStreetMap) alınamadı: $e');
       return null;
     });
-    final fGecmis = olc('gecmisUydu', _gecmisUydu(lat0, lon0)).then<Map<String, dynamic>?>((v) => v,
+    final fGecmis = olc('gecmisUydu', geceIsigi(lat0, lon0)).then<Map<String, dynamic>?>((v) => v,
         onError: (Object e) => null);
     final fGolDeniz = olc('golDeniz', _golDeniz(lat0, lon0)).then<Map<String, dynamic>>((v) => v,
         onError: (Object e) {
@@ -1826,8 +1832,25 @@ class Analiz {
         return !anilan.any((k) => _kmArasi(la, lo, k.$2, k.$3) <= 7);
       });
       s['onemliYerler'] = on;
+      // adı kayıtlı olmayan fabrika / sanayi alanına, 600 m içindeki adlı işletmenin adı (ad zaten ne ürettiğini söyler:
+      // "İpek Un Fabrikası"; kullanıcı: fabrikanın adı ve üretimi kısaca yazsın)
+      for (final c in (s['cevre'] as List? ?? const [])) {
+        if (c is! Map || !'${c['tur']}'.startsWith('Fabrika') || '${c['ad'] ?? ''}'.isNotEmpty) continue;
+        final la = (c['lat'] as num?)?.toDouble(), lo = (c['lon'] as num?)?.toDouble();
+        if (la == null || lo == null) continue;
+        Map? en;
+        var enD = 0.6;
+        for (final f in sonFabrikalar) {
+          final d = _kmArasi(la, lo, f['lat'] as double, f['lon'] as double);
+          if (d < enD) {
+            enD = d;
+            en = f;
+          }
+        }
+        if (en != null) c['ad'] = en['ad'];
+      }
     }
-    final gu = await sinirli('eski uydu fotoğrafı', fGecmis);
+    final gu = await sinirli('gece ışığı görüntüsü', fGecmis);
     if (gu != null) s['gecmisUydu'] = gu;
     if (yetismeyen.isNotEmpty) teshis['sureDoldu'] = yetismeyen;
     _uyarilar(s);
@@ -4471,6 +4494,7 @@ out geom($bb) qt;
   }
 
   static List<String> hizmetTeshis = [];
+  static List<Map<String, dynamic>> sonFabrikalar = [];
   static Future<List<Map<String, dynamic>>> _onemliYerler(double lat, double lon,
       [String? googleAnahtar, String? ilAd]) async {
     final a = '${lat.toStringAsFixed(6)},${lon.toStringAsFixed(6)}';
@@ -4771,6 +4795,22 @@ out center qt;
         if (sonuc[k]) dogrulandi.add(okullar[k]);
       }
     }
+    // SAĞLIK (kullanıcı kararı, Aralık 2026): hastane, ASM / sağlık ocağı, sağlık evi, tıp merkezi, ağız ve diş
+    // sağlığı TEK kaynakla da yazılır (ilçe devlet hastanesi çoğu zaman yalnızca bir kaynakta kayıtlı). Ad türüyle
+    // çelişmemeli (sınıflandırma zaten bunu denetler). Eczane bu istisnaya girmez.
+    const saglik = {'Hastane', 'Sağlık ocağı / ASM', 'Sağlık evi', 'Tıp merkezi / poliklinik', 'Ağız ve diş sağlığı'};
+    for (var i = 0; i < adaylar.length; i++) {
+      if (saglik.contains(adaylar[i].$2.$2) &&
+          '${adaylar[i].$1['name:tr'] ?? adaylar[i].$1['name'] ?? ''}'.trim().isNotEmpty) {
+        dogrulandi.add(i);
+      }
+    }
+    // fabrika / sanayi adları (Çevre listesindeki adsız fabrika kaydına, aynı yerdeki işletmenin adı yazılır)
+    sonFabrikalar = [
+      for (final x in adaylar)
+        if (x.$2.$2 == 'Fabrika' && '${x.$1['name:tr'] ?? x.$1['name'] ?? ''}'.trim().isNotEmpty)
+          {'ad': '${x.$1['name:tr'] ?? x.$1['name']}'.trim(), 'lat': x.$3, 'lon': x.$4}
+    ];
     // teşhis (yalnızca sınav / teşhis çalışmasında okunur): adayların kaynağı ve doğrulanıp doğrulanmadığı
     hizmetTeshis = [
       for (var i = 0; i < adaylar.length; i++)
@@ -4795,6 +4835,8 @@ out center qt;
           'lon': lo,
           'ad': '${t['name:tr'] ?? t['name'] ?? ''}',
           if (_sahiplik(t) != null) 'sahip': _sahiplik(t),
+          // fabrika: ne ürettiği (haritadaki product / industrial kaydının Türkçesi)
+          if (g.$2 == 'Fabrika' && _uretim(t) != null) 'uretim': _uretim(t),
         };
       }
     }
@@ -4809,105 +4851,68 @@ out center qt;
     return liste;
   }
 
-  /// Esri uydu arşivi (Wayback): parselin bugünkü fotoğrafı ve ondan yaklaşık 6 yıl önce arşive eklenmiş
-  /// fotoğrafı. Yalnızca o noktada gerçekten daha eski, farklı bir fotoğraf varsa döner (yoksa hiç gösterilmez).
-  /// Tarih, fotoğrafın arşive eklendiği tarihtir (çekim tarihi biraz daha eski olabilir).
-  static Future<Map<String, dynamic>?> _gecmisUydu(double lat, double lon) async {
-    final r = await http
-        .get(Uri.parse('https://s3-us-west-2.amazonaws.com/config.maptiles.arcgis.com/waybackconfig.json'))
-        .timeout(const Duration(seconds: 20));
-    if (r.statusCode != 200) return null;
-    final cfg = jsonDecode(r.body);
-    if (cfg is! Map) return null;
-    final surumler = <(int, DateTime)>[];
-    for (final e in cfg.entries) {
-      final no = int.tryParse('${e.key}');
-      final m = RegExp(r'(\d{4})-(\d{2})-(\d{2})').firstMatch('${(e.value is Map ? e.value['itemTitle'] : '')}');
-      if (no == null || m == null) continue;
-      surumler.add((no, DateTime(int.parse(m[1]!), int.parse(m[2]!), int.parse(m[3]!))));
-    }
-    if (surumler.length < 2) return null;
-    surumler.sort((p, q) => p.$2.compareTo(q.$2));
-    final tarihi = {for (final x in surumler) x.$1: x.$2};
-    const z = 17;
-    final n = 1 << z;
+  /// GECE IŞIĞI (kullanıcı isteği, Aralık 2026; eski / bugün uydu fotoğrafının yerine): NASA Black Marble
+  /// (VIIRS gece ışığı, ay ışığı ve bulut düzeltilmiş, boşlukları doldurulmuş) parselin çevresi, önce ve şimdi.
+  /// İki görüntü aynı üründen ve aynı mevsimden (yaz başı: kar ve uzun gece parlaması yok) alınır ki
+  /// karşılaştırma doğru olsun. Uygulama yorum yapmaz; yalnızca iki görüntüyü ve tarihini gösterir.
+  /// Yedek: Suomi NPP uydusu → NOAA-20 → NOAA-21 (aynı ürün, ayrı uydular).
+  static const _gibs = 'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best';
+  static String geceKaro(String katman, String tarih) =>
+      '$_gibs/$katman/default/$tarih/GoogleMapsCompatible_Level8/{z}/{y}/{x}.png';
+  static Future<Map<String, dynamic>?> geceIsigi(double lat, double lon, {DateTime? bugun}) async {
+    const z = 8;
+    const n = 1 << z;
     final col = ((lon + 180) / 360 * n).floor();
     final rad = lat * math.pi / 180;
     final row = ((1 - math.log(math.tan(rad) + 1 / math.cos(rad)) / math.pi) / 2 * n).floor();
-    // bu sürümde parselin karesi gerçekte hangi sürümün fotoğrafı
-    Future<int?> kaynak(int surum) async {
-      final t = await http
-          .get(Uri.parse('https://wayback.maptiles.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/'
-              'tilemap/$surum/$z/$row/$col'))
-          .timeout(const Duration(seconds: 15));
-      if (t.statusCode != 200) return null;
-      final j = jsonDecode(t.body);
-      if (j is! Map) return null;
-      final sec = j['select'];
-      if (sec is List && sec.isNotEmpty && sec.first is num) return (sec.first as num).toInt();
-      final d = j['data'];
-      if (d is List && d.isNotEmpty && d.first == 1) return surum;
+    Future<bool> dolu(String katman, String tarih) async {
+      for (var deneme = 0; deneme < 2; deneme++) {
+        try {
+          final t = await http
+              .get(Uri.parse(geceKaro(katman, tarih)
+                  .replaceAll('{z}', '$z')
+                  .replaceAll('{y}', '$row')
+                  .replaceAll('{x}', '$col')))
+              .timeout(const Duration(seconds: 25));
+          // boş (saydam) karo birkaç yüz bayttır; gerçek gece görüntüsü onlarca KB
+          if (t.statusCode == 200) return t.bodyBytes.length > 8000;
+          if (t.statusCode < 500) return false;
+        } catch (_) {}
+      }
+      return false;
+    }
+
+    const snpp = 'VIIRS_SNPP_GapFilled_BRDF_Corrected_DayNightBand_Radiance';
+    const n20 = 'VIIRS_NOAA20_GapFilled_BRDF_Corrected_DayNightBand_Radiance';
+    const n21 = 'VIIRS_NOAA21_GapFilled_BRDF_Corrected_DayNightBand_Radiance';
+    const gunler = ['06-15', '06-22', '07-01', '07-08', '06-08'];
+    Future<(String, String)?> bul(List<String> katmanlar, List<int> yillar) async {
+      for (final y in yillar) {
+        for (final k in katmanlar) {
+          for (final g in gunler) {
+            if (await dolu(k, '$y-$g')) return (k, '$y-$g');
+          }
+        }
+      }
       return null;
     }
 
-    // Arşivin bazı sürümleri bazı yerlerde boş (tek renk gri) kare verir: "fotoğraf var" denen sürümün karesi
-    // gerçekten indirilip bakılır (gerçek uydu fotoğrafı karesi birkaç KB'tır, boş kare ~0,5 KB). Boşsa bir önceki
-    // sürüm denenir; gri kutu hiç gösterilmez.
-    final doluOnbellek = <int, bool>{};
-    Future<bool> dolu(int surum) async {
-      final v = doluOnbellek[surum];
-      if (v != null) return v;
-      var sonuc = true;
-      for (final (zz, r, c) in [(z, row, col)]) {
-        try {
-          final t = await http
-              .get(Uri.parse('https://wayback.maptiles.arcgis.com/arcgis/rest/services/World_Imagery/WMTS/1.0.0/'
-                  'default028mm/MapServer/tile/$surum/$zz/$r/$c'))
-              .timeout(const Duration(seconds: 15));
-          if (t.statusCode != 200 || t.bodyBytes.length < 1500) sonuc = false;
-        } catch (_) {
-          sonuc = false;
-        }
-        if (!sonuc) break;
-      }
-      return doluOnbellek[surum] = sonuc;
-    }
-
-    int? yeni;
-    for (final x in surumler.reversed.take(12)) {
-      final k = await kaynak(x.$1);
-      if (k != null && await dolu(k)) {
-        yeni = k;
-        break;
-      }
-    }
-    if (yeni == null) return null;
-    final yeniT = tarihi[yeni] ?? surumler.last.$2;
-    final hedef = DateTime(yeniT.year - 6, yeniT.month, yeniT.day);
-    // hedef tarihten (≈6 yıl önce) geriye doğru, sonra en eskiden ileri doğru: karesi dolu, farklı bir fotoğraf
-    final adaylar = [
-      ...surumler.where((x) => !x.$2.isAfter(hedef)).toList().reversed,
-      ...surumler.where((x) => x.$2.isAfter(hedef) && x.$2.isBefore(yeniT)),
-    ];
-    int? eski;
-    var denenen = 0;
-    final bakilan = <int>{};
-    for (final x in adaylar) {
-      if (denenen >= 10) break;
-      final k = await kaynak(x.$1);
-      if (k == null || k == yeni || !bakilan.add(k)) continue;
-      denenen++;
-      if (await dolu(k)) {
-        eski = k;
-        break;
-      }
-    }
-    if (eski == null || eski == yeni) return null;
-    final eskiT = tarihi[eski];
-    if (eskiT == null || !eskiT.isBefore(yeniT)) return null;
-    String yaz(DateTime d) => '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
-    return {'eski': eski, 'eskiTarih': yaz(eskiT), 'yeni': yeni, 'yeniTarih': yaz(yeniT)};
+    final b = bugun ?? DateTime.now();
+    final sonYil = b.month >= 8 ? b.year : b.year - 1;
+    final once = await bul([snpp], [2013, 2014]) ?? await bul([n20], [2018, 2019]);
+    if (once == null) return null;
+    // şimdi: mümkünse öncekiyle aynı uydu (aynı parlaklık ölçeği)
+    final simdi = await bul(once.$1 == snpp ? [snpp, n20, n21] : [n20, n21, snpp], [sonYil, sonYil - 1]);
+    if (simdi == null) return null;
+    return {
+      'tur': 'gece',
+      'once': geceKaro(once.$1, once.$2),
+      'onceTarih': once.$2,
+      'simdi': geceKaro(simdi.$1, simdi.$2),
+      'simdiTarih': simdi.$2,
+    };
   }
+
 
   /// İklim: son 10 tam yılın günlük verisi (Open-Meteo arşivi, ERA5 tabanlı). Hesap yalnızca ortalama:
   /// kış gecesi = Aralık–Mart günlük en düşüklerin ortalaması, yaz gündüzü = Haziran–Eylül günlük en
@@ -4916,27 +4921,28 @@ out center qt;
   static Future<Map<String, dynamic>?> iklim(double lat, double lon) async {
     final son = DateTime.now().year - 1, ilk = son - 9;
     List<String> gun;
-    List tmax, tmin, yag, kar;
+    List tmax, tmin, yag, kar, tort;
     var kaynak = 'Open-Meteo (ERA5)';
     try {
       final r = await http
           .get(Uri.parse('https://archive-api.open-meteo.com/v1/archive'
               '?latitude=${lat.toStringAsFixed(4)}&longitude=${lon.toStringAsFixed(4)}'
               '&start_date=$ilk-01-01&end_date=$son-12-31'
-              '&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,snowfall_sum&timezone=Europe%2FIstanbul'))
+              '&daily=temperature_2m_max,temperature_2m_min,temperature_2m_mean,precipitation_sum,snowfall_sum&timezone=Europe%2FIstanbul'))
           .timeout(const Duration(seconds: 40));
       if (r.statusCode != 200) throw Exception('sunucu yanıtı ${r.statusCode}');
       final d = (jsonDecode(r.body) as Map)['daily'] as Map;
       gun = (d['time'] as List).cast<String>();
       tmax = d['temperature_2m_max'] as List;
       tmin = d['temperature_2m_min'] as List;
+      tort = (d['temperature_2m_mean'] as List?) ?? const [];
       yag = d['precipitation_sum'] as List;
       kar = (d['snowfall_sum'] as List?) ?? const [];
     } catch (_) {
       // yedek: NASA POWER günlük verisi (sıcaklık, yağış; kar = kar olarak düşen yağış, mm su → cm kar ≈ ×1,43)
       final r = await http
           .get(Uri.parse('https://power.larc.nasa.gov/api/temporal/daily/point'
-              '?parameters=T2M_MAX,T2M_MIN,PRECTOTCORR,PRECSNOLAND&community=AG'
+              '?parameters=T2M,T2M_MAX,T2M_MIN,PRECTOTCORR,PRECSNOLAND&community=AG'
               '&latitude=${lat.toStringAsFixed(4)}&longitude=${lon.toStringAsFixed(4)}'
               '&start=${ilk}0101&end=${son}1231&format=JSON'))
           .timeout(const Duration(seconds: 60));
@@ -4950,6 +4956,7 @@ out center qt;
       gun = [for (final g in anahtarlar) '${g.substring(0, 4)}-${g.substring(4, 6)}-${g.substring(6, 8)}'];
       tmax = [for (final g in anahtarlar) v('T2M_MAX', g)];
       tmin = [for (final g in anahtarlar) v('T2M_MIN', g)];
+      tort = [for (final g in anahtarlar) v('T2M', g)];
       yag = [for (final g in anahtarlar) v('PRECTOTCORR', g)];
       kar = [for (final g in anahtarlar) (v('PRECSNOLAND', g) == null ? null : v('PRECSNOLAND', g)! * 1.43)];
       kaynak = 'NASA POWER';
@@ -4957,9 +4964,21 @@ out center qt;
     var karGun = 0, sicak35 = 0;
     double kisT = 0, yazT = 0, yagT = 0;
     var kisN = 0, yazN = 0, don = 0, yagN = 0;
+    // ortalama sıcaklık (kullanıcı isteği): kış = Aralık–Şubat, yaz = Haziran–Ağustos günlük ortalamaları
+    double kisO = 0, yazO = 0;
+    var kisON = 0, yazON = 0;
     for (var i = 0; i < gun.length; i++) {
       final ay = int.parse(gun[i].substring(5, 7));
       final mn = tmin[i], mx = tmax[i], y = yag[i];
+      final to = i < tort.length ? tort[i] : null;
+      if (to is num && (ay == 12 || ay <= 2)) {
+        kisO += to;
+        kisON++;
+      }
+      if (to is num && ay >= 6 && ay <= 8) {
+        yazO += to;
+        yazON++;
+      }
       if (mn is num && (ay == 12 || ay <= 3)) {
         kisT += mn;
         kisN++;
@@ -4986,6 +5005,8 @@ out center qt;
       'karGun': karGun / yil,
       'sicak35': sicak35 / yil,
       'yagis': yagT / yil,
+      if (kisON > 60) 'kisOrt': kisO / kisON,
+      if (yazON > 60) 'yazOrt': yazO / yazON,
       'yillar': '$ilk–$son',
       'kaynak': kaynak,
     };

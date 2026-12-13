@@ -621,7 +621,7 @@ class OvertureYer {
             'type': 'node',
             'lat': la,
             'lon': lo,
-            'tags': {'name': ad, et.$1: et.$2},
+            'tags': {'name': ad, et.$1: et.$2, if ('${oz['basic_category'] ?? ''}'.isNotEmpty) 'overture_tur': '${oz['basic_category']}'},
             'veriler': veriKumeleri(oz['sources']),
           });
         }
