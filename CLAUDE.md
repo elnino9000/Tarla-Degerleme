@@ -365,3 +365,14 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
     - Geçmiş / bugün uydu fotoğrafı yerine GECE IŞIĞI (önce / şimdi) gösterilir: koyu zemin, okunur yazı, parsel
       çizgisi; görüntü yorumlanmaz, yalnızca yılıyla gösterilir.
 
+32. **Sarıca (Biga / Çanakkale, 0/1032) kontrolünden çıkan dersler (Aralık 2026):**
+    - "Yamaç" eğimli yerdir: Bölge cümlesinde parselin yeri, parselin KENDİ ölçülen eğimiyle yazılır; eğim %6 altıysa
+      "düz bir yerde", üstündeyse "eğimli bir yamaçta" (2 km'lik dairenin yükseklik farkı parselin kendisini anlatmaz).
+    - Köye uzaklık köyün İLK EVİNDEN ölçülür (`Analiz.koyIlkEv`): binalar Overture "buildings" (OpenStreetMap +
+      Microsoft + Google uydu çizimleri; yedek: haritadaki OSM yapıları); köyün evleri = köy merkezinin 250 m
+      içindeki binalardan başlayıp aralarında en çok 100 m olan binalarla büyüyen küme. Satır: "X · köyün ilk evine
+      kuş uçuşu · köy merkezine Y, araçla Z". Parsele 1 km içindeki "En yakın bina" uzaklığı Parsel bölümünde
+      yazılır (yalnızca uzaklık; imar / köy içi hükmü yok, 2. madde).
+    - Haritada çizilmemiş dere / elektrik / su gösterilemez (3. madde). Elektrik / su aboneliği için açık resmî kaynak
+      yok. EU-Hydro (Copernicus) dere ağı denendi: sunucusu yanıt vermedi (503), eklenmedi.
+

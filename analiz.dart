@@ -1426,6 +1426,43 @@ class Analiz {
               (x['yolM'] as num) > 75000 ||
               (x['yolM'] as num) > (x['kusM'] as num) * 1.8));
       s['merkezler'] = m;
+      // KÖYÜN İLK EVİ (kullanıcı isteği): köye uzaklık köyün ortasından değil, parsele en yakın evinden ölçülür.
+      // Binalar: Overture (OpenStreetMap + Microsoft + Google uydu çizimleri) → yedek: haritadaki (OSM) yapılar.
+      // Köyün evleri = köy merkezinin 250 m içindeki binalardan başlayıp aralarında en çok 100 m olan binalarla
+      // büyüyen küme. Parsele en yakın küme binası "ilk ev"dir. En yakın bina da (hangi köyden olursa olsun) yazılır.
+      final koyK = m.where((x) => x['grup'] == 'koy').toList();
+      try {
+        final pm = y.geri(XY(0, 0));
+        final kc = koyK.isEmpty ? null : koyK.first;
+        final kusK = (kc?['kusM'] as num?)?.toDouble() ?? 0;
+        // tek okumada hem parselin hem köyün çevresi: ikisinin ortası, yeterli yarıçap
+        final oLat = kc == null ? pm.latitude : (pm.latitude + (kc['lat'] as double)) / 2;
+        final oLon = kc == null ? pm.longitude : (pm.longitude + (kc['lon'] as double)) / 2;
+        final yaricap = math.min(4.5, kusK / 2000 + 1.5);
+        List<(double, double)> bl;
+        try {
+          bl = await olc('binalar', OvertureYer.binalar(oLat, oLon, km: yaricap).timeout(const Duration(seconds: 90)));
+          teshis['binaKaynak'] = 'overture ${bl.length}';
+        } catch (e) {
+          bl = [for (final yp in yapilar) (y.geri(yp.merkez).latitude, y.geri(yp.merkez).longitude)];
+          teshis['binaKaynak'] = 'osm ${bl.length} ($e)';
+        }
+        double uz((double, double) p) => noktaParsel(y.xy(p.$1, p.$2), parsel);
+        if (bl.isNotEmpty) {
+          final en = bl.map(uz).reduce(math.min);
+          if (en <= 1000) s['enYakinBina'] = en < 1 ? 0.0 : en;
+        }
+        if (kc != null && bl.isNotEmpty) {
+          final ilk = koyIlkEv(bl, kc['lat'] as double, kc['lon'] as double, uz);
+          if (ilk != null) {
+            kc['ilkEvM'] = ilk.$3 < 1 ? 0.0 : ilk.$3;
+            kc['ilkEvLat'] = ilk.$1;
+            kc['ilkEvLon'] = ilk.$2;
+          }
+        }
+      } catch (e) {
+        teshis['ilkEvHata'] = '$e';
+      }
       // köy yerleşiminin başladığı yer: parselden köy merkezine doğru tapuya sor
       final koyM = m.where((x) => x['grup'] == 'koy').toList();
       if (koyM.isNotEmpty) {
@@ -4494,6 +4531,58 @@ out geom($bb) qt;
   }
 
   static List<String> hizmetTeshis = [];
+
+  /// Köyün parsele en yakın evi: köy merkezinin 250 m içindeki binalardan (yoksa merkeze 500 m içindeki en yakın
+  /// binadan) başlayıp birbirine en çok [bag] metre olan binalarla büyüyen küme; kümenin parsele en yakın binası.
+  /// Döner: (enlem, boylam, parsele uzaklık metre) ya da köyün binası yoksa null.
+  static (double, double, double)? koyIlkEv(List<(double, double)> binalar, double mLat, double mLon,
+      double Function((double, double)) parseleUzaklik, {double bag = 100}) {
+    if (binalar.isEmpty) return null;
+    final kx = 111320.0 * math.cos(mLat * math.pi / 180), ky = 110574.0;
+    final xs = [for (final b in binalar) ((b.$2 - mLon) * kx, (b.$1 - mLat) * ky)];
+    double d0(int i) => math.sqrt(xs[i].$1 * xs[i].$1 + xs[i].$2 * xs[i].$2);
+    final kume = <int>{for (var i = 0; i < xs.length; i++) if (d0(i) <= 250) i};
+    if (kume.isEmpty) {
+      var en = -1;
+      for (var i = 0; i < xs.length; i++) {
+        if (d0(i) <= 500 && (en < 0 || d0(i) < d0(en))) en = i;
+      }
+      if (en < 0) return null;
+      kume.add(en);
+    }
+    // ızgara: her hücre bag metre
+    final izgara = <(int, int), List<int>>{};
+    for (var i = 0; i < xs.length; i++) {
+      (izgara[((xs[i].$1 / bag).floor(), (xs[i].$2 / bag).floor())] ??= []).add(i);
+    }
+    final kuyruk = [...kume];
+    while (kuyruk.isNotEmpty) {
+      final i = kuyruk.removeLast();
+      final cx = (xs[i].$1 / bag).floor(), cy = (xs[i].$2 / bag).floor();
+      for (var dx = -1; dx <= 1; dx++) {
+        for (var dy = -1; dy <= 1; dy++) {
+          for (final j in izgara[(cx + dx, cy + dy)] ?? const <int>[]) {
+            if (kume.contains(j)) continue;
+            final ex = xs[j].$1 - xs[i].$1, ey = xs[j].$2 - xs[i].$2;
+            if (ex * ex + ey * ey <= bag * bag) {
+              kume.add(j);
+              kuyruk.add(j);
+            }
+          }
+        }
+      }
+    }
+    int? en;
+    double enD = double.infinity;
+    for (final i in kume) {
+      final d = parseleUzaklik(binalar[i]);
+      if (d < enD) {
+        enD = d;
+        en = i;
+      }
+    }
+    return en == null ? null : (binalar[en].$1, binalar[en].$2, enD);
+  }
   static List<Map<String, dynamic>> sonFabrikalar = [];
   static Future<List<Map<String, dynamic>>> _onemliYerler(double lat, double lon,
       [String? googleAnahtar, String? ilAd]) async {

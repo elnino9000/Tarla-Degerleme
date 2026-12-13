@@ -381,9 +381,10 @@ class VektorKaro {
 // Anahtarsız, ücretsiz: aylık yayımlanan PMTiles arşivinden yalnızca parselin çevresindeki karolar okunur
 // (HTTP aralık isteğiyle; dosyanın tamamı inmez). Hizmet yedeği olarak kullanılır.
 class OvertureYer {
-  static String? _adres;
-  static Uint8List? _baslik;
-  static final _dizinler = <int, List<(int, int, int, int)>>{}; // dizin konumu → girdiler
+  // tema başına (places / buildings) arşiv adresi, başlığı ve dizinleri
+  static final _adresler = <String, String>{};
+  static final _basliklar = <String, Uint8List>{};
+  static final _dizinler = <String, List<(int, int, int, int)>>{}; // "url|dizin konumu" → girdiler
 
   static const _ua = {'User-Agent': 'TarlaAnaliz/1.0'};
 
@@ -400,8 +401,10 @@ class OvertureYer {
   }
 
   /// En güncel yayın: Overture'ın yayın kataloğundan (bulunamazsa bilinen son yayın)
-  static Future<String> _arsiv() async {
-    if (_adres != null) return _adres!;
+  static Future<String> _arsiv([String tema = 'places']) async {
+    final hazir = _adresler[tema];
+    if (hazir != null) return hazir;
+    Uint8List? baslik;
     var surum = '2026-11-18.0';
     try {
       final r = await http
@@ -411,21 +414,22 @@ class OvertureYer {
         final bulunan = RegExp(r'(20\d\d-\d\d-\d\d\.\d+)').allMatches(r.body).map((m) => m.group(1)!).toList()..sort();
         // en yeni sürümün karoları henüz yayımlanmamış olabilir: yeniden eskiye denenir
         for (final s in bulunan.reversed.take(3)) {
-          final u = 'https://overturemaps-extras-us-west-2.s3.us-west-2.amazonaws.com/tiles/$s/places.pmtiles';
+          final u = 'https://overturemaps-extras-us-west-2.s3.us-west-2.amazonaws.com/tiles/$s/$tema.pmtiles';
           try {
             final b = await _aralik(u, 0, 127);
             if (b.length >= 7 && String.fromCharCodes(b.sublist(0, 7)) == 'PMTiles') {
               surum = s;
-              _baslik = b;
+              baslik = b;
               break;
             }
           } catch (_) {}
         }
       }
     } catch (_) {}
-    _adres = 'https://overturemaps-extras-us-west-2.s3.us-west-2.amazonaws.com/tiles/$surum/places.pmtiles';
-    _baslik ??= await _aralik(_adres!, 0, 127);
-    return _adres!;
+    final adres = 'https://overturemaps-extras-us-west-2.s3.us-west-2.amazonaws.com/tiles/$surum/$tema.pmtiles';
+    baslik ??= await _aralik(adres, 0, 127);
+    _basliklar[tema] = baslik;
+    return _adresler[tema] = adres;
   }
 
   static int _u64(Uint8List b, int o) => ByteData.sublistView(b, o, o + 8).getUint64(0, Endian.little);
@@ -485,16 +489,16 @@ class OvertureYer {
   }
 
   static Future<List<(int, int, int, int)>> _dizin(String url, int konum, int uzunluk, int sik) async {
-    final d = _dizinler[konum];
+    final d = _dizinler['$url|$konum'];
     if (d != null) return d;
     final b = _dizinCoz(_ac(await _aralik(url, konum, uzunluk), sik));
-    _dizinler[konum] = b;
+    _dizinler['$url|$konum'] = b;
     return b;
   }
 
-  static Future<Uint8List?> _karo(int z, int x, int y) async {
-    final url = await _arsiv();
-    final h = _baslik!;
+  static Future<Uint8List?> _karo(int z, int x, int y, [String tema = 'places']) async {
+    final url = await _arsiv(tema);
+    final h = _basliklar[tema]!;
     final kokOfs = _u64(h, 8), kokUz = _u64(h, 16), yaprakOfs = _u64(h, 40), veriOfs = _u64(h, 56);
     final dizinSik = h[97], karoSik = h[98];
     final no = _karoNo(z, x, y);
@@ -581,6 +585,51 @@ class OvertureYer {
 
   /// Teşhis: okunan ham kayıtlar (yalnızca teşhis çalışmasında okunur)
   static final List<Map<String, dynamic>> ham = [];
+
+  /// Binalar (Overture "buildings": OpenStreetMap + Microsoft + Google uydu çizimleri). [lat],[lon] merkezli [km]
+  /// yarıçaplı kare içindeki binaların merkez noktaları. Köyün ilk evini ve parsele en yakın binayı bulmak için.
+  static Future<List<(double, double)>> binalar(double lat, double lon, {double km = 2}) async {
+    await _arsiv('buildings');
+    // buildings arşivinin en ayrıntılı yakınlığı (başlıktaki en büyük yakınlık; çoğunlukla 14)
+    final int z = _basliklar['buildings']![101].clamp(12, 15).toInt();
+    final dLat = km * 1000 / 110574.0, dLon = km * 1000 / (111320.0 * math.cos(lat * math.pi / 180));
+    final x0 = VektorKaro._tx(lon - dLon, z), x1 = VektorKaro._tx(lon + dLon, z);
+    final y0 = VektorKaro._ty(lat + dLat, z), y1 = VektorKaro._ty(lat - dLat, z);
+    final karolar = [for (var x = x0; x <= x1; x++) for (var y = y0; y <= y1; y++) (x, y)];
+    if (karolar.length > 120) throw Exception('bina alanı çok geniş');
+    final sonuc = <(double, double)>[];
+    var i = 0, hata = 0;
+    Future<void> isci() async {
+      while (i < karolar.length) {
+        final (x, y) = karolar[i++];
+        Uint8List? b;
+        try {
+          b = await _karo(z, x, y, 'buildings');
+        } catch (_) {
+          hata++;
+        }
+        if (b == null || b.isEmpty) continue;
+        for (final katman in VektorKaro._coz(b).entries) {
+          if (!katman.key.contains('building')) continue;
+          for (final (_, _, parcalar, kapsam) in katman.value) {
+            if (parcalar.isEmpty || parcalar.first.isEmpty) continue;
+            final h = parcalar.first;
+            var sx = 0.0, sy = 0.0;
+            for (final (px, py) in h) {
+              sx += px;
+              sy += py;
+            }
+            final (la, lo) = VektorKaro._latlon(z, x, y, sx / h.length, sy / h.length, kapsam);
+            sonuc.add((la, lo));
+          }
+        }
+      }
+    }
+
+    await Future.wait([for (var k = 0; k < 10; k++) isci()]);
+    if (hata > karolar.length ~/ 2) throw Exception('Overture bina karoları okunamadı');
+    return sonuc;
+  }
 
   /// Parselin [km] çevresindeki hizmet niteliğindeki yerler (harita kaydı biçiminde).
   static Future<List<Map<String, dynamic>>> hizmetler(double lat, double lon, {double km = 10}) async {

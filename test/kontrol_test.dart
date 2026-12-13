@@ -23,7 +23,8 @@ const parseller = [
   ('Ordu', 'Ünye', 'Beylerce', '3792', '7'),
   ('Aydın', 'Söke', 'Yenidoğan', '200', '9'),
   ('Balıkesir', 'Bandırma', 'Musakça', '0', '839'),
-  ('Nevşehir', 'Kozaklı', 'Dörtyol', '115', '245'), // kullanıcı ekranı: hizmetler eksik, "Asfalt yol · Asfalt yol"
+  ('Nevşehir', 'Kozaklı', 'Dörtyol', '115', '245'),
+  ('Çanakkale', 'Biga', 'Sarıca', '0', '1032'), // kullanıcı: düz parsele "yamaçta", köy ortasından ölçülüyor // kullanıcı ekranı: hizmetler eksik, "Asfalt yol · Asfalt yol"
 ];
 
 String k(String s) => trKucuk(s);
@@ -199,6 +200,24 @@ void main() {
       expect(Bolge.yilDen(2019), "2019'dan");
       expect(Bolge.yilDen(2024), "2024'ten");
       expect(Bolge.yilE(2026), "2026'ya");
+    });
+    test('köye uzaklık köyün ilk evinden ölçülür (Sarıca kontrolü)', () {
+      // köy merkezi (40.0, 27.0); evler merkezden doğuya 80 m arayla 600 m uzanıyor; 1,5 km doğuda tek başına bir ev
+      const mLat = 40.0, mLon = 27.0;
+      final kx = 111320.0 * math.cos(mLat * math.pi / 180);
+      final evler = [for (var i = 0; i <= 7; i++) (mLat, mLon + i * 80 / kx), (mLat, mLon + 1500 / kx)];
+      // parsel merkezden 1 km doğuda
+      double uz((double, double) p) => ((p.$2 - mLon) * kx - 1000).abs();
+      final ilk = Analiz.koyIlkEv(evler, mLat, mLon, uz)!;
+      expect(ilk.$3, closeTo(440, 1), reason: 'köyün son evi 560 m doğuda; tek başına ev köyden sayılmaz');
+      expect(Analiz.koyIlkEv([(mLat + 0.02, mLon)], mLat, mLon, uz), isNull, reason: 'köyde bina yok');
+    });
+    test('yamaç eğimli yerdir: parsel düzse "yamaçta" yazılmaz (Sarıca kontrolü)', () {
+      final b = {'sekil': {'tur': 'Tepelik, engebeli', 'min': 20, 'max': 250, 'parsel': 90, 'yer': 'yamaçta', 'r': 2.0}};
+      final duz = Bolge.cumleler(b, parselEgim: 3).map((e) => e.$2).join();
+      expect(duz, contains('düz bir yerde'));
+      expect(duz, isNot(contains('yamaç')));
+      expect(Bolge.cumleler(b, parselEgim: 12).map((e) => e.$2).join(), contains('eğimli bir yamaçta'));
     });
     test('yol süresi mantık kuralı: 6 km yol 25 dakikada gidilmez', () {
       expect(yolMakul({'yolM': 6000, 'dk': 25, 'kusM': 5000}), isFalse); // saatte 14 km
@@ -462,6 +481,13 @@ void main() {
         final dk = int.parse(m.group(3) ?? '0') * 60 + int.parse(m.group(4) ?? '0');
         // ekrandaki dakika yuvarlanmıştır (7,6 dk → 8 dk): kural 8 dakikanın üstünde denetlenir
         if (dk > 8) bak(km / (dk / 60) >= 23, 'saçma yol süresi: ${b.baslik} ${b.deger}');
+      }
+      // yamaç eğimli yerdir: parsel düzse (%6 altı) bölgede "yamaç" yazılmaz (Sarıca)
+      final egY = sayiOku((a['egim'] as Map?)?['yuzde']);
+      if (egY != null && egY < 6) {
+        for (final b in satirlar.where((b) => b.bolum == 'Bölge')) {
+          bak(!b.deger.contains('yamaç'), 'düz parsele yamaç: ${b.deger}');
+        }
       }
       // bölge 2 km'lik dairede ölçülür
       for (final b in satirlar.where((b) => b.bolum == 'Bölge')) {

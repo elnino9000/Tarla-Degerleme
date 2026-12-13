@@ -528,14 +528,21 @@ out tags geom qt;
   /// Bölge satırları: (başlık, cümle, tür). Tür ekranda simge seçimi içindir.
   /// [parselRakim]: parsel sayfasındaki ölçülmüş rakım (eğim ölçümü). Verilirse cümlede o yazılır; aynı sayfada iki
   /// farklı rakım görünmez (kullanıcı: üstte 1.129, bölgede 1.128 metre yazıyordu).
-  static List<(String, String, String)> cumleler(Map b, {num? parselRakim}) {
+  static List<(String, String, String)> cumleler(Map b, {num? parselRakim, num? parselEgim}) {
     final l = <(String, String, String)>[];
     final sk = b['sekil'] as Map?;
     // eski kayıtlar 3 km ile ölçülmüştü: cümle ölçüldüğü yarıçapı yazar
     String rYaz(Map? m) => _sayi(((m?['r'] as num?) ?? 3).round());
     if (sk != null) {
       final mn = (sk['min'] as num).round(), mx = (sk['max'] as num).round();
-      final yer = _yerCumle[sk['yer']];
+      var yer = _yerCumle[sk['yer']];
+      // "yamaç" eğimli yerdir: parselin kendi ölçülen eğimi düzse (%6 altı) yamaç yazılmaz (kullanıcı: Sarıca,
+      // her yer düz ama "yamaçta" yazıyordu; 2 km'lik dairedeki yükseklik farkı parselin kendisini anlatmaz)
+      if (parselEgim != null && parselEgim < 6 && (sk['yer'] == 'yamaçta' || sk['yer'] == null)) {
+        yer = 'düz bir yerde';
+      } else if (parselEgim != null && parselEgim >= 6 && sk['yer'] == 'yamaçta') {
+        yer = 'eğimli bir yamaçta';
+      }
       l.add((
         'Arazi',
         '${_sekilCumle[sk['tur']] ?? '${sk['tur']} bir bölge'}. Parselin çevresindeki ${rYaz(sk)} km\'lik dairede '

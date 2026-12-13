@@ -2358,7 +2358,7 @@ class Bilgi {
 const _nufusBolumu = '§nüfus';
 
 /// Bölge: parselin bulunduğu yeri tanıtan okunur özet (bolge.dart). Gelmeyen parça yazılmaz.
-List<Bilgi> bolgeSatirlari(Map? b, {num? parselRakim}) {
+List<Bilgi> bolgeSatirlari(Map? b, {num? parselRakim, num? parselEgim}) {
   if (b == null) return const [];
   const bb = 'Bölge';
   const simge = {
@@ -2372,7 +2372,7 @@ List<Bilgi> bolgeSatirlari(Map? b, {num? parselRakim}) {
   return [
     if (b['baslik'] != null)
       Bilgi(bb, Icons.travel_explore_rounded, kYesil, 'Kısaca', '${b['baslik']}', degerRenk: kYesil),
-    for (final c in Bolge.cumleler(b, parselRakim: parselRakim))
+    for (final c in Bolge.cumleler(b, parselRakim: parselRakim, parselEgim: parselEgim))
       Bilgi(bb, simge[c.$3]?.$1 ?? Icons.place_rounded, simge[c.$3]?.$2 ?? kSoluk, c.$1, c.$2),
   ];
 }
@@ -2428,6 +2428,11 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
     l.add(Bilgi(pb, Icons.terrain_rounded, egimRenk(ey), 'Eğim',
         '%${ey.round()}${g?['tahmini'] == true ? ' (tahmini)' : ''}', degerRenk: egimRenk(ey)));
   }
+  // en yakın bina (uydu çizimli bina kayıtları): yalnızca uzaklık; imar / köy içi hükmü vermez (2. madde)
+  final eb = sayiOku(a['enYakinBina']);
+  if (eb != null) {
+    l.add(Bilgi(pb, Icons.house_rounded, kKehribar, 'En yakın bina', eb < 1 ? 'parselin içinde / bitişik' : mesafe(eb)));
+  }
   // parselin dibindeki (50 m) dere / kanal: üstte ayrıca, ne olduğu ve kaç metre olduğu yazılır
   for (final w in (a['sular'] as List? ?? const [])) {
     if (w is! Map || (sayiOku(w['m']) ?? 1e9) > 50) continue;
@@ -2436,7 +2441,8 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
         '${ad ?? '${w['tur']} (adı haritada kayıtlı değil)'} · ${mesafe(w['m'])}${w['mevsimlik'] == true ? ' (mevsimlik)' : ''}',
         degerRenk: const Color(0xFF3DD6F5)));
   }
-  l.addAll(bolgeSatirlari(a['bolgeOzeti'] as Map?, parselRakim: (a['egim'] as Map?)?['rakim'] as num?));
+  l.addAll(bolgeSatirlari(a['bolgeOzeti'] as Map?,
+      parselRakim: (a['egim'] as Map?)?['rakim'] as num?, parselEgim: (a['egim'] as Map?)?['yuzde'] as num?));
 
   // imar izinli yerler
   const ib = 'İmar izinli yerler (tapu niteliği)';
@@ -2589,8 +2595,13 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
             : nufusOf(grup);
     // parsel tapuda köyün içindeyse (mevki "Köyiçi") köye uzaklık yazılmaz: "köyün içinde"
     final koyIcinde = grup == 'koy' && koyiciMevki(mevki);
+    // köye uzaklık köyün ilk evinden (kullanıcı isteği); merkezine uzaklık ve süresi yanında
+    final ilkEv = grup == 'koy' && !koyIcinde ? sayiOku(m['ilkEvM']) : null;
     final uz = koyIcinde
         ? 'köyün içinde'
+        : ilkEv != null
+            ? '${ilkEv < 1 ? 'bitişik' : mesafe(ilkEv)} · köyün ilk evine kuş uçuşu · köy merkezine '
+                '${yolMakul(m) ? '${mesafe(m['yolM'])}, araçla ${sure(m['dk'])}' : '${mesafe(m['kusM'])} kuş uçuşu'}'
         : yolMakul(m)
             ? '${mesafe(m['yolM'])} (araçla ${sure(m['dk'])})'
                 // yol kuş uçuşunun 2,5 katından uzunsa (dağ, göl, köprü yok) kuş uçuşu da yazılır
@@ -2610,7 +2621,7 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
         ? (tip.isEmpty ? '' : ' · $tip')
         : ' · ${grup == 'komsuIlce' ? (m['nufusEtiket'] ?? 'ilçe nüfusu') : nufusTuru(grup)} ${sayi(n['nufus'] as num)}${yil == null ? '' : ' ($yil)'}'
             '${n['onceki'] == null || n['okuma'] != 3 ? '' : ' · ${n['oncekiYil']}: ${sayi(n['onceki'] as num)}'}';
-    final metre = koyIcinde ? 0.0 : ((yolMakul(m) ? sayiOku(m['yolM']) : null) ?? sayiOku(m['kusM']) ?? sayiOku(m['yolM']) ?? double.infinity);
+    final metre = koyIcinde ? 0.0 : ilkEv ?? ((yolMakul(m) ? sayiOku(m['yolM']) : null) ?? sayiOku(m['kusM']) ?? sayiOku(m['yolM']) ?? double.infinity);
     // yerin ne olduğu (haritadaki türü + Wikidata'daki Türkçe kısa açıklaması)
     final cins = '${m['cins'] ?? ''}', aciklama = '${m['aciklama'] ?? ''}';
     final cinsAddaVar = cins.isNotEmpty && trKucuk('${m['ad']}').contains(trKucuk(cins));
