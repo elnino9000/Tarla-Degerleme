@@ -1344,6 +1344,33 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
     } else {
       _koyOzetiOnceden();
     }
+    // bir önceki sürümde gece ışığı kaydedilmiş parsel: yalnızca uydu fotoğrafları arkada sorulur (kullanıcı kararı)
+    if (a != null && a['bitti'] == true && (a['gecmisUydu'] as Map?)?['tur'] == 'gece') {
+      _uyduYenile();
+    }
+  }
+
+  Future<void> _uyduYenile() async {
+    final mk = _parselMerkezi();
+    if (mk == null) return;
+    Map<String, dynamic>? g;
+    try {
+      g = await Analiz.gecmisUydu(mk.latitude, mk.longitude).timeout(const Duration(seconds: 90));
+    } catch (_) {}
+    final a = k.analiz;
+    if (a == null) return;
+    final yeni = Map<String, dynamic>.from(a);
+    if (g != null) {
+      yeni['gecmisUydu'] = g;
+    } else {
+      yeni.remove('gecmisUydu');
+    }
+    if (mounted) {
+      setState(() => k.analiz = yeni);
+    } else {
+      k.analiz = yeni;
+    }
+    await Gecmis.kaydet(k, basaAl: false);
   }
 
   LatLng? _parselMerkezi() {
@@ -3636,7 +3663,7 @@ class _SureKarti extends StatelessWidget {
     'tkgmKenarCevre': 'Tapu: kenarlar ve çevre parseller',
     'deger': 'Yakındaki projeler',
     'onemliYerler': 'Hizmetler ve tesisler',
-    'gecmisUydu': 'Gece ışığı görüntüleri',
+    'gecmisUydu': 'Eski uydu görüntüleri',
     'golDeniz': 'Göl, baraj, deniz',
     'merkezAdres': 'İl, ilçe, köy merkezleri',
     'yakinIlceler': 'Yakındaki ilçeler',
@@ -5821,99 +5848,45 @@ String denizYazisi(Map gd) {
 }
 
 
-/// GECE IŞIĞI (kullanıcı isteği): parselin çevresinin gece görüntüsü, önce ve şimdi yan yana (NASA Black Marble).
-/// Koyu zemin, sıcak renkli ışıklar, okunur kalın yazı; parsel ortada halkayla işaretli. Uygulama yorum yapmaz.
+/// Aynı parselin Esri uydu arşivindeki eski fotoğrafı ile bugünkü fotoğrafı yan yana.
+/// Uygulama yorum yapmaz; yalnızca iki fotoğrafı ve arşive eklendikleri tarihi gösterir.
 Widget? _afisGecmisUydu(Kayit k, Map a) {
   final g = a['gecmisUydu'];
-  if (g is! Map || g['tur'] != 'gece' || g['once'] == null || g['simdi'] == null) return null;
-  final tum = halkalar(k.veri['geometry']).expand((r) => r).toList();
-  if (tum.isEmpty) return null;
-  final merkez = LatLng(tum.map((e) => e.latitude).reduce((x, y) => x + y) / tum.length,
-      tum.map((e) => e.longitude).reduce((x, y) => x + y) / tum.length);
+  if (g is! Map || g['eski'] == null || g['yeni'] == null) return null;
+  final rings = halkalar(k.veri['geometry']);
+  if (rings.expand((r) => r).length < 3) return null;
   String yil(dynamic t) => '$t'.length >= 4 ? '$t'.substring(0, 4) : '$t';
-  // "önce" görüntüsü 2019 (kullanıcı: 2013 çok eski); eski kayıtlardaki 2013 / 2014 görüntüsü 2019 yazına çevrilir
-  var once = '${g['once']}', onceTarih = '${g['onceTarih']}';
-  if ((int.tryParse(yil(onceTarih)) ?? 2019) < 2019) {
-    onceTarih = '2019-06-15';
-    once = Analiz.geceKaro('VIIRS_SNPP_GapFilled_BRDF_Corrected_DayNightBand_Radiance', onceTarih);
-  }
-  // gri tonlu ışık görüntüsü → lacivert gece, altın sarısı ışık
-  const renk = ColorFilter.matrix(<double>[
-    1.00, 0, 0, 0, 10, //
-    0.82, 0, 0, 0, 16, //
-    0.45, 0, 0, 0, 42, //
-    0, 0, 0, 1, 0,
-  ]);
-  Widget kare(String karo, String etiket) => AspectRatio(
-        aspectRatio: 1,
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(16),
-          child: Stack(children: [
-            Positioned.fill(
-              child: Container(
-                color: const Color(0xFF0A102A),
-                child: ColorFiltered(
-                  colorFilter: renk,
-                  child: FlutterMap(
-                    options: MapOptions(
-                      initialCenter: merkez,
-                      // ışık verisi ~500 m çözünürlükte, karoları 8. yakınlıkta: kendi yakınlığında gösterilir
-                      // (büyütülünce kare kare görünüyordu; bulanıklaştırma filtresi ise haritayı boş gösterdi)
-                      initialZoom: 8.0,
-                      backgroundColor: const Color(0xFF0A102A),
-                      interactionOptions: const InteractionOptions(flags: InteractiveFlag.none),
-                    ),
-                    children: [
-                      TileLayer(
-                        urlTemplate: karo,
-                        userAgentPackageName: 'com.tarladegerleme.tarla_degerleme',
-                        maxNativeZoom: 8,
-                        maxZoom: 12,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
+  String karo(dynamic s) =>
+      'https://wayback.maptiles.arcgis.com/arcgis/rest/services/World_Imagery/WMTS/1.0.0/default028mm/MapServer/tile/$s/{z}/{y}/{x}';
+  Widget foto(dynamic surum, dynamic tarih, String etiket) => Stack(children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(14),
+            child: _Harita(
+                rings: rings,
+                yukseklik: 230,
+                sade: true,
+                karoAdresi: karo(surum),
+                kaynakYazisi: '',
+                cevreMetre: 200,
+                kilitli: true),
+          ),
+          Positioned(
+            left: 8,
+            top: 8,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+              decoration: BoxDecoration(color: const Color(0xCC0B1020), borderRadius: BorderRadius.circular(10)),
+              child: Text('$etiket ${yil(tarih)}',
+                  style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w900)),
             ),
-            // parsel: ortada halka
-            Center(
-              child: Container(
-                width: 22,
-                height: 22,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  border: Border.all(color: const Color(0xFF3DF5A0), width: 3),
-                  boxShadow: const [BoxShadow(color: Color(0xAA000000), blurRadius: 6)],
-                ),
-                child: Center(
-                  child: Container(
-                      width: 6, height: 6, decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xFF3DF5A0))),
-                ),
-              ),
-            ),
-            Positioned(
-              left: 8,
-              top: 8,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                decoration: BoxDecoration(
-                    color: const Color(0xE6070B1C),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: const Color(0x33FFFFFF))),
-                child: Text(etiket,
-                    style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w900, height: 1.1)),
-              ),
-            ),
-          ]),
-        ),
-      );
+          ),
+        ]);
   return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-    _afisBaslik('Gece ışığı · önce ve şimdi'),
-    Row(children: [
-      Expanded(child: kare(once, 'Önce · ${yil(onceTarih)}')),
-      const SizedBox(width: 8),
-      Expanded(child: kare('${g['simdi']}', 'Şimdi · ${yil(g['simdiTarih'])}')),
-    ]),
+    _afisBaslik('Uydu fotoğrafı · geçmiş ve bugün',
+),
+    foto(g['eski'], g['eskiTarih'], 'Önce'),
+    const SizedBox(height: 8),
+    foto(g['yeni'], g['yeniTarih'], 'Şimdi'),
     const SizedBox(height: 4),
   ]);
 }

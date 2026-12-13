@@ -789,7 +789,8 @@ class Analiz {
       hata('Yakındaki hizmet ve tesisler (OpenStreetMap) alınamadı: $e');
       return null;
     });
-    final fGecmis = olc('gecmisUydu', geceIsigi(lat0, lon0)).then<Map<String, dynamic>?>((v) => v,
+    // kullanıcı kararı (14 Aralık 2026): gece ışığı bulanıktı, yerine yine 2019–2026 gündüz uydu fotoğrafları
+    final fGecmis = olc('gecmisUydu', _gecmisUydu(lat0, lon0)).then<Map<String, dynamic>?>((v) => v,
         onError: (Object e) => null);
     final fGolDeniz = olc('golDeniz', _golDeniz(lat0, lon0)).then<Map<String, dynamic>>((v) => v,
         onError: (Object e) {
@@ -1887,7 +1888,7 @@ class Analiz {
         if (en != null) c['ad'] = en['ad'];
       }
     }
-    final gu = await sinirli('gece ışığı görüntüsü', fGecmis);
+    final gu = await sinirli('eski uydu fotoğrafı', fGecmis);
     if (gu != null) s['gecmisUydu'] = gu;
     if (yetismeyen.isNotEmpty) teshis['sureDoldu'] = yetismeyen;
     _uyarilar(s);
@@ -5003,6 +5004,109 @@ out center qt;
     };
   }
 
+
+  /// Kayıtlı parselde gece ışığı (eski sürüm) varsa, yalnızca geçmiş / bugün uydu fotoğrafı sorulur (tapu harcamaz).
+  static Future<Map<String, dynamic>?> gecmisUydu(double lat, double lon) => _gecmisUydu(lat, lon);
+
+  /// Esri uydu arşivi (Wayback): parselin bugünkü fotoğrafı ve ondan yaklaşık 6 yıl önce arşive eklenmiş
+  /// fotoğrafı. Yalnızca o noktada gerçekten daha eski, farklı bir fotoğraf varsa döner (yoksa hiç gösterilmez).
+  /// Tarih, fotoğrafın arşive eklendiği tarihtir (çekim tarihi biraz daha eski olabilir).
+  static Future<Map<String, dynamic>?> _gecmisUydu(double lat, double lon) async {
+    final r = await http
+        .get(Uri.parse('https://s3-us-west-2.amazonaws.com/config.maptiles.arcgis.com/waybackconfig.json'))
+        .timeout(const Duration(seconds: 20));
+    if (r.statusCode != 200) return null;
+    final cfg = jsonDecode(r.body);
+    if (cfg is! Map) return null;
+    final surumler = <(int, DateTime)>[];
+    for (final e in cfg.entries) {
+      final no = int.tryParse('${e.key}');
+      final m = RegExp(r'(\d{4})-(\d{2})-(\d{2})').firstMatch('${(e.value is Map ? e.value['itemTitle'] : '')}');
+      if (no == null || m == null) continue;
+      surumler.add((no, DateTime(int.parse(m[1]!), int.parse(m[2]!), int.parse(m[3]!))));
+    }
+    if (surumler.length < 2) return null;
+    surumler.sort((p, q) => p.$2.compareTo(q.$2));
+    final tarihi = {for (final x in surumler) x.$1: x.$2};
+    const z = 17;
+    final n = 1 << z;
+    final col = ((lon + 180) / 360 * n).floor();
+    final rad = lat * math.pi / 180;
+    final row = ((1 - math.log(math.tan(rad) + 1 / math.cos(rad)) / math.pi) / 2 * n).floor();
+    // bu sürümde parselin karesi gerçekte hangi sürümün fotoğrafı
+    Future<int?> kaynak(int surum) async {
+      final t = await http
+          .get(Uri.parse('https://wayback.maptiles.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/'
+              'tilemap/$surum/$z/$row/$col'))
+          .timeout(const Duration(seconds: 15));
+      if (t.statusCode != 200) return null;
+      final j = jsonDecode(t.body);
+      if (j is! Map) return null;
+      final sec = j['select'];
+      if (sec is List && sec.isNotEmpty && sec.first is num) return (sec.first as num).toInt();
+      final d = j['data'];
+      if (d is List && d.isNotEmpty && d.first == 1) return surum;
+      return null;
+    }
+
+    // Arşivin bazı sürümleri bazı yerlerde boş (tek renk gri) kare verir: "fotoğraf var" denen sürümün karesi
+    // gerçekten indirilip bakılır (gerçek uydu fotoğrafı karesi birkaç KB'tır, boş kare ~0,5 KB). Boşsa bir önceki
+    // sürüm denenir; gri kutu hiç gösterilmez.
+    final doluOnbellek = <int, bool>{};
+    Future<bool> dolu(int surum) async {
+      final v = doluOnbellek[surum];
+      if (v != null) return v;
+      var sonuc = true;
+      for (final (zz, r, c) in [(z, row, col)]) {
+        try {
+          final t = await http
+              .get(Uri.parse('https://wayback.maptiles.arcgis.com/arcgis/rest/services/World_Imagery/WMTS/1.0.0/'
+                  'default028mm/MapServer/tile/$surum/$zz/$r/$c'))
+              .timeout(const Duration(seconds: 15));
+          if (t.statusCode != 200 || t.bodyBytes.length < 1500) sonuc = false;
+        } catch (_) {
+          sonuc = false;
+        }
+        if (!sonuc) break;
+      }
+      return doluOnbellek[surum] = sonuc;
+    }
+
+    int? yeni;
+    for (final x in surumler.reversed.take(12)) {
+      final k = await kaynak(x.$1);
+      if (k != null && await dolu(k)) {
+        yeni = k;
+        break;
+      }
+    }
+    if (yeni == null) return null;
+    final yeniT = tarihi[yeni] ?? surumler.last.$2;
+    final hedef = DateTime(yeniT.year - 6, yeniT.month, yeniT.day);
+    // hedef tarihten (≈6 yıl önce) geriye doğru, sonra en eskiden ileri doğru: karesi dolu, farklı bir fotoğraf
+    final adaylar = [
+      ...surumler.where((x) => !x.$2.isAfter(hedef)).toList().reversed,
+      ...surumler.where((x) => x.$2.isAfter(hedef) && x.$2.isBefore(yeniT)),
+    ];
+    int? eski;
+    var denenen = 0;
+    final bakilan = <int>{};
+    for (final x in adaylar) {
+      if (denenen >= 10) break;
+      final k = await kaynak(x.$1);
+      if (k == null || k == yeni || !bakilan.add(k)) continue;
+      denenen++;
+      if (await dolu(k)) {
+        eski = k;
+        break;
+      }
+    }
+    if (eski == null || eski == yeni) return null;
+    final eskiT = tarihi[eski];
+    if (eskiT == null || !eskiT.isBefore(yeniT)) return null;
+    String yaz(DateTime d) => '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+    return {'eski': eski, 'eskiTarih': yaz(eskiT), 'yeni': yeni, 'yeniTarih': yaz(yeniT)};
+  }
 
   /// İklim: son 10 tam yılın günlük verisi (Open-Meteo arşivi, ERA5 tabanlı). Hesap yalnızca ortalama:
   /// kış gecesi = Aralık–Mart günlük en düşüklerin ortalaması, yaz gündüzü = Haziran–Eylül günlük en

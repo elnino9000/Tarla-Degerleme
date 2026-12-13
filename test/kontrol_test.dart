@@ -362,25 +362,6 @@ void _kuralSinavlari() {
       expect(z.length, 2);
       expect(z.every((v) => v != null && v > 0 && v < 400), isTrue, reason: '$z');
     });
-    test('gece ışığı: önce ve şimdi aynı üründen, yaz başından (NASA Black Marble)', () async {
-      Map<String, dynamic>? g;
-      try {
-        g = await Analiz.geceIsigi(37.81, 28.86, bugun: DateTime(2026, 12, 13));
-      } catch (e) {
-        markTestSkipped('NASA GIBS yanıt vermedi: $e');
-        return;
-      }
-      if (g == null) {
-        markTestSkipped('NASA GIBS görüntü vermedi');
-        return;
-      }
-      expect(g['tur'], 'gece');
-      // önce 2019 (kullanıcı: 2013 çok eski)
-      expect('${g['onceTarih']}'.startsWith('2019') || '${g['onceTarih']}'.startsWith('2020'), isTrue, reason: '$g');
-      expect('${g['simdiTarih']}'.startsWith('2026') || '${g['simdiTarih']}'.startsWith('2025'), isTrue, reason: '$g');
-      expect('${g['simdi']}', contains('GapFilled_BRDF_Corrected_DayNightBand'));
-      expect('${g['simdi']}', contains('{z}/{y}/{x}'));
-    });
   });
 
   group('Nüfus kaynakları (internet)', () {

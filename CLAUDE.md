@@ -362,8 +362,9 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
       TEK kaynakla da yazılır (adı kayıtlı olmalı); eczane ve diğer hizmetler iki bağımsız kaynak kuralındadır (23).
     - Fabrika / sanayi satırı: adı + ne ürettiği. Haritadaki sanayi alanının adı yoksa 600 m içindeki adlı fabrika
       kaydının (harita / Overture) adı yazılır.
-    - Geçmiş / bugün uydu fotoğrafı yerine GECE IŞIĞI (önce / şimdi) gösterilir: koyu zemin, okunur yazı, parsel
-      çizgisi; görüntü yorumlanmaz, yalnızca yılıyla gösterilir.
+    - (GERİ ALINDI, 14 Aralık 2026) Gece ışığı denendi; uydu geceyi 500 m'lik karelerle ölçtüğü için parsel ölçeğinde
+      bulanık kaldı. Kullanıcı kararı: yine 2019–2026 GÜNDÜZ uydu fotoğrafları (Esri Wayback, geçmiş ve bugün).
+      Gece ışığı kaydedilmiş eski parsellerde yalnızca uydu fotoğrafları arkada yeniden sorulur.
 
 32. **Sarıca (Biga / Çanakkale, 0/1032) kontrolünden çıkan dersler (Aralık 2026):**
     - "Yamaç" eğimli yerdir: Bölge cümlesinde parselin yeri, parselin KENDİ ölçülen eğimiyle yazılır; eğim %6 altıysa
