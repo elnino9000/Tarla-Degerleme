@@ -21,3 +21,10 @@ jobs:
           flutter pub get
       - name: Teshis
         run: flutter test test/${{ inputs.dosya || 'teshis_test.dart' }} -r expanded 2>&1 | tee teshis.log
+      - name: Cikti
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: teshis-cikti
+          path: teshis_cikti/
+          if-no-files-found: ignore
