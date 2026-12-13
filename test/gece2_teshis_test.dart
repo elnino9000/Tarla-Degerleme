@@ -16,7 +16,8 @@ void main() {
         return (((lon + 180) / 360 * n).floor(),
             ((1 - math.log(math.tan(lat * math.pi / 180) + 1 / math.cos(lat * math.pi / 180)) / math.pi) / 2 * n).floor());
       }
-      final (x8, y8) = xy(8), (x9, y9) = xy(9);
+      final (x8, y8) = xy(8);
+      final (x9, y9) = xy(9);
       final adlar = {
         'bm2012': '$g/VIIRS_Black_Marble/default/2012-01-01/GoogleMapsCompatible_Level8/8/$y8/$x8.png',
         'bm2016': '$g/VIIRS_Black_Marble/default/2016-01-01/GoogleMapsCompatible_Level8/8/$y8/$x8.png',
