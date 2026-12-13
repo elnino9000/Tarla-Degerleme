@@ -376,3 +376,11 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
     - Haritada çizilmemiş dere / elektrik / su gösterilemez (3. madde). Elektrik / su aboneliği için açık resmî kaynak
       yok. EU-Hydro (Copernicus) dere ağı denendi: sunucusu yanıt vermedi (503), eklenmedi.
 
+33. **Kaynak önceliği (kullanıcı kararı, Aralık 2026):** projenin çoğu harita bilgisidir; her bilgi önce RESMÎ kurumdan,
+    sonra uluslararası bilimsel kaynaktan (Copernicus, ESA, NASA, JRC), en son açık haritadan (OpenStreetMap,
+    Overture) alınır. Overture hiçbir bilgide tek dayanak olmaz. Onaylı sıra: dere → orman sınırı → maden ruhsatı →
+    tarım arazisi sınıfı → imar planı. Her yeni kaynak gerçek istekle denenir; giriş isteyen / veri vermeyen resmî
+    portal kullanılamaz, kullanıcıya açıkça söylenir.
+    - Orman ve dere için resmî kayıt: çevredeki parsellerin TAPU NİTELİĞİ ("Orman", "Dere" vb.) Çevre bölümünde
+      "Tapuda orman" / "Tapuda dere / su" satırıyla (uzaklık, nitelik, ada/parsel) yazılır; haritadaki (OSM) orman
+      "Haritada orman alanı" diye ayrı satırdır. Orman Genel Müdürlüğü'nün açık harita servisi bulunamadı.

@@ -2757,7 +2757,30 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
 
   // çevre
   const cb = 'Çevre (3 km)';
-  if (a['orman'] != null) l.add(Bilgi(cb, Icons.forest_rounded, kYesil, 'Orman alanı', mesafe(a['orman'])));
+  // TAPU (resmî kaynak, kullanıcı: önce resmî kaynak): çevredeki parsellerden niteliği orman / dere olan en yakını
+  (double, Map)? tapuEnYakin(bool Function(String) uyar) {
+    (double, Map)? en;
+    for (final x in [
+      ...(a['komsular'] as List? ?? const []),
+      ...(a['yapiParselleri'] as List? ?? const []),
+    ]) {
+      if (x is! Map || !uyar(trKucuk('${x['nitelik'] ?? ''}'))) continue;
+      final d = sayiOku(x['m']);
+      if (d != null && (en == null || d < en.$1)) en = (d, x);
+    }
+    return en;
+  }
+  final tOrman = tapuEnYakin((n) => n.contains('orman'));
+  if (tOrman != null) {
+    l.add(Bilgi(cb, Icons.forest_rounded, kYesil, 'Tapuda orman',
+        '${tOrman.$1 < 1 ? 'bitişik' : mesafe(tOrman.$1)} · ${tapuYazisi(tOrman.$2['nitelik'])} · ${adaParselMetni(tOrman.$2['adaParsel'])}'));
+  }
+  final tDere = tapuEnYakin((n) => RegExp(r'(^|[^a-zçğıöşü])(dere|çay|ırmak|nehir|ark|kanal)').hasMatch(n));
+  if (tDere != null) {
+    l.add(Bilgi(cb, Icons.waves_rounded, kRenkSu, 'Tapuda dere / su',
+        '${tDere.$1 < 1 ? 'bitişik' : mesafe(tDere.$1)} · ${tapuYazisi(tDere.$2['nitelik'])} · ${adaParselMetni(tDere.$2['adaParsel'])}'));
+  }
+  if (a['orman'] != null) l.add(Bilgi(cb, Icons.forest_rounded, kYesil, 'Haritada orman alanı', mesafe(a['orman'])));
   // "Çevre (3 km)" başlığı altında 3 km'den uzak demiryolu yazılmaz
   if (a['demiryolu'] != null && (sayiOku(a['demiryolu']) ?? 1e9) <= 3000) l.add(Bilgi(cb, Icons.train_rounded, kSoluk, 'Demiryolu', mesafe(a['demiryolu'])));
   for (final x in (a['cevre'] as List? ?? const [])) {
