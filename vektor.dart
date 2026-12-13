@@ -524,7 +524,13 @@ class OvertureYer {
   // Overture türü → harita etiketi (uygulamanın hizmet sınıflandırması aynı kurallarla çalışır)
   static (String, String)? _etiket(String tur, String ad) {
     bool var_(String s) => tur.contains(s);
-    if (var_('hospital')) return ('amenity', 'hospital');
+    if (var_('hospital') || var_('emergency_department')) return ('amenity', 'hospital');
+    // kaplıca / termal (Kozaklı kontrolü: Overture'da "hot_springs" ve adında termal geçen oteller vardı, alınmıyordu)
+    if (var_('hot_spring')) return ('natural', 'hot_spring');
+    if ((var_('hotel') || var_('lodging') || var_('resort') || var_('spa') || var_('wellness')) &&
+        RegExp('termal|thermal|kaplıca|kaplica|ılıca|ilica', caseSensitive: false).hasMatch(ad)) {
+      return ('tourism', 'hotel');
+    }
     if (var_('pharmacy')) return ('amenity', 'pharmacy');
     if (var_('veterinar')) return ('amenity', 'veterinary');
     if (var_('university') || var_('college')) return ('amenity', 'university');
@@ -554,6 +560,24 @@ class OvertureYer {
     }
     return null;
   }
+
+  /// Kaydın geldiği bağımsız veri kümeleri (Meta, Microsoft, Foursquare, AllThePlaces, Uberall...). Overture'ın
+  /// kendi hesapladığı güven kaydı ("Overture") veri kümesi sayılmaz.
+  static List<String> veriKumeleri(dynamic s) {
+    try {
+      final l = s is String ? jsonDecode(s) : s;
+      if (l is! List) return const [];
+      return {
+        for (final x in l)
+          if (x is Map && '${x['dataset'] ?? ''}'.isNotEmpty && trKucukAscii('${x['dataset']}') != 'overture')
+            trKucukAscii('${x['dataset']}')
+      }.toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  static String trKucukAscii(String s) => s.toLowerCase();
 
   /// Teşhis: okunan ham kayıtlar (yalnızca teşhis çalışmasında okunur)
   static final List<Map<String, dynamic>> ham = [];
@@ -598,6 +622,7 @@ class OvertureYer {
             'lat': la,
             'lon': lo,
             'tags': {'name': ad, et.$1: et.$2},
+            'veriler': veriKumeleri(oz['sources']),
           });
         }
       }

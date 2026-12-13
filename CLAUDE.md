@@ -329,3 +329,17 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
       `kontrol_test.dart` ("Kaynak yedekleri") sınavında denetlenir. Yeni kaynak eklenirken yedeği de eklenir,
       denetim betiğine de yazılır.
 
+30. **Dörtyol (Kozaklı / Nevşehir) kontrolünden çıkan dersler (Aralık 2026):**
+    - Overture bir veri birleştiricisidir; içindeki Meta, Microsoft, Foursquare, AllThePlaces, Uberall kayıtları
+      birbirinden BAĞIMSIZ kaynaklardır (23. madde). Hizmet doğrulamasında kaynak adı "overture:<veri kümesi>" olur;
+      aynı yerin iki ayrı veri kümesindeki kayıtları birbirini doğrular, birden çok veri kümesinden gelen tek kayıt
+      kendisi doğrulanmıştır. (Hata: hepsi tek "overture" sayıldığı için akaryakıt, termal oteller, hastane düşüyordu.)
+    - Overture "hot_springs" türü ve adında termal / kaplıca geçen otel / spa kayıtları "Kaplıca / termal" sayılır.
+    - "Köyde ne var" kartı kaldırıldı (kullanıcı: hep yalnızca cami çıkıyordu; köy içi kayıtlar haritada yok denecek
+      kadar az, köydeki okul / sağlık evi gibi yerler zaten "Yakındaki hizmetler"de).
+    - Köy bilgileri işi, analizden gelecek köy bilgisini KENDİ bekleyişinde tutar; aynı köy için sonradan başlatılan
+      sorgu (ön bakış → Tam analiz) bilgiyi buraya iletir. (Hata: iş, hiç tamamlanmayacak eski bekleyişe bağlı kalıp
+      bildirimde "10/11 kaynak" diye 11 dakika asılı kalıyordu.) Köy işi en çok 12 dakika sürer; uygulama açılırken
+      önceki çalışmadan kalmış bildirim kapatılır.
+    - Bölge cümlesindeki parsel rakımı, sayfanın üstündeki ölçülmüş rakımla aynı yazılır (iki farklı rakım görünmez).
+    - Yol satırında tür etiketle aynıysa yazılmaz ("En yakın asfalt yol · 1,4 km · Asfalt yol" olmaz).

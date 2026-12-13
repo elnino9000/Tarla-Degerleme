@@ -4493,7 +4493,19 @@ out geom($bb) qt;
     // konumda çıkarsa yazılır (aşağıda "doğrulama").
     var overtureHata = false;
     final fBagimsiz = Future.wait<List>([
-      OvertureYer.hizmetler(lat, lon, km: 12).then<List>((v) => [for (final x in v) {...x, 'kaynak': 'overture'}],
+      // Overture bir veri birleştiricisidir: içindeki Meta, Microsoft, Foursquare, AllThePlaces kayıtları birbirinden
+      // BAĞIMSIZ kaynaklardır (23. madde). Kaynak adı veri kümesiyle yazılır; aynı yerin Meta ve Foursquare kayıtları
+      // birbirini doğrular (Kozaklı kontrolü: akaryakıt, termal oteller tek "overture" sayıldığı için düşüyordu).
+      OvertureYer.hizmetler(lat, lon, km: 12).then<List>(
+          (v) => [
+                for (final x in v)
+                  {
+                    ...x,
+                    'kaynak': (x['veriler'] as List? ?? const []).isEmpty
+                        ? 'overture'
+                        : 'overture:${(x['veriler'] as List).first}',
+                  }
+              ],
           onError: (Object _) {
         overtureHata = true; // kaynak yanıt vermedi (boş cevap hata değildir: kırsalda kayıt olmayabilir)
         return <dynamic>[];
@@ -4680,6 +4692,7 @@ out center qt;
 
     final adaylar = <(Map<String, dynamic>, (String, String), double, double)>[];
     final kaynakOf = <int, String>{};
+    final veriSayisi = <int, int>{};
     for (final e in el) {
       if (e is! Map) continue;
       final t = e['tags'] is Map ? Map<String, dynamic>.from(e['tags']) : <String, dynamic>{};
@@ -4689,6 +4702,7 @@ out center qt;
       final lo = (e['lon'] ?? (e['center'] is Map ? e['center']['lon'] : null)) as num?;
       if (la == null || lo == null) continue;
       kaynakOf[adaylar.length] = '${e['kaynak'] ?? 'osm'}';
+      veriSayisi[adaylar.length] = (e['veriler'] as List? ?? const []).length;
       adaylar.add((t, g, la.toDouble(), lo.toDouble()));
     }
     // DOĞRULAMA: aday, BAŞKA bir kaynaktaki aynı türden kayda yakınsa (nokta yerler 300 m; santral, ocak, çöplük,
@@ -4710,6 +4724,10 @@ out center qt;
             if (w.length >= 4 && !genelSoz.contains(w)) w
         };
     final dogrulandi = <int>{};
+    // tek Overture kaydı birden çok bağımsız veri kümesinden geliyorsa (ör. Meta + Microsoft) kendisi doğrulanmıştır
+    for (var i = 0; i < adaylar.length; i++) {
+      if ((veriSayisi[i] ?? 0) >= 2) dogrulandi.add(i);
+    }
     // ad hangi kayıttan yazılır: harita > Google > Overture (Overture adları Türkçe harfsiz / başka kurumun adı
     // olabiliyor: Söke'de bir hastane "Adnan Menderes Egitim Arastirma Hastanesi" diye geliyordu)
     const adOnceligi = {'osm': 0, 'google': 1, 'wikidata': 2, 'overture': 3};
@@ -4726,7 +4744,8 @@ out center qt;
         if (d <= sinir || (d <= 1.0 && si.intersection(sozler(tj)).isNotEmpty)) {
           dogrulandi.add(i);
           final simdiki = adKaydi[i] ?? i;
-          if ((adOnceligi[kaynakOf[j]] ?? 3) < (adOnceligi[kaynakOf[simdiki]] ?? 3)) adKaydi[i] = j;
+          int on(String? k) => adOnceligi[k] ?? ((k ?? '').startsWith('overture') ? 3 : 4);
+          if (on(kaynakOf[j]) < on(kaynakOf[simdiki])) adKaydi[i] = j;
         }
       }
     }

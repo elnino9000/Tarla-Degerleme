@@ -12,6 +12,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tarla_degerleme/analiz.dart';
 import 'package:tarla_degerleme/bolge.dart';
 import 'package:tarla_degerleme/koy_ozeti.dart';
+import 'package:tarla_degerleme/vektor.dart';
 import 'package:tarla_degerleme/main.dart';
 import 'package:tarla_degerleme/yedek.dart';
 
@@ -22,6 +23,7 @@ const parseller = [
   ('Ordu', 'Ünye', 'Beylerce', '3792', '7'),
   ('Aydın', 'Söke', 'Yenidoğan', '200', '9'),
   ('Balıkesir', 'Bandırma', 'Musakça', '0', '839'),
+  ('Nevşehir', 'Kozaklı', 'Dörtyol', '115', '245'), // kullanıcı ekranı: hizmetler eksik, "Asfalt yol · Asfalt yol"
 ];
 
 String k(String s) => trKucuk(s);
@@ -102,6 +104,15 @@ void main() {
       expect(Analiz.nufusTutarDene(tuik, [null]), isFalse);
       // eski yıl, iki kaynak tutsa da yazılmaz
       expect(Analiz.nufusTutarDene({'nufus': 73829, 'yil': '2018'}, [{'nufus': 73829, 'yil': ''}]), isFalse);
+    });
+  });
+
+  group('Overture veri kümeleri bağımsız kaynaktır (Kozaklı kontrolü)', () {
+    test('kaydın veri kümeleri okunur, Overture güven kaydı sayılmaz', () {
+      const s = '[{"dataset":"meta","record_id":"1"},{"dataset":"Overture","property":"/properties/confidence"},'
+          '{"dataset":"Foursquare","record_id":"2"}]';
+      expect(OvertureYer.veriKumeleri(s), ['meta', 'foursquare']);
+      expect(OvertureYer.veriKumeleri(null), isEmpty);
     });
   });
 
@@ -375,6 +386,10 @@ void main() {
       if (bo != null) {
         final sk = bo['sekil'] as Map?;
         if (sk != null) bak((sk['min'] as num) <= (sk['max'] as num), 'rakım aralığı ters');
+      }
+      // satırın değeri etiketini tekrar etmez ("En yakın asfalt yol · 1,4 km · Asfalt yol" olmaz)
+      for (final b in satirlar.where((b) => b.baslik == 'En yakın asfalt yol' || b.baslik == 'En yakın ana yol')) {
+        bak(!b.deger.contains('· Asfalt yol'), 'yol türü etiketi tekrar ediyor: ${b.baslik} ${b.deger}');
       }
       for (final b in satirlar.where((b) => b.bolum == 'Bölge')) {
         bak(!k(b.baslik).contains('fay'), 'fay satırı yazılmış (kullanıcı istemiyor)');
