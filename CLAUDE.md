@@ -387,7 +387,9 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
 34. **Sarıca ekran kontrolü (14 Aralık 2026):**
     - Vikipedi metninde bölüm başlıkları ("== Tarihçe ==") cümleye yapışıp cümleyi düşürüyordu; `KoyOzeti.vikiCumleleri`
       başlıkları ayırır (köyün eski adı gibi bilgiler yeniden çıkar).
-    - Gece ışığı ~500 m çözünürlüktedir: daha geniş görünüm (yakınlık 8,6) ve hafif yumuşatma; kare kare görünmez.
+    - Gece ışığı ~500 m çözünürlüktedir: karolarının kendi yakınlığında (8) gösterilir, büyütülmez; bulanıklaştırma
+      filtresi KULLANILMAZ (Eğridere / Milas'ta haritayı boş gösterdi). "Önce" 2019, "şimdi" son yaz (kullanıcı:
+      2013 çok eski); eski kayıtlardaki 2013 görüntüsü ekranda 2019'a çevrilir.
     - Konum ve uzaklıklar listesinde solda imar izinli yerlerdeki gibi yol şeridi; su satırlarında türü her zaman yazılır
       ("Kocaçay · 2,0 km · dere"). Planlanan proje kum saati simgesiyle.
     - Bölge kısa cümlelerle (her satır ≤130 harf): "Tepelik. Parsel 53 metrede, düz bir yerde; çevrede yükseklik ..."

@@ -375,8 +375,8 @@ void _kuralSinavlari() {
         return;
       }
       expect(g['tur'], 'gece');
-      expect('${g['onceTarih']}'.startsWith('2013') || '${g['onceTarih']}'.startsWith('2014') ||
-          '${g['onceTarih']}'.startsWith('2018') || '${g['onceTarih']}'.startsWith('2019'), isTrue, reason: '$g');
+      // önce 2019 (kullanıcı: 2013 çok eski)
+      expect('${g['onceTarih']}'.startsWith('2019') || '${g['onceTarih']}'.startsWith('2020'), isTrue, reason: '$g');
       expect('${g['simdiTarih']}'.startsWith('2026') || '${g['simdiTarih']}'.startsWith('2025'), isTrue, reason: '$g');
       expect('${g['simdi']}', contains('GapFilled_BRDF_Corrected_DayNightBand'));
       expect('${g['simdi']}', contains('{z}/{y}/{x}'));

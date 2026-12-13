@@ -5831,6 +5831,12 @@ Widget? _afisGecmisUydu(Kayit k, Map a) {
   final merkez = LatLng(tum.map((e) => e.latitude).reduce((x, y) => x + y) / tum.length,
       tum.map((e) => e.longitude).reduce((x, y) => x + y) / tum.length);
   String yil(dynamic t) => '$t'.length >= 4 ? '$t'.substring(0, 4) : '$t';
+  // "önce" görüntüsü 2019 (kullanıcı: 2013 çok eski); eski kayıtlardaki 2013 / 2014 görüntüsü 2019 yazına çevrilir
+  var once = '${g['once']}', onceTarih = '${g['onceTarih']}';
+  if ((int.tryParse(yil(onceTarih)) ?? 2019) < 2019) {
+    onceTarih = '2019-06-15';
+    once = Analiz.geceKaro('VIIRS_SNPP_GapFilled_BRDF_Corrected_DayNightBand_Radiance', onceTarih);
+  }
   // gri tonlu ışık görüntüsü → lacivert gece, altın sarısı ışık
   const renk = ColorFilter.matrix(<double>[
     1.00, 0, 0, 0, 10, //
@@ -5846,15 +5852,14 @@ Widget? _afisGecmisUydu(Kayit k, Map a) {
             Positioned.fill(
               child: Container(
                 color: const Color(0xFF0A102A),
-                child: ImageFiltered(
-                  imageFilter: ui.ImageFilter.blur(sigmaX: 1.6, sigmaY: 1.6, tileMode: TileMode.decal),
-                  child: ColorFiltered(
+                child: ColorFiltered(
                   colorFilter: renk,
                   child: FlutterMap(
                     options: MapOptions(
                       initialCenter: merkez,
-                      // ışık verisi ~500 m çözünürlükte: fazla büyütülünce kare kare görünüyordu (kullanıcı)
-                      initialZoom: 8.6,
+                      // ışık verisi ~500 m çözünürlükte, karoları 8. yakınlıkta: kendi yakınlığında gösterilir
+                      // (büyütülünce kare kare görünüyordu; bulanıklaştırma filtresi ise haritayı boş gösterdi)
+                      initialZoom: 8.0,
                       backgroundColor: const Color(0xFF0A102A),
                       interactionOptions: const InteractionOptions(flags: InteractiveFlag.none),
                     ),
@@ -5866,7 +5871,6 @@ Widget? _afisGecmisUydu(Kayit k, Map a) {
                         maxZoom: 12,
                       ),
                     ],
-                  ),
                   ),
                 ),
               ),
@@ -5906,7 +5910,7 @@ Widget? _afisGecmisUydu(Kayit k, Map a) {
   return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
     _afisBaslik('Gece ışığı · önce ve şimdi'),
     Row(children: [
-      Expanded(child: kare('${g['once']}', 'Önce · ${yil(g['onceTarih'])}')),
+      Expanded(child: kare(once, 'Önce · ${yil(onceTarih)}')),
       const SizedBox(width: 8),
       Expanded(child: kare('${g['simdi']}', 'Şimdi · ${yil(g['simdiTarih'])}')),
     ]),

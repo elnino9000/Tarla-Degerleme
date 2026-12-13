@@ -4988,7 +4988,8 @@ out center qt;
 
     final b = bugun ?? DateTime.now();
     final sonYil = b.month >= 8 ? b.year : b.year - 1;
-    final once = await bul([snpp], [2013, 2014]) ?? await bul([n20], [2018, 2019]);
+    // önce: 2019 (kullanıcı: 2013 çok eski, 2019–2026 karşılaştırması)
+    final once = await bul([snpp, n20], [2019, 2020]);
     if (once == null) return null;
     // şimdi: mümkünse öncekiyle aynı uydu (aynı parlaklık ölçeği)
     final simdi = await bul(once.$1 == snpp ? [snpp, n20, n21] : [n20, n21, snpp], [sonYil, sonYil - 1]);

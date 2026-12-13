@@ -2486,9 +2486,9 @@ class OzetKartGorunum extends StatelessWidget {
           Icons.water_drop_rounded,
           const Color(0xFF5AB8FF),
           'Yağış',
-          trKucuk(KoyOzeti.yagisHukmu(ik['yagis'] as num)).replaceAll(' (türkiye ortalaması kadar)', ''),
+          trKucuk(KoyOzeti.yagisHukmu(ik['yagis'] as num)).replaceAll(' (türkiye ortalaması kadar)', '').replaceAll(' yağışlı', ''),
           '${sayiYaz((ik['yagis'] as num).round())} mm',
-          'Türkiye ortalaması ${KoyOzeti.turkiyeYagis} mm',
+          'Türkiye ort. ${KoyOzeti.turkiyeYagis} mm',
         ),
     ];
     return Container(
