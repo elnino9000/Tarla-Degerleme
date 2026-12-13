@@ -309,7 +309,7 @@ class KoyOzeti {
             yeni._haber();
           }(),
           // köy bilgileri en çok 12 dakika beklenir: takılan kaynak yüzünden yükleme ve bildirim asılı kalmaz
-        ]).timeout(const Duration(minutes: 12), onTimeout: () => <void>[]);
+        ]).timeout(const Duration(minutes: 12), onTimeout: () => const []);
       } finally {
         yeni
           ..bitti = true
