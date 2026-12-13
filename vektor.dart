@@ -555,6 +555,9 @@ class OvertureYer {
     return null;
   }
 
+  /// Teşhis: okunan ham kayıtlar (yalnızca teşhis çalışmasında okunur)
+  static final List<Map<String, dynamic>> ham = [];
+
   /// Parselin [km] çevresindeki hizmet niteliğindeki yerler (harita kaydı biçiminde).
   static Future<List<Map<String, dynamic>>> hizmetler(double lat, double lon, {double km = 10}) async {
     await _arsiv();
@@ -582,6 +585,7 @@ class OvertureYer {
           final ad = '${oz['@name'] ?? ''}'.trim();
           if (ad.isEmpty || parcalar.isEmpty || parcalar.first.isEmpty) continue;
           if ('${oz['operating_status'] ?? ''}'.contains('closed')) continue;
+          if (ham.length < 600) ham.add(Map<String, dynamic>.from(oz));
           final guven = oz['confidence'];
           if (guven is num && guven < 0.6) continue;
           final tur = '${oz['basic_category'] ?? ''} ${oz['taxonomy'] ?? ''}'.toLowerCase();

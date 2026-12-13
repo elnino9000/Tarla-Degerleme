@@ -33,6 +33,7 @@ import 'koy_ozeti.dart';
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   ArkaPlan.hazirla();
+  ArkaPlan.eskiyiKapat();
   runApp(const TarlaApp());
 }
 
@@ -110,6 +111,14 @@ class ArkaPlan {
     if (_sayac > 0) return;
     try {
       await FlutterForegroundTask.stopService();
+    } catch (_) {}
+  }
+
+  /// Uygulama açılırken: önceki çalışmadan kalmış bildirim varsa kapatılır (o işlerin hiçbiri artık sürmüyor;
+  /// kullanıcı: "Köy özeti hazırlanıyor · 10/11" bildirimi kapanmadan kalıyordu).
+  static Future<void> eskiyiKapat() async {
+    try {
+      if (_sayac == 0 && await FlutterForegroundTask.isRunningService) await FlutterForegroundTask.stopService();
     } catch (_) {}
   }
 }
@@ -1854,7 +1863,8 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
             _IlerlemeKarti(
                 durum: _calisiyor
                     ? (_durum ?? 'Analiz ediliyor...')
-                    : 'Köy bilgileri taranıyor · ${_ozet!.biten} / ${_ozet!.toplam} kaynak',
+                    : 'Köy bilgileri taranıyor · ${_ozet!.biten} / ${_ozet!.toplam} kaynak'
+                        '${_ozet!.bekleyenler.isEmpty || _ozet!.bekleyenler.length > 3 ? '' : ' · bekleyen: ${_ozet!.bekleyenler.join(', ')}'}',
                 oran: _ortakOran(),
                 sn: _sn),
             bosluk
@@ -2295,7 +2305,7 @@ class Bilgi {
 const _nufusBolumu = '§nüfus';
 
 /// Bölge: parselin bulunduğu yeri tanıtan okunur özet (bolge.dart). Gelmeyen parça yazılmaz.
-List<Bilgi> bolgeSatirlari(Map? b) {
+List<Bilgi> bolgeSatirlari(Map? b, {num? parselRakim}) {
   if (b == null) return const [];
   const bb = 'Bölge';
   const simge = {
@@ -2309,7 +2319,7 @@ List<Bilgi> bolgeSatirlari(Map? b) {
   return [
     if (b['baslik'] != null)
       Bilgi(bb, Icons.travel_explore_rounded, kYesil, 'Kısaca', '${b['baslik']}', degerRenk: kYesil),
-    for (final c in Bolge.cumleler(b))
+    for (final c in Bolge.cumleler(b, parselRakim: parselRakim))
       Bilgi(bb, simge[c.$3]?.$1 ?? Icons.place_rounded, simge[c.$3]?.$2 ?? kSoluk, c.$1, c.$2),
   ];
 }
@@ -2373,7 +2383,7 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
         '${ad ?? '${w['tur']} (adı haritada kayıtlı değil)'} · ${mesafe(w['m'])}${w['mevsimlik'] == true ? ' (mevsimlik)' : ''}',
         degerRenk: const Color(0xFF3DD6F5)));
   }
-  l.addAll(bolgeSatirlari(a['bolgeOzeti'] as Map?));
+  l.addAll(bolgeSatirlari(a['bolgeOzeti'] as Map?, parselRakim: (a['egim'] as Map?)?['rakim'] as num?));
 
   // imar izinli yerler
   const ib = 'İmar izinli yerler (tapu niteliği)';
@@ -2455,8 +2465,10 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
         '${mesafe(e!['kadastroYolM'])} · tapuda parseli olmayan, ne olduğu tapudan anlaşılmayan alan',
         degerRenk: kKehribar));
   }
-  String yolDegeri(Map y) {
-    final tur = '${y['tur'] ?? ''}';
+  // satırın değeri etiketini tekrar etmez ("En yakın asfalt yol · 1,4 km · Asfalt yol" olmaz; 16. madde)
+  String yolDegeri(Map y, [String etiket = '']) {
+    var tur = '${y['tur'] ?? ''}';
+    if (tur.isNotEmpty && trKucuk(etiket).contains(trKucuk(tur))) tur = '';
     final ad = yolAdi('${y['ad'] ?? ''}');
     return '${mesafe(y['m'])}${tur.isEmpty ? '' : ' · $tur'}${ad.isEmpty ? '' : ' · $ad'}';
   }
@@ -2471,11 +2483,11 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
           (kyM != null && ((sayiOku(asf['m']) ?? -9) - kyM).abs() < 2) ||
           (e?['durum'] == 'kadastro' && (sayiOku(asf['m']) ?? 9) < 2));
   if (asf != null && !asfAyni) {
-    l.add(Bilgi(ub, Icons.add_road_rounded, kMavi, 'En yakın asfalt yol', yolDegeri(asf)));
+    l.add(Bilgi(ub, Icons.add_road_rounded, kMavi, 'En yakın asfalt yol', yolDegeri(asf, 'En yakın asfalt yol')));
   }
   final ana = a['anaYol'] as Map?;
   if (ana != null && (asf == null || (ana['m'] as num) > (asf['m'] as num) + 50)) {
-    l.add(Bilgi(ub, Icons.alt_route_rounded, kMavi, 'En yakın ana yol', yolDegeri(ana)));
+    l.add(Bilgi(ub, Icons.alt_route_rounded, kMavi, 'En yakın ana yol', yolDegeri(ana, 'En yakın ana yol')));
   }
 
   // nüfus tablosu yeri
@@ -4757,6 +4769,7 @@ List<Widget> _afisKoy(Kayit k, Map a, {bool uygulama = false}) {
     for (final x in ozet?.kartlar ?? const <OzetKart>[])
       if (!x.etiket.startsWith('NÜFUS') &&
           !x.etiket.startsWith('KÖYÜN ARAZİSİ') &&
+          !x.etiket.startsWith('KÖYDE NE VAR') &&
           !(bolgeUrun && x.etiket.startsWith('ÇEVREDEKİ BAHÇELER')))
         x
   ];

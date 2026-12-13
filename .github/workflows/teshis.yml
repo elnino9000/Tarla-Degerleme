@@ -1,6 +1,9 @@
 name: Teshis
 on:
   workflow_dispatch:
+    inputs:
+      dosya:
+        default: teshis_test.dart
 jobs:
   teshis:
     runs-on: ubuntu-latest
@@ -17,4 +20,4 @@ jobs:
           echo '[]' > assets/deniz_kiyi.json
           flutter pub get
       - name: Teshis
-        run: flutter test test/teshis_test.dart -r expanded 2>&1 | tee teshis.log
+        run: flutter test test/${{ inputs.dosya || 'teshis_test.dart' }} -r expanded 2>&1 | tee teshis.log

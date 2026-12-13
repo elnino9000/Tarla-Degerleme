@@ -98,6 +98,14 @@ class OzetIs extends ChangeNotifier {
   final Map<String, int> sureler = {};
   List<String> bekleyenler = const [];
   DateTime zaman = DateTime.now();
+  // analizden gelecek köy bilgileri (nüfus, barajlar, köy merkezi) bu işin KENDİ bekleyişidir. Aynı köy için
+  // sonradan başlatılan sorgu (ör. ön bakıştan sonra "Tam analiz") yeni bilgiyi buraya iletir.
+  // (Hata: eski iş, hiç tamamlanmayacak eski bekleyişe bağlı kalıp 11 dakika "10/11 kaynak" diye asılı kalıyordu.)
+  final Completer<(Map?, List<Map>?, double?, double?)> girdiC = Completer();
+  void girdiVer((Map?, List<Map>?, double?, double?) g) {
+    if (!girdiC.isCompleted) girdiC.complete(g);
+  }
+
   OzetIs(this.anahtar);
   void _haber() => notifyListeners();
 }
@@ -186,12 +194,23 @@ class KoyOzeti {
   }) {
     final anahtar = '$il|$ilce|$koy';
     final eski = _isler[anahtar];
+    void bagla(OzetIs i) {
+      if (girdi != null) {
+        girdi.then(i.girdiVer, onError: (Object _) => i.girdiVer((koyNufus, barajlar, koyLat, koyLon)));
+      } else {
+        // analiz zaten bitmiş: bilgiler elde, beklenecek bir şey yok
+        i.girdiVer((koyNufus, barajlar, koyLat, koyLon));
+      }
+    }
+
     if (eski != null &&
         (!eski.bitti || (eski.kartlar.length >= 6 && DateTime.now().difference(eski.zaman).inHours < 12))) {
+      bagla(eski);
       return eski;
     }
     final yeni = OzetIs(anahtar);
     _isler[anahtar] = yeni;
+    bagla(yeni);
     () async {
       final disk = await _diskOku(anahtar);
       if (disk != null && disk.length >= 6) {
@@ -203,15 +222,14 @@ class KoyOzeti {
       }
       final koyAd = adSade(koy);
       final yazi = koy.replaceAll(RegExp(r'\s+(Köyü|Mahallesi)$'), '');
-      await ArkaPlan.baslat('Köy özeti hazırlanıyor · $yazi', baslik: 'Köy özeti hazırlanıyor');
+      await ArkaPlan.baslat('Köy bilgileri · $yazi');
       var kn = koyNufus;
       var bj = barajlar;
       var kla = koyLat, klo = koyLon;
       final gF = () async {
-        if (girdi == null) return;
         try {
           // parsel analizi en çok 10 dakika sürer (süre sınırı): daha fazla beklenmez, eldekiyle devam edilir
-          final g = await girdi.timeout(const Duration(minutes: 11));
+          final g = await yeni.girdiC.future.timeout(const Duration(minutes: 11));
           kn = g.$1 ?? kn;
           bj = g.$2 ?? bj;
           kla = g.$3 ?? kla;
@@ -238,7 +256,7 @@ class KoyOzeti {
       // bildirimde hangi kaynakların beklendiği yazılır (takılan kaynak görünsün)
       const kaynakAdlari = [
         'Vikipedi', 'Coğrafi işaret', 'Çevredeki doğa', 'Büyük tesisler', 'Haberler', 'Resmi duyurular', 'Bahçeler',
-        'Baraj doluluğu', 'İklim', 'Köken', 'Köyde ne var',
+        'Baraj doluluğu', 'İklim', 'Köken',
       ];
       final kaynaklar = <Future<List<OzetKart>> Function()>[
         () => sinir(ikiAdla((k, ka) => _vikipedi(il, ilce, k, ka, lat, lon))),
@@ -254,10 +272,8 @@ class KoyOzeti {
         },
         () => sinir(_iklimKarti(koy, lat, lon)),
         () => sinir(ikiAdla((k, ka) => _kokenAra(il, ilce, k, ka, lat, lon))),
-        () async {
-          await gF;
-          return sinir(_koydeNeVar(kla ?? lat, klo ?? lon));
-        },
+        // "Köyde ne var" kaldırıldı (kullanıcı: hep yalnızca cami çıkıyor; haritada köy içi kayıt yok denecek kadar az,
+        // köydeki okul / sağlık evi gibi yerler zaten "Yakındaki hizmetler"de uzaklığıyla yazılıyor)
         // "Köyün arazisi" kartı kaldırıldı (kullanıcı: Bölge başlığında benzeri var, tekrar olmasın)
       ];
       var nufus = _nufus(kn);
@@ -282,7 +298,7 @@ class KoyOzeti {
               yeni.kartlar = _birlestir(nufus, parcalar);
               yeni._haber();
               final kalan = [for (final b in bekleyen) if (b < kaynakAdlari.length) kaynakAdlari[b]];
-              ArkaPlan.guncelle('$yazi · ${yeni.biten}/${yeni.toplam} kaynak tarandı'
+              ArkaPlan.guncelle('Köy bilgileri · $yazi · ${yeni.biten}/${yeni.toplam} kaynak'
                   '${kalan.isEmpty || kalan.length > 3 ? '' : ' · bekleyen: ${kalan.join(', ')}'}');
             }(),
           // köy nüfusu analizden gelince nüfus kartı eklenir
@@ -292,7 +308,8 @@ class KoyOzeti {
             yeni.kartlar = _birlestir(nufus, parcalar);
             yeni._haber();
           }(),
-        ]);
+          // köy bilgileri en çok 12 dakika beklenir: takılan kaynak yüzünden yükleme ve bildirim asılı kalmaz
+        ]).timeout(const Duration(minutes: 12), onTimeout: () => <void>[]);
       } finally {
         yeni
           ..bitti = true

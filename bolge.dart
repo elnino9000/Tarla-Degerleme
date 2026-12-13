@@ -517,7 +517,9 @@ out tags geom qt;
   }
 
   /// Bölge satırları: (başlık, cümle, tür). Tür ekranda simge seçimi içindir.
-  static List<(String, String, String)> cumleler(Map b) {
+  /// [parselRakim]: parsel sayfasındaki ölçülmüş rakım (eğim ölçümü). Verilirse cümlede o yazılır; aynı sayfada iki
+  /// farklı rakım görünmez (kullanıcı: üstte 1.129, bölgede 1.128 metre yazıyordu).
+  static List<(String, String, String)> cumleler(Map b, {num? parselRakim}) {
     final l = <(String, String, String)>[];
     final sk = b['sekil'] as Map?;
     if (sk != null) {
@@ -527,7 +529,7 @@ out tags geom qt;
         'Arazi',
         '${_sekilCumle[sk['tur']] ?? '${sk['tur']} bir bölge'}. 3 km çevrede yükseklik '
             '${mn <= 0 ? 'deniz seviyesinden' : '${_sayi(mn)} metreden'} ${_sayi(mx)} metreye çıkıyor; '
-            'parsel ${_sayi(sk['parsel'] as num)} metrede${yer == null ? '' : ', $yer'}.',
+            'parsel ${_sayi(parselRakim != null && parselRakim >= mn - 5 && parselRakim <= mx + 5 ? parselRakim.round() : sk['parsel'] as num)} metrede${yer == null ? '' : ', $yer'}.',
         'sekil'
       ));
     }
