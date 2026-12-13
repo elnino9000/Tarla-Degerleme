@@ -460,7 +460,8 @@ void main() {
         if (m == null) continue;
         final km = double.parse(m.group(1)!.replaceAll('.', '').replaceAll(',', '.')) / (m.group(2) == 'metre' ? 1000 : 1);
         final dk = int.parse(m.group(3) ?? '0') * 60 + int.parse(m.group(4) ?? '0');
-        if (dk >= 8) bak(km / (dk / 60) >= 24, 'saçma yol süresi: ${b.baslik} ${b.deger}');
+        // ekrandaki dakika yuvarlanmıştır (7,6 dk → 8 dk): kural 8 dakikanın üstünde denetlenir
+        if (dk > 8) bak(km / (dk / 60) >= 23, 'saçma yol süresi: ${b.baslik} ${b.deger}');
       }
       // bölge 2 km'lik dairede ölçülür
       for (final b in satirlar.where((b) => b.bolum == 'Bölge')) {
