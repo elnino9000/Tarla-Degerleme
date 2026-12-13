@@ -1,4 +1,5 @@
 // Gece ışığı karolarını indirir (teşhis): teshis_cikti/ klasörüne.
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 import 'package:flutter_test/flutter_test.dart';
@@ -37,6 +38,10 @@ void main() {
           if (r.statusCode == 200) {
             final uz = (r.headers['content-type'] ?? '').contains('png') ? 'png' : 'jpg';
             File('teshis_cikti/${y.key}_${a.key}.$uz').writeAsBytesSync(r.bodyBytes);
+            final b = base64Encode(r.bodyBytes);
+            for (var i = 0; i < b.length; i += 900) {
+              print('B64 ${y.key}_${a.key}.$uz ${b.substring(i, math.min(b.length, i + 900))}');
+            }
           }
         } catch (e) {
           print('${y.key}_${a.key} HATA $e');
