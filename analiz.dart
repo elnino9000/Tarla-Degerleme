@@ -537,12 +537,14 @@ class _Yapi {
 class Analiz {
   // Musakça kontrolü (Aralık 2026): kumi / private.coffee veritabanı hatası, mail.ru 504 veriyordu; sorgular tek
   // sunucuda sıra bekleyip süre doluyordu. Hızlı ve çalışan beşinci sunucu eklendi (overpass.openstreetmap.fr).
+  // 14 Aralık 2026: overpass.openstreetmap.fr artık yalnızca izin verilmiş kullanıcılara açık ("only available to
+  // white-listed usages") → sıranın sonuna alındı; harita bilgisi için Overture ve OpenFreeMap eşit ortaktır.
   static const _overpass = [
-    'https://overpass.openstreetmap.fr/api/interpreter',
     'https://overpass-api.de/api/interpreter',
     'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
     'https://overpass.kumi.systems/api/interpreter',
     'https://overpass.private.coffee/api/interpreter',
+    'https://overpass.openstreetmap.fr/api/interpreter',
   ];
   static const _asfaltTur = {
     'motorway', 'trunk', 'primary', 'secondary', 'tertiary',
@@ -748,11 +750,20 @@ class Analiz {
       teshis['karoHata'] = '$e';
       return null;
     });
+    // Overture altyapı (elektrik hatları, direkler, trafo, boru hattı): OpenFreeMap karolarında bunlar yok
+    final fAltyapi = OvertureYer.altyapi(lat0, lon0, km: 2)
+        .timeout(const Duration(seconds: 60))
+        .then<List<Map<String, dynamic>>?>((v) => v, onError: (Object e) {
+      teshis['overtureAltyapiHata'] = '$e';
+      return null;
+    });
     final fOsm = olc('harita', _overpassGetir(_sorgu(lat0, lon0), sn: 55).catchError((Object e) async {
+      // harita sunucuları yanıt vermedi: OpenFreeMap (yollar, sular, köyler, arazi) + Overture (altyapı) BİRLİKTE
       final k = await fKaro;
-      if (k == null) throw e;
-      teshis['haritaYedek'] = 'vektör karo (harita sunucuları: $e)';
-      return <dynamic>[...k];
+      final o = await fAltyapi;
+      if (k == null && o == null) throw e;
+      teshis['haritaYedek'] = 'OpenFreeMap ${k?.length ?? '-'} + Overture altyapı ${o?.length ?? '-'} (harita sunucuları: $e)';
+      return <dynamic>[...?k, ...?o];
     }));
     // merkezlere bağlı olmayan resmi sorgular da en baştan başlar (sırayla beklenmez)
     final fPlan = olc('cevreDuzeniPlani', _cevreDuzeniPlani(ilAd, lat0, lon0))

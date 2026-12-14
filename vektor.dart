@@ -631,6 +631,69 @@ class OvertureYer {
     return sonuc;
   }
 
+  /// Overture "base" teması, altyapı katmanı: elektrik hatları, direkler, trafo merkezleri, boru hatları
+  /// (harita kaydı biçiminde). Harita sunucuları yanıt vermediğinde OpenFreeMap karolarında olmayan altyapının
+  /// yedeği (kullanıcı: "birçok yedek istiyorum").
+  static Future<List<Map<String, dynamic>>> altyapi(double lat, double lon, {double km = 2}) async {
+    await _arsiv('base');
+    final int z = _basliklar['base']![101].clamp(10, 14).toInt();
+    final dLat = km * 1000 / 110574.0, dLon = km * 1000 / (111320.0 * math.cos(lat * math.pi / 180));
+    final x0 = VektorKaro._tx(lon - dLon, z), x1 = VektorKaro._tx(lon + dLon, z);
+    final y0 = VektorKaro._ty(lat + dLat, z), y1 = VektorKaro._ty(lat - dLat, z);
+    final karolar = [for (var x = x0; x <= x1; x++) for (var y = y0; y <= y1; y++) (x, y)];
+    if (karolar.length > 64) throw Exception('altyapı alanı çok geniş');
+    const sinif = {
+      'power_line': {'power': 'line'},
+      'minor_line': {'power': 'minor_line'},
+      'cable': {'power': 'cable'},
+      'power_tower': {'power': 'tower'},
+      'power_pole': {'power': 'pole'},
+      'substation': {'power': 'substation'},
+      'transformer': {'power': 'transformer'},
+      'pipeline': {'man_made': 'pipeline'},
+      'water_tower': {'man_made': 'water_tower'},
+      'storage_tank': {'man_made': 'storage_tank'},
+      'reservoir_covered': {'man_made': 'reservoir_covered'},
+    };
+    final sonuc = <Map<String, dynamic>>[];
+    var hata = 0;
+    await Future.wait([
+      for (final (x, y) in karolar)
+        () async {
+          Uint8List? b;
+          try {
+            b = await _karo(z, x, y, 'base');
+          } catch (_) {
+            hata++;
+          }
+          if (b == null || b.isEmpty) return;
+          for (final katman in VektorKaro._coz(b).entries) {
+            if (!katman.key.contains('infrastructure')) continue;
+            for (final (oz, _, parcalar, kapsam) in katman.value) {
+              final s = sinif['${oz['class'] ?? oz['subtype'] ?? ''}'];
+              if (s == null || parcalar.isEmpty) continue;
+              final ad = '${oz['@name'] ?? oz['name'] ?? ''}';
+              final tags = {...s, if (ad.isNotEmpty) 'name': ad};
+              final noktalar = [
+                for (final (px, py) in parcalar.first)
+                  () {
+                    final (la, lo) = VektorKaro._latlon(z, x, y, px, py, kapsam);
+                    return {'lat': la, 'lon': lo};
+                  }()
+              ];
+              if (noktalar.length == 1) {
+                sonuc.add({'type': 'node', 'lat': noktalar.first['lat'], 'lon': noktalar.first['lon'], 'tags': tags});
+              } else {
+                sonuc.add({'type': 'way', 'tags': tags, 'geometry': noktalar});
+              }
+            }
+          }
+        }()
+    ]);
+    if (hata > karolar.length ~/ 2) throw Exception('Overture altyapı karoları okunamadı');
+    return sonuc;
+  }
+
   /// Parselin [km] çevresindeki hizmet niteliğindeki yerler (harita kaydı biçiminde).
   static Future<List<Map<String, dynamic>>> hizmetler(double lat, double lon, {double km = 10}) async {
     await _arsiv();

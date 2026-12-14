@@ -245,6 +245,23 @@ void _kuralSinavlari() {
       expect(duz, isNot(contains('yamaç')));
       expect(Bolge.cumleler(b, parselEgim: 12).map((e) => e.$2).join(), contains('eğimli bir yamaçta'));
     });
+    test('Overture altyapı (elektrik hatları) harita sunucularının yedeği olarak okunur', () async {
+      List<Map<String, dynamic>> l;
+      try {
+        // Denizli Merkezefendi: şehir içi, elektrik hattı / direk kaydı bol
+        l = await OvertureYer.altyapi(37.7765, 29.0864, km: 2).timeout(const Duration(seconds: 90));
+      } catch (e) {
+        markTestSkipped('Overture yanıt vermedi: $e');
+        return;
+      }
+      expect(l.every((e) => e['tags'] is Map && ((e['tags'] as Map).containsKey('power') || (e['tags'] as Map).containsKey('man_made'))),
+          isTrue);
+      for (final e in l.where((e) => e['type'] == 'way')) {
+        final g = e['geometry'] as List;
+        expect(g.length, greaterThan(1));
+        expect((g.first as Map)['lat'], inInclusiveRange(37.6, 37.95));
+      }
+    });
     test('yol süresi mantık kuralı: 6 km yol 25 dakikada gidilmez', () {
       expect(yolMakul({'yolM': 6000, 'dk': 25, 'kusM': 5000}), isFalse); // saatte 14 km
       expect(yolMakul({'yolM': 6000, 'dk': 9, 'kusM': 5000}), isTrue); // saatte 40 km

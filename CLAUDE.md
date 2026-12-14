@@ -317,7 +317,10 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
       (`yedek.dart` → `Yedek.sirayla`: her denemenin süresi sınırlı; düşen kaynak 5 dk sıranın sonuna alınır,
       sonraki sorular önce çalışan kaynağa gider). Harita sunucuları kendi havuzunda aynı mantıkla çalışır (13. madde).
     - Kaynak zinciri (Aralık 2026 denetimi; hepsi anahtarsız, hepsi denendi):
-      Harita: overpass.openstreetmap.fr → overpass-api.de → mail.ru → kumi → private.coffee → OpenFreeMap karoları.
+      Harita: overpass-api.de → mail.ru → kumi → private.coffee → overpass.openstreetmap.fr (14 Aralık 2026'dan beri
+      yalnızca izinli kullanıcılara açık, sonda) → OpenFreeMap karoları (yollar, sular, köyler, arazi) + Overture
+      "base" altyapı katmanı (elektrik hatları, direkler, trafo, boru hattı; `OvertureYer.altyapi`) BİRLİKTE.
+      Bir sunucunun engeli asla dolanılmaz (tanıtım bilgisi / adres değiştirilmez); engelleyen sunucu sona alınır.
       Adres (koordinattan): Nominatim → Photon → BigDataCloud. Adres (adla): Nominatim → Photon → Open-Meteo yer adı.
       Yükseklik: (Google anahtarı varsa) → OpenTopoData EU-DEM → SRTM → Open-Meteo → Open-Elevation.
       Yol süresi: OSRM (project-osrm) → OSRM (openstreetmap.de) → Valhalla (openstreetmap.de).
