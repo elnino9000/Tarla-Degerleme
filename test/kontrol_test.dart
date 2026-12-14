@@ -516,7 +516,7 @@ void _parselSinavi((String, String, String, String, String) p) {
         final ad = k('${h['ad'] ?? ''}');
         final tur = '${h['tur']}';
         bak(!(tur == 'Hastane' && RegExp('sağlık ocağı|aile sağlığı|sağlık evi').hasMatch(ad)), 'hastane diye ASM: $ad');
-        bak(!(tur == 'Üniversite' && !RegExp('üniversite|fakülte|yüksekokul|meslek|kampüs|university').hasMatch(ad)),
+        bak(!(tur == 'Üniversite' && !RegExp('üniversite|fakülte|yüksekokul|meslek|kampüs|yerleşke|myo|university').hasMatch(ad)),
             'üniversite olmayan: $ad');
         bak(!(tur == 'Veteriner' && ad.contains('akvaryum')), 'akvaryum veteriner: $ad');
         // başka ildeki / ilçedeki kurumun adı (Söke'de "Adnan Menderes Eğitim Araştırma Hastanesi")
