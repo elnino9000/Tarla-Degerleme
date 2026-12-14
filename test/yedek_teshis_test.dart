@@ -20,13 +20,13 @@ void main() {
       try {
         final r = await http.post(Uri.parse(u), body: {'data': q}).timeout(const Duration(seconds: 40));
         final n = RegExp(r'"type": ?"way"').allMatches(r.body).length;
-        print('${r.statusCode} $n yol ${DateTime.now().difference(t0).inMilliseconds}ms $u ${r.body.length < 200 ? r.body : ''}');
+        print('${r.statusCode} $n yol ${DateTime.now().difference(t0).inMilliseconds}ms $u :: ${r.body.substring(0, r.body.length < 400 ? r.body.length : 400).replaceAll('\n', ' ')}');
       } catch (e) {
         print('HATA ${DateTime.now().difference(t0).inMilliseconds}ms $u $e');
       }
     }
     // Overture base teması (su) arşivi var mı
-    for (final s in ['2026-11-18', '2026-11-18.0', '2026-12-10.0', '2026-12-17.0']) {
+    for (final s in <String>[]) {
       for (final tema in ['base', 'buildings', 'places', 'transportation']) {
         try {
           final r = await http.get(
