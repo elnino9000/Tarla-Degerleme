@@ -21,34 +21,18 @@ void main() {
       'nwr[construction~"^(industrial|dam|reservoir)\$"](around:25000,$lat,$lon);'
       'nwr[landuse=industrial](around:15000,$lat,$lon);'
       ');out tags center qt;';
-  for (final s in [
-    'https://overpass-api.de/api/interpreter',
-    'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
-    'https://overpass.kumi.systems/api/interpreter',
-    'https://overpass.private.coffee/api/interpreter',
-    'https://overpass.openstreetmap.fr/api/interpreter',
-  ]) {
-    test('overpass $s', () async {
-      try {
-        final r = await http.post(Uri.parse(s), body: {'data': q},
-            headers: {'User-Agent': 'TarlaAnaliz/1.0 (github.com/elnino9000/Tarla-Degerleme)'}).timeout(const Duration(seconds: 70));
-        final b = utf8.decode(r.bodyBytes, allowMalformed: true);
-        print('OVP $s ${r.statusCode} ${b.length}');
-        if (r.statusCode == 200 && b.startsWith('{')) {
-          for (final e in (jsonDecode(b)['elements'] as List)) {
-            print('  EL ${e['type']} ${e['tags']} ${e['center'] ?? ''}');
-          }
-        } else {
-          print('  GOVDE ${b.substring(0, b.length.clamp(0, 300))}');
-        }
-      } catch (e) {
-        print('OVP $s HATA $e');
-      }
-    }, timeout: const Timeout(Duration(minutes: 3)));
-  }
   test('çevre düzeni planı', () async {
     try {
-      print('PLAN ${await cevreDuzeni('Çanakkale', lat, lon)}');
+      for (final p in [(lat, lon), (40.3700, 27.2100), (40.3900, 27.1900), (40.3750, 27.2300)]) {
+        for (var d = 0; d < 3; d++) {
+          try {
+            print('PLAN $p ${await cevreDuzeni('Çanakkale', p.$1, p.$2)}');
+            break;
+          } catch (e) {
+            print('PLAN $p HATA $e');
+          }
+        }
+      }
     } catch (e) {
       print('PLAN HATA $e');
     }
