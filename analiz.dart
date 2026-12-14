@@ -2468,6 +2468,8 @@ class Analiz {
   static const _yonAd = ['kuzey', 'kuzeydoğu', 'doğu', 'güneydoğu', 'güney', 'güneybatı', 'batı', 'kuzeybatı'];
 
   /// Deneme için dışa açık.
+  static Future<List<Map<String, dynamic>>> planNoktaDene(String ilAd, double lat, double lon) =>
+      _cevreDuzeniPlaniIc(ilAd, lat, lon);
   static Future<List<Map<String, dynamic>>> planCevreDene(String ilAd, double lat, double lon) async =>
       _planCevre(ilAd, lat, lon, await _cevreDuzeniPlaniIc(ilAd, lat, lon));
 
@@ -2572,6 +2574,15 @@ class Analiz {
       }
       final t = utf8.decode(r.bodyBytes, allowMalformed: true);
       denenen.add('$tur/$bicim:${t.length}');
+      // Örtülüce (15 Aralık 2026): servis hata raporu (ServiceExceptionReport) döndürüyordu; içindeki
+      // xmlns="http://www.opengis.net/ogc" satırı plan kararı diye yazıldı. Hata raporu karar değildir: metni teşhise yazılır.
+      if (t.contains('ServiceException') || t.contains('ExceptionReport')) {
+        final hataMetni = RegExp(r'<(?:\w+:)?(?:ServiceException|ExceptionText)[^>]*>([\s\S]*?)</').firstMatch(t)?.group(1);
+        final kod = RegExp(r'code="([^"]*)"').firstMatch(t)?.group(1);
+        ornek ??= 'hata${kod == null ? '' : ' $kod'}: ${_xmlDuz((hataMetni ?? t).replaceAll(RegExp(r'\s+'), ' ').trim())}';
+        if (ornek.length > 180) ornek = ornek.substring(0, 180);
+        continue;
+      }
       ornek ??= t.replaceAll(RegExp(r'\s+'), ' ').trim();
       if (ornek.length > 180) ornek = ornek.substring(0, 180);
       // alan adı → değer çiftleri (Esri: <FIELDS a="b"/>, GML: <x:alan>değer</x:alan>, düz metin: alan = değer)
@@ -2620,6 +2631,9 @@ class Analiz {
         // kimlik, sayı, tarih, geometri alanları ve boş değerler plan kararı değildir
         if (RegExp(r'objectid|^fid$|^id$|shape|geom|alan$|area|length|uzunluk|tarih|date|globalid|kod$|code').hasMatch(alan)) continue;
         if (deger.isEmpty || deger.toLowerCase() == 'null' || !RegExp(r'[A-Za-zÇĞİÖŞÜçğıöşü]{3}').hasMatch(deger)) continue;
+        // XML ad alanı / şema bağlantısı / adres plan kararı değildir
+        if (RegExp(r'^xmlns|schemalocation|^version$|^encoding$').hasMatch(alan)) continue;
+        if (RegExp(r'^"?(https?:|www\.)', caseSensitive: false).hasMatch(deger)) continue;
         if (deger.length > 120) continue;
         if (!gorulen.add(trKucuk(deger))) continue;
         sonuc.add({

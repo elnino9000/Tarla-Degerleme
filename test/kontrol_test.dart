@@ -245,6 +245,20 @@ void _kuralSinavlari() {
       expect(duz, isNot(contains('yamaç')));
       expect(Bolge.cumleler(b, parselEgim: 12).map((e) => e.$2).join(), contains('eğimli bir yamaçta'));
     });
+    test('çevre düzeni planı: plan kararı satırında adres / XML ad alanı yazılmaz (Örtülüce)', () async {
+      List<Map<String, dynamic>> l;
+      try {
+        l = await Analiz.planNoktaDene('Çanakkale', 40.3817, 27.2056).timeout(const Duration(minutes: 3));
+      } catch (e) {
+        markTestSkipped('plan servisi yanıt vermedi: $e');
+        return;
+      }
+      for (final k in l) {
+        expect('${k['deger']}', isNot(contains('opengis')));
+        expect('${k['deger']}', isNot(startsWith('"http')));
+        expect('${k['deger']}', isNot(startsWith('http')));
+      }
+    });
     test('çevre düzeni planı: parselin çevresindeki kararlar da okunur (Örtülüce / Biga)', () async {
       List<Map<String, dynamic>> l;
       try {
