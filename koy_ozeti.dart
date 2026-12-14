@@ -230,7 +230,9 @@ class KoyOzeti {
       final gF = () async {
         try {
           // parsel analizi en çok 10 dakika sürer (süre sınırı): daha fazla beklenmez, eldekiyle devam edilir
-          final g = await yeni.girdiC.future.timeout(const Duration(minutes: 11));
+          // Fadil hatası (14 Aralık): "9/10 · bekleyen: Baraj doluluğu" diye 11 dk asılı kalıyordu. Analiz genelde
+          // 4–5 dk sürer; en çok 6 dk beklenir, gelmezse baraj / nüfus kartı eldekiyle kurulur.
+          final g = await yeni.girdiC.future.timeout(const Duration(minutes: 6));
           kn = g.$1 ?? kn;
           bj = g.$2 ?? bj;
           kla = g.$3 ?? kla;

@@ -57,9 +57,20 @@ class ArkaPlan {
       FlutterForegroundTask.initCommunicationPort();
       FlutterForegroundTask.init(
         androidNotificationOptions: AndroidNotificationOptions(
-          channelId: 'tarla_sorgu',
-          channelName: 'Tarla sorgusu',
+          // SESSİZ (kullanıcı: "bildirim gelmesin"): Android, arka planda çalışan uygulamanın bir bildirim
+          // göstermesini zorunlu tutar. En düşük önemde: ses / titreşim yok, durum çubuğunda simge yok,
+          // kilit ekranında görünmez; yalnızca bildirim listesinin en altında küçük satır olarak durur.
+          // Kanal önemi sonradan değiştirilemediği için yeni kanal adı.
+          channelId: 'tarla_sorgu_sessiz',
+          channelName: 'Tarla sorgusu (sessiz)',
           channelDescription: 'Sorgu sürerken uygulama arka planda çalışmaya devam eder',
+          channelImportance: NotificationChannelImportance.MIN,
+          priority: NotificationPriority.MIN,
+          visibility: NotificationVisibility.VISIBILITY_SECRET,
+          enableVibration: false,
+          playSound: false,
+          showBadge: false,
+          showWhen: false,
           onlyAlertOnce: true,
         ),
         iosNotificationOptions: const IOSNotificationOptions(showNotification: false, playSound: false),
@@ -1601,6 +1612,8 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
     _ozet?.removeListener(_ozetDegisti);
     // sayfa kapandı: yarım kalan analizin tapu sorguları durur, sonuç kaydedilmez
     if (_calisiyor) TkgmNokta.durdu = true;
+    // köy bilgileri analizden gelecek bilgiyi beklemesin (sayfa kapandı): eldekiyle tamamlanır
+    _ozetGirdiTamamla();
     super.dispose();
   }
 

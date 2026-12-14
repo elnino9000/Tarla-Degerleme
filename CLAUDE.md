@@ -403,3 +403,8 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
     yanıt vermezse YEDEKLER aynı anda sorulur (Photon adıyla arama + Overture yerleri: santral, ocak, fabrika, çöp
     sahası; en çok 40 sn); kaynağın tamamı en çok 110 sn. Yeni bir köy kaynağı eklenirken süresi teşhis çalışmasında ölçülür
     (`test/koy_teshis_test.dart`, `sureler`), sınırına dayanan kaynak kabul edilmez.
+36. **Fadil bildirimi (14 Aralık 2026):** köy bilgileri "9/10 · bekleyen: Baraj doluluğu" diye asılı kalıyordu:
+    analizden gelecek baraj / nüfus bilgisi 11 dk bekleniyordu. Artık en çok 6 dk; sayfa kapanınca da eldekiyle
+    hemen tamamlanır. Bildirim (Android'in arka plan çalışması için zorunlu tuttuğu) SESSİZ kanalda: en düşük önem,
+    ses / titreşim / durum çubuğu simgesi yok, kilit ekranında görünmez (kullanıcı: "bildirim gelmesin, uygulamadan
+    çıksam da veriler çekilmeye devam etsin").
