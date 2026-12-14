@@ -447,4 +447,21 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
     - Adla yer arama (`_nominatim`, "Uzaklık sorgula"): aynı adlı birden çok aday dönerse parsele EN YAKIN olan
       seçilir; kullanıcının sorduğu yer önce parselin ilinde, sonra Türkiye'de aranır.
     - Yeni eklenen her adla eşleştirme bu sınavın kapsamına girer; parsel listesi büyüdükçe denetim de büyür.
+41. **GEÇMİŞ HATALARIN KALICI DENETİMİ (kullanıcı: "geçmiş ekran görüntülerindeki, eksik veri alan, hatalı ölçüm
+    yapan tüm hataları denetle, kalıcı kaydet", 15 Aralık 2026).** Tek parsele bağlı sınavlar genelleştirildi ve
+    her parselde şu TÜRLER denetlenir (bulunursa sürüm yayımlanmaz):
+    - EKSİK VERİ: köy satırı, ilçe / il merkezi, eğim, hizmetler, göl / deniz, bölge şekli ve örtüsü, köy nüfusu,
+      yollar boşsa nedeni (kaynak yanıt vermedi kaydı) olmalı; nedensiz boşluk kod hatasıdır. Kaynakta (Overture)
+      olan hastane / ASM / sağlık evi listede olmalı. Adres köyü (tek harf farkla da) gösteriyorsa köy satırı olmalı.
+    - HATALI ÖLÇÜM: yol uzaklığı kuş uçuşundan kısa olamaz; köyün ilk evi köy merkezinden uzak olamaz; süre ve eğim
+      makul aralıkta; parsel rakımı çevredeki yükseklik aralığında; en yakın bina ≤ 1 km; en yakın araç yolu ≤
+      asfalt ≤ ana yol; konum listesi yakından uzağa sıralı.
+    - AD HATALARI: Türkçe harfsiz yazım ("Saglık Ocagı") ad kurallarında Türkçe yazımla aynı sayılır (`trHarfsiz`;
+      "şok" harfsiz eşte kullanılmaz, "sok" sokak kısaltmasıdır); hastane satırında sağlık ocağı / evi adı olmaz;
+      konumda yabancı dilde ad olmaz (`yabanciAd`; aynı ören yerinin 600 m içindeki parçaları tek satır, Türkçe adlı
+      kalır: "Roman Baths (Parion)" / "Parion Tiyatrosu"); yalnızca yer adından oluşan ad ("Erdek/Balıkesir") ad
+      yazılmaz; bozuk büyük-küçük harf ("SÖKe Tip Merkezİ") düzeltilir (4 harfe kadar kısaltmalar korunur);
+      "İlçe (İl)" yazımında parantezdeki gerçek il olmalı; il merkezi varken merkez ilçesi ayrı satır olmaz;
+      aynı adlı kayıt aynı bölümde iki türde yazılmaz (aynı adlı hat hem yüksek gerilim hem dağıtım ise yüksek
+      gerilim kalır).
 

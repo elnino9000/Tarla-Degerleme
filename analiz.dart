@@ -28,6 +28,26 @@ import 'package:latlong2/latlong.dart';
 String trKucuk(String s) =>
     s.replaceAll('İ', 'i').replaceAll('I', 'ı').toLowerCase().trim();
 
+/// Türkçe harfsiz yazım (kalıcı denetim, 41. madde): kayıtlarda "Saglık Ocagı", "Saglik Evi" gibi yazımlar çok;
+/// ad kuralları hem Türkçe hem harfsiz biçimde eşleştirilir. ç→c ğ→g ı→i ö→o ş→s ü→u (küçük harfe çevirerek).
+/// Adın yabancı dilde (İngilizce) olduğu açıkça belli mi: Türkçe yer adlarında geçmeyen genel İngilizce sözcükler.
+bool yabanciAd(String s) => RegExp(
+        r'\b(the|of|baths?|beach|ancient|theat(er|re)|temple|church|castle|ruins?|tomb|museum|bridge|gate|wall|'
+        r'harbou?r|hill|lake|river|road|street|park|tower|city|village|site|house|old|new|roman|byzantine|greek)\b',
+        caseSensitive: false)
+    .hasMatch(s);
+
+String trHarfsiz(String s) {
+  const m = {'ç': 'c', 'ğ': 'g', 'ı': 'i', 'ö': 'o', 'ş': 's', 'ü': 'u', 'â': 'a', 'î': 'i', 'û': 'u'};
+  final k = trKucuk(s);
+  final b = StringBuffer();
+  for (final r in k.runes) {
+    final c = String.fromCharCode(r);
+    b.write(m[c] ?? c);
+  }
+  return b.toString();
+}
+
 /// Su adlarında harita kaydındaki yazım hatası düzeltilir ("Baraji" → "Barajı") ve kullanıcı isteğiyle
 /// barajın göl kısmı "X Barajı Gölü" değil "X Barajı" diye yazılır. Ad başka türlü değiştirilmez.
 String suAdiDuzelt(String ad) => ad
@@ -1143,7 +1163,16 @@ class Analiz {
     // altyapı: her türün en yakını
     altyapi.sort((a, b) => (a['m'] as double).compareTo(b['m'] as double));
     final altSon = <Map<String, dynamic>>[];
+    // aynı adlı hat hem yüksek gerilim hem dağıtım diye kayıtlıysa (Söke: "Söke TM - Söke RES TM EİH") tek satır:
+    // yüksek gerilim olan kalır; adlı bir kayıt iki farklı türde iki satır olmaz (kalıcı denetim, 41. madde)
+    final yuksekAdlar = {
+      for (final w in altyapi)
+        if (w['tur'] == 'Yüksek gerilim hattı' && '${w['ad']}'.trim().isNotEmpty) trKucuk('${w['ad']}')
+    };
     for (final w in altyapi) {
+      if (w['tur'] != 'Yüksek gerilim hattı' && w['grup'] == 'elektrik' && yuksekAdlar.contains(trKucuk('${w['ad']}'))) {
+        continue;
+      }
       if (altSon.any((x) => x['tur'] == w['tur'])) continue;
       altSon.add(w);
     }
@@ -2375,9 +2404,27 @@ class Analiz {
       'Otoyol bağlantısı': 1,
     };
     final sayac = <String, int>{};
+    // aynı yerin parçaları (aynı ören yerinde hamam, tiyatro...) 600 m içinde ayrı satır olmaz; biri yabancı dilde
+    // adlıysa ("Roman Baths (Parion)") Türkçe adlı olan kalır (kalıcı denetim, 41. madde)
+    bool yabanci(String s) => yabanciAd(s);
     for (final o in ozel) {
       final tur = o['tur'] as String;
       final n = sayac[tur] ?? 0;
+      if (tur == 'Tarihi / turistik yer') {
+        final olat = (o['lat'] as num?)?.toDouble(), olon = (o['lon'] as num?)?.toDouble();
+        final yakin = olat == null || olon == null
+            ? null
+            : secilen.where((x) =>
+                x['etiket'] == tur &&
+                x['lat'] is num &&
+                _kmArasi(olat, olon, (x['lat'] as num).toDouble(), (x['lon'] as num).toDouble()) < 0.6).firstOrNull;
+        if (yakin != null) {
+          if (yabanci('${yakin['ad']}') && !yabanci('${o['ad']}')) {
+            secilen[secilen.indexOf(yakin)] = {...o, 'etiket': tur, 'grup': 'bolge'};
+          }
+          continue;
+        }
+      }
       if (n >= (adet[tur] ?? 0)) continue;
       if (secilen.any((x) => x['ad'] == o['ad'])) continue;
       sayac[tur] = n + 1;
@@ -4415,12 +4462,19 @@ out geom($bb) qt;
 
   /// Dışarıdan (Köy Özeti) kullanım: yerin adından tür (grup, tür) ve sunucu arama deseni.
   static (String, String)? adlaSinifla(String ad) {
-    final k = trKucuk(ad);
-    for (final (re, grup, tur) in _adKurallari) {
-      if (re.hasMatch(k)) return (grup, tur);
+    final k = trKucuk(ad), kA = trHarfsiz(ad);
+    for (var i = 0; i < _adKurallari.length; i++) {
+      final (re, grup, tur) = _adKurallari[i];
+      if (re.hasMatch(k) || _adKurallariA[i].hasMatch(kA)) return (grup, tur);
     }
     return null;
   }
+
+  /// Ad kurallarının Türkçe harfsiz eşi (aynı sıra): "saglik ocagi" de "Sağlık ocağı / ASM" olur.
+  // "şok" harfsiz "sok" olur ve "sok" sokak kısaltmasıdır: harfsiz eşte o seçenek kullanılmaz
+  static final List<RegExp> _adKurallariA = [
+    for (final (re, _, _) in _adKurallari) RegExp(trHarfsiz(re.pattern).replaceAll(r'|(^|\s)sok($|\s)', ''))
+  ];
 
   static String adDesenSunucu() => _adDesenSunucu();
 
@@ -4569,10 +4623,11 @@ out geom($bb) qt;
         }
         return g;
       case 'Hastane':
-        // adı sağlık ocağı / aile sağlığı merkezi / sağlık evi olan kayıt hastane değildir (Söke: "Savucu Sağlık Ocağı")
-        if (RegExp(r'sağlık evi|saglik evi').hasMatch(ad)) return ('hizmet', 'Sağlık evi');
-        if (RegExp(r'sağlık ocağı|saglik ocagi|aile sağlığı|aile sagligi|(^|\s)asm($|\s)|toplum sağlığı|sağlık merkezi')
-            .hasMatch(ad)) {
+        // adı sağlık ocağı / aile sağlığı merkezi / sağlık evi olan kayıt hastane değildir (Söke: "Savucu Sağlık Ocağı";
+        // Türkçe harfsiz "Saglık Ocagı" da: ad harfsiz biçimiyle de denetlenir)
+        final adA = trHarfsiz(ad);
+        if (RegExp(r'saglik evi').hasMatch(adA)) return ('hizmet', 'Sağlık evi');
+        if (RegExp(r'saglik ocagi|aile sagligi|(^|\s)asm($|\s)|toplum sagligi|saglik merkezi').hasMatch(adA)) {
           return ('hizmet', 'Sağlık ocağı / ASM');
         }
         if (RegExp(r'diş|dis hastane|ağız ve diş|agiz ve dis|adsm|dental').hasMatch(ad) ||
@@ -4942,9 +4997,11 @@ out center qt;
       final isletme = const {'restaurant', 'fast_food', 'cafe', 'bar', 'pub', 'food_court', 'ice_cream'}.contains(am) ||
           t['cuisine'] != null || t['shop'] != null;
       if (ad.isNotEmpty && t['place'] == null && t['waterway'] == null && t['natural'] == null && t['boundary'] == null) {
-        for (final (re, grup, tur) in _adKurallari) {
+        final adA = trHarfsiz(ad);
+        for (var i = 0; i < _adKurallari.length; i++) {
+          final (re, grup, tur) = _adKurallari[i];
           if (isletme && grup == 'tesis') continue;
-          if (re.hasMatch(ad)) return (grup, tur);
+          if (re.hasMatch(ad) || _adKurallariA[i].hasMatch(adA)) return (grup, tur);
         }
       }
       // adı yoksa ve etiketi de bilinen bir tür değilse: sanayi alanı / fabrika
@@ -5354,6 +5411,7 @@ out center qt;
     };
   }
 
+  static double kmArasiDene(double a1, double o1, double a2, double o2) => _kmArasi(a1, o1, a2, o2);
   static double _kmArasi(double a1, double o1, double a2, double o2) {
     const r = 6371.0;
     final p1 = a1 * math.pi / 180, p2 = a2 * math.pi / 180;

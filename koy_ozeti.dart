@@ -923,6 +923,12 @@ hakkında nerede bilgi bilgiler özellikleri nasıl gidilir haberleri
     return true;
   }
 
+  /// Sözcük bir il adı mı (Türkçe harf / büyük-küçük farkı gözetmeden).
+  static bool ilMi(String w) => _iller.split(',').contains(_k(adSade(w)));
+
+  /// Sözcük bir ilçe adı mı.
+  static bool ilceMi(String w) => _ilceSet.contains(_k(adSade(w)));
+
   /// Deneme düzeni için: metinde bu ilden başka bir il geçiyor mu.
   static bool baskaIlVar(String metin, String ilAd) => _baskaIl(' ${_k(metin)} ', ilAd);
 

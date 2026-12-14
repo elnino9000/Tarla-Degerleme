@@ -2985,6 +2985,27 @@ List<Bilgi> satirDenetimi(List<Bilgi> l) {
       deger = kalan.join(' · ');
     }
     deger = deger.replaceAllMapped(RegExp(r'(\d)\.(\d) ?(km|m)\b'), (x) => '${x[1]},${x[2]} ${x[3]}');
+    // yalnızca yer adından oluşan "ad" (adres) ad değildir: "Erdek/Balıkesir", "Söke, Aydın" (41. madde)
+    if (deger.contains(' · ')) {
+      final ps = deger.split(' · ');
+      final kalan = [
+        for (final p in ps)
+          if (!(RegExp(r'^[A-ZÇĞİÖŞÜ][^\s/,-]+(\s*[/,-]\s*[A-ZÇĞİÖŞÜ][^\s/,-]+)+$').hasMatch(p.trim()) &&
+              p.split(RegExp(r'\s*[/,-]\s*')).every((w) => KoyOzeti.ilMi(w) || KoyOzeti.ilceMi(w))))
+            p
+      ];
+      if (kalan.length != ps.length) deger = kalan.join(' · ');
+    }
+    // karışık büyük-küçük harfli bozuk yazım düzeltilir: "ÖZel Aydin GÖZ SÖKe Tip Merkezİ" → "Özel Aydin GÖZ Söke Tip Merkezi"
+    if (RegExp(r'[a-zçğıöşü][A-ZÇĞİÖŞÜ]|\b[A-ZÇĞİÖŞÜ]{2}[a-zçğıöşü]').hasMatch(deger)) {
+      deger = deger.split(' ').map((w) {
+        if (!RegExp(r'[a-zçğıöşü][A-ZÇĞİÖŞÜ]|^[A-ZÇĞİÖŞÜ]{2}[a-zçğıöşü]|^[A-ZÇĞİÖŞÜ]{2,}$').hasMatch(w) || w.length < 2) return w;
+        if (RegExp(r'^[A-ZÇĞİÖŞÜ0-9]{2,4}$').hasMatch(w)) return w; // kısaltma (ASM, TOKİ, PTT)
+        final k = trKucuk(w);
+        final ilk = k.substring(0, 1);
+        return (ilk == 'i' ? 'İ' : ilk == 'ı' ? 'I' : ilk.toUpperCase()) + k.substring(1);
+      }).join(' ');
+    }
     // yarıçaplı bölüm: ilk uzaklık bölüm yarıçapını aşamaz
     final yc = RegExp(r'\((\d+(?:,\d+)?) km\)').firstMatch(b.bolum);
     final ilk = RegExp(r'^(\d+(?:[.,]\d+)?) (km|metre|m)\b').firstMatch(deger.trim());

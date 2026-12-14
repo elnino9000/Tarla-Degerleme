@@ -245,6 +245,24 @@ void _kuralSinavlari() {
       expect(duz, isNot(contains('yamaç')));
       expect(Bolge.cumleler(b, parselEgim: 12).map((e) => e.$2).join(), contains('eğimli bir yamaçta'));
     });
+    test('kalıcı denetim 41: harfsiz yazım, adres adı, bozuk büyük harf, yabancı ad', () {
+      expect(trHarfsiz('Saglık Ocagı'), 'saglik ocagi');
+      expect(Analiz.adlaSinifla('Saglık Ocagı')?.$2, 'Sağlık ocağı / ASM');
+      expect(Analiz.adlaSinifla('Saglik Evi')?.$2, isNot('Hastane'));
+      expect(Analiz.adlaSinifla('Atatürk Sok 5')?.$2, isNot('Market'));
+      Bilgi b(String bolum, String baslik, String deger) => Bilgi(bolum, Icons.circle, Colors.white, baslik, deger);
+      final l = satirDenetimi([
+        b('Yakındaki hizmetler · kuş uçuşu', 'Banka', '16 km · Erdek/Balıkesir'),
+        b('Yakındaki hizmetler · kuş uçuşu', 'Tıp merkezi / poliklinik', '6,0 km · ÖZel Aydin GÖZ SÖKe Tip Merkezİ'),
+        b('Yakındaki hizmetler · kuş uçuşu', 'Okul', '7,9 km · TOKİ Hasan Tahsin Günay İlkokulu'),
+      ]);
+      expect(l[0].deger, '16 km');
+      expect(l[1].deger, '6,0 km · Özel Aydin GÖZ Söke Tip Merkezi');
+      expect(l[2].deger, '7,9 km · TOKİ Hasan Tahsin Günay İlkokulu');
+      expect(yabanciAd('Roman Baths (Parion)'), isTrue);
+      expect(yabanciAd('Parion Tiyatrosu'), isFalse);
+      expect(yabanciAd('Kuşadası feribot iskelesi'), isFalse);
+    });
     test('kalıcı satır denetimi: bozuk / boş / tekrar / yarıçap dışı satır yazılmaz (39. madde)', () {
       Bilgi b(String bolum, String baslik, String deger) => Bilgi(bolum, Icons.circle, Colors.white, baslik, deger);
       final l = satirDenetimi([
@@ -582,9 +600,13 @@ void _parselSinavi((String, String, String, String, String) p) {
         bak(b.ikon != Icons.water_rounded && b.ikon != Icons.waves_rounded, 'su Altyapı bölümünde: ${b.baslik}');
       }
       // Kozaklı: ilçe devlet hastanesi tek kaynakta (Overture / meta) kayıtlı; sağlık istisnasıyla yazılmalı
-      if (mah == 'Dörtyol' && (a['onemliYerler'] as List?) != null &&
-          Analiz.hizmetTeshis.any((s) => s.startsWith('Hastane |') && s.contains('overture'))) {
-        bak((a['onemliYerler'] as List).any((h) => h is Map && h['tur'] == 'Hastane'), 'Kozaklı hastanesi yok');
+      // (genel, 41. madde) tek kaynakla da yazılan sağlık türleri kaynakta varsa listede de olmalı (Kozaklı hastanesi)
+      if ((a['onemliYerler'] as List?) != null) {
+        for (final st in ['Hastane', 'Sağlık ocağı / ASM', 'Sağlık evi']) {
+          if (Analiz.hizmetTeshis.any((s) => s.startsWith('$st |') && s.contains('overture'))) {
+            bak((a['onemliYerler'] as List).any((h) => h is Map && h['tur'] == st), 'eksik veri: kaynakta olan $st listede yok');
+          }
+        }
       }
       // satırın değeri etiketini tekrar etmez ("En yakın asfalt yol · 1,4 km · Asfalt yol" olmaz)
       for (final b in satirlar.where((b) => b.baslik == 'En yakın asfalt yol' || b.baslik == 'En yakın ana yol')) {
@@ -607,8 +629,20 @@ void _parselSinavi((String, String, String, String, String) p) {
       }
       bak(!(mah == 'Musakça' && (a['merkezler'] as List? ?? const []).any((m) => m is Map && '${m['ad']}'.contains('Çorlu'))),
           'Musakça için Çorlu havalimanı (yolla çok uzak)');
-      if (mah == 'Musakça' && adr is Map && adr.values.any((v) => '$v' == 'Misakça')) {
-        bak((a['merkezler'] as List? ?? const []).any((m) => m is Map && m['grup'] == 'koy'), 'köy satırı yok (Misakça)');
+      // (genel) parselin adresi köyünü (tek harf farkla da) gösteriyorsa köy satırı olmalı (Musakça / Misakça)
+      if (adr is Map) {
+        final tk = k(adSade(mah));
+        final tutar = adr.values.any((v) {
+          final w = k(adSade('$v'));
+          if (w == tk) return true;
+          if (w.length != tk.length || w.length < 5) return false;
+          var fark = 0;
+          for (var i = 0; i < w.length; i++) {
+            if (w[i] != tk[i]) fark++;
+          }
+          return fark == 1;
+        });
+        if (tutar) bak((a['merkezler'] as List? ?? const []).any((m) => m is Map && m['grup'] == 'koy'), 'eksik veri: köy satırı yok ($mah)');
       }
 
       // sorgu 10 dakikayı geçmemeli (kullanıcı isteği)
@@ -637,6 +671,109 @@ void _parselSinavi((String, String, String, String, String) p) {
         final bandirma = satirlar.where((b) => b.baslik.startsWith('Bandırma')).toList();
         bak(bandirma.every((b) => !b.baslik.contains('(')), 'aynı ildeki Bandırma\'ya il yazılmış');
       }
+      // (genel) "İlçe (İl)" yazımı: parantezdeki gerçek bir il adı olmalı ve parselin ili olmamalı
+      for (final b in satirlar.where((b) => b.bolum == 'Konum ve uzaklıklar')) {
+        final pm = RegExp(r'^[^()]+ \(([^()]+)\)$').firstMatch(b.baslik);
+        if (pm == null || !KoyOzeti.ilceMi(b.baslik.split(' (').first)) continue;
+        bak(KoyOzeti.ilMi(pm[1]!) && k(pm[1]!) != k(ilI.ad), 'ilçe ili yanlış yazılmış: ${b.baslik}');
+      }
+      // (genel) il merkezi satırı varken onu oluşturan merkez ilçe ayrı satır olmaz (Aydın / Efeler)
+      final ilRow = (a['merkezler'] as List? ?? const []).whereType<Map>().where((m) => m['grup'] == 'il').firstOrNull;
+      if (ilRow != null && ilRow['lat'] is num) {
+        for (final m in (a['merkezler'] as List).whereType<Map>().where((m) => m['grup'] == 'komsuIlce')) {
+          if (m['lat'] is! num) continue;
+          final d = Analiz.kmArasiDene((ilRow['lat'] as num).toDouble(), (ilRow['lon'] as num).toDouble(),
+              (m['lat'] as num).toDouble(), (m['lon'] as num).toDouble());
+          bak(d > 3, 'il merkezi ile merkez ilçe iki satır: ${ilRow['ad']} / ${m['ad']}');
+        }
+      }
+
+      // --- KALICI ÖLÇÜM DENETİMİ (41. madde): her parselde ölçümler kendi içinde tutarlı olmalı
+      for (final m in (a['merkezler'] as List? ?? const []).whereType<Map>()) {
+        final kus = sayiOku(m['kusM']), yol = sayiOku(m['yolM']);
+        // yol uzaklığı kuş uçuşundan kısa olamaz (%10 pay: kuş uçuşu parselin kenarından ölçülür)
+        if (kus != null && yol != null && kus > 1000) bak(yol >= kus * 0.9, 'hatalı ölçüm: yol kuş uçuşundan kısa: ${m['ad']} kuş $kus yol $yol');
+        // köyün ilk evi köy merkezinden uzak olamaz
+        final ilk = sayiOku(m['ilkEvM']);
+        if (m['grup'] == 'koy' && ilk != null && kus != null) bak(ilk <= kus + 50, 'hatalı ölçüm: köyün ilk evi merkezden uzak: $ilk > $kus');
+        final dk = sayiOku(m['dk']);
+        if (dk != null) bak(dk >= 0 && dk < 600, 'hatalı ölçüm: süre ${m['ad']} $dk dk');
+      }
+      final egM = a['egim'] as Map?;
+      if (egM != null) {
+        final yz = sayiOku(egM['yuzde']);
+        if (yz != null) bak(yz >= 0 && yz <= 150, 'hatalı ölçüm: eğim %$yz');
+        final rk = sayiOku(egM['rakim']);
+        final sk = (a['bolgeOzeti'] as Map?)?['sekil'] as Map?;
+        if (rk != null && sk != null && sk['min'] is num && sk['max'] is num) {
+          bak(rk >= (sk['min'] as num) - 30 && rk <= (sk['max'] as num) + 30,
+              'hatalı ölçüm: parsel rakımı ($rk) çevredeki yükseklik aralığının dışında (${sk['min']}–${sk['max']})');
+        }
+      }
+      final bina = sayiOku(a['enYakinBina']);
+      if (bina != null) bak(bina >= 0 && bina <= 1000, 'hatalı ölçüm: en yakın bina $bina');
+      // ulaşım sırası: en yakın araç yolu ≤ asfalt ≤ ana yol (her biri bir öncekinin alt kümesi)
+      double? uz(String bas) {
+        final b = satirlar.where((b) => b.bolum == 'Ulaşım' && b.baslik == bas).firstOrNull;
+        if (b == null) return null;
+        if (b.deger.startsWith('bitişik')) return 0;
+        final mm = RegExp(r'^([\d.,]+) (km|metre)').firstMatch(b.deger);
+        if (mm == null) return null;
+        return double.parse(mm[1]!.replaceAll('.', '').replaceAll(',', '.')) * (mm[2] == 'km' ? 1000 : 1);
+      }
+      final arac = uz('En yakın araç yolu'), asf = uz('En yakın asfalt yol'), ana = uz('En yakın ana yol');
+      if (arac != null && asf != null) bak(arac <= asf + 60, 'hatalı ölçüm: araç yolu ($arac) asfalttan ($asf) uzak');
+      if (asf != null && ana != null) bak(asf <= ana + 60, 'hatalı ölçüm: asfalt ($asf) ana yoldan ($ana) uzak');
+      // konum listesi yakından uzağa sıralı
+      double? km0(String d) {
+        final mm = RegExp(r'^([\d.,]+) (km|metre)').firstMatch(d);
+        if (mm == null) return null;
+        return double.parse(mm[1]!.replaceAll('.', '').replaceAll(',', '.')) / (mm[2] == 'km' ? 1 : 1000);
+      }
+      final kl = [for (final b in satirlar.where((b) => b.bolum == 'Konum ve uzaklıklar')) km0(b.deger)].whereType<double>().toList();
+      for (var i = 1; i < kl.length; i++) {
+        bak(kl[i] + 1.0 >= kl[i - 1], 'konum sırası bozuk: ${kl[i - 1]} km sonra ${kl[i]} km');
+      }
+      // --- KALICI AD DENETİMİ (41. madde)
+      for (final b in satirlar) {
+        // yabancı dilde ad (Türkçe adı olan yer İngilizce yazılmaz: "Roman Baths (Parion)")
+        if (b.bolum == 'Konum ve uzaklıklar') bak(!yabanciAd(b.baslik), 'yabancı dilde ad: ${b.baslik}');
+        // hizmet adı türüyle çelişmez (Türkçe harfsiz yazım dahil: "Saglık Ocagı" hastane değil)
+        if (b.bolum.startsWith('Yakındaki hizmetler') && b.baslik == 'Hastane') {
+          bak(!RegExp('saglik ocagi|aile sagligi|saglik evi').hasMatch(trHarfsiz(b.deger)), 'hastane diye sağlık ocağı: ${b.deger}');
+        }
+      }
+      // aynı adlı kayıt aynı bölümde iki ayrı türde yazılmaz ("Söke TM - Söke RES TM EİH" hem dağıtım hem yüksek gerilim)
+      final adTur = <String, String>{};
+      for (final b in satirlar.where((b) => b.bolum == 'Altyapı ve su')) {
+        final ps = b.deger.split(' · ');
+        if (ps.length >= 2 && !RegExp(r'^[\d.,]+ ').hasMatch(ps.first)) {
+          final ad = ps.first;
+          final o = adTur[ad];
+          bak(o == null || o == b.baslik, 'aynı kayıt iki türde: $ad ($o / ${b.baslik})');
+          adTur[ad] = b.baslik;
+        }
+      }
+
+      // --- KALICI EKSİK VERİ DENETİMİ (41. madde): temel bölüm boşsa nedeni kayıtlı olmalı (kaynak yanıt vermedi);
+      // nedensiz boş bölüm bir kod hatasıdır.
+      final hataMetni = '${(a['hatalar'] as List? ?? const []).join(' ')} ${(a['teshis'] as Map? ?? const {}).keys.join(' ')} '
+          '${a.keys.where((x) => RegExp('hata|eksik|neden', caseSensitive: false).hasMatch(x)).join(' ')} '
+          '${a['onBakis'] == true ? 'önbakış harita yol' : ''}';
+      void gerekli(bool var_, String ne, String neden) {
+        bak(var_ || RegExp(neden, caseSensitive: false).hasMatch(hataMetni), 'eksik veri (nedeni yok): $ne');
+      }
+      final mz = (a['merkezler'] as List? ?? const []).whereType<Map>();
+      gerekli(mz.any((m) => m['grup'] == 'koy'), 'köy satırı', 'köy|mahalle merkezi|koy');
+      gerekli(mz.any((m) => m['etiket'] == 'İlçe merkezi' || m['grup'] == 'il' || '${m['etiket']}'.contains('ilçe')),
+          'ilçe / il merkezi', 'ilçe merkezi|merkez');
+      gerekli(a['egim'] != null, 'eğim', 'eğim|yükseklik');
+      gerekli((a['onemliYerler'] as List? ?? const []).isNotEmpty, 'yakındaki hizmetler', 'hizmet');
+      gerekli(a['golDeniz'] != null, 'göl / deniz', 'göl|deniz');
+      gerekli((a['bolgeOzeti'] as Map?)?['sekil'] != null, 'bölge: arazi şekli', 'bölge|bolge|sekil|yükseklik');
+      gerekli((a['bolgeOzeti'] as Map?)?['ortu'] != null, 'bölge: arazi örtüsü', 'bölge|bolge|ortu|örtü|arazi');
+      gerekli(a['koyNufus'] != null, 'köy nüfusu', 'nufus|nüfus');
+      gerekli(a['yollar'] != null, 'yollar', 'harita|yol');
       if (mah == 'Yenidoğan') {
         final adlar = ilceler.map((m) => k('${m['ad']}')).toSet();
         if (ilceler.isNotEmpty) bak(adlar.contains('kuşadası'), 'Kuşadası yakın ilçelerde yok: $adlar');
