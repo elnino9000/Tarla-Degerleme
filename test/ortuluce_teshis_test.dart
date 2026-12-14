@@ -1,4 +1,6 @@
+import 'dart:io';
 import 'dart:convert';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -7,7 +9,11 @@ import 'package:tarla_degerleme/vektor.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  HttpOverrides.global = null;
   SharedPreferences.setMockInitialValues({});
+  final gecici = Directory.systemTemp.createTempSync('tarla');
+  TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('plugins.flutter.io/path_provider'), (c) async => gecici.path);
   const lat = 40.3817, lon = 27.2056; // Örtülüce köyü (Biga)
   const q = '[out:json][timeout:50];('
       'nwr["proposed:landuse"](around:15000,$lat,$lon);'
