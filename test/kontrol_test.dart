@@ -644,6 +644,47 @@ void _parselSinavi((String, String, String, String, String) p) {
             'Efeler ile Aydın il merkezi iki satır');
       }
 
+      // --- İSİM BENZERLİĞİ DENETİMİ (40. madde, kalıcı): köy bilgileri bu parsel için gerçekten çalıştırılır;
+      // adla bulunan HER metin satırında başka bir İL geçmemeli (aynı adlı başka köyün bilgisi olmasın),
+      // köy merkezi parsele 15 km'den uzak olmamalı. Tek bir köye değil, her parsele uygulanır.
+      for (final m in (a['merkezler'] as List? ?? const [])) {
+        if (m is Map && m['grup'] == 'koy') {
+          bak((sayiOku(m['kusM']) ?? 0) <= 15000, "isim benzerliği: köy merkezi 15 km'den uzak (başka köy): ${m['ad']} ${m['kusM']}");
+        }
+      }
+      try {
+        final hal = halkalar(veri['geometry']).expand((r) => r).toList();
+        final la = hal.map((e) => e.latitude).reduce((x, y) => x + y) / hal.length;
+        final lo = hal.map((e) => e.longitude).reduce((x, y) => x + y) / hal.length;
+        double? kLat, kLon;
+        for (final m in (a['merkezler'] as List? ?? const [])) {
+          if (m is Map && m['grup'] == 'koy') {
+            kLat = sayiOku(m['lat']);
+            kLon = sayiOku(m['lon']);
+            break;
+          }
+        }
+        final o = KoyOzeti.baslat(il: ilI.ad, ilce: ilceI.ad, koy: kayit.mahalleYazi, lat: la, lon: lo,
+            koyNufus: a['koyNufus'] as Map?, barajlar: const [], koyLat: kLat, koyLon: kLon);
+        final s0 = DateTime.now();
+        while (!o.bitti && DateTime.now().difference(s0).inMinutes < 13) {
+          await Future.delayed(const Duration(seconds: 5));
+        }
+        const metinKartlari = ['NEYLE', 'FESTİVAL', 'MEŞHUR ÜRÜN', 'YATIRIM', 'SİT TESCİLİ', 'DUYURU', 'KÖY HAKKINDA',
+          'HABERLERDE', 'KOOPERATİF', 'KÖKENİ', 'GEÇİM'];
+        for (final kart in o.kartlar) {
+          if (!metinKartlari.any((e) => kart.etiket.contains(e))) continue;
+          for (final s in [kart.baslik, kart.aciklama ?? '', ...kart.satirlar.map((x) => x.metin)]) {
+            bak(!KoyOzeti.baskaIlVar(s, ilI.ad), 'isim benzerliği: ${kart.etiket} satırında başka il geçiyor: $s');
+          }
+        }
+        // ignore: avoid_print
+        print('$mah köy bilgileri: ${o.kartlar.length} kart · ${o.kartlar.map((k) => k.etiket).join(', ')}');
+      } catch (e) {
+        // ignore: avoid_print
+        print('$mah köy bilgileri denetlenemedi (kaynak): $e');
+      }
+
       // kaynaklar yanıt vermediyse hangi bölümlerin boş kaldığı kayda geçer (sınavı düşürmez)
       // ignore: avoid_print
       print('$mah: ${satirlar.length} satır · hizmet ${(a['onemliYerler'] as List? ?? const []).length} · '
@@ -653,6 +694,6 @@ void _parselSinavi((String, String, String, String, String) p) {
         print('  [${b.bolum}] ${b.baslik} · ${b.deger}');
       }
       expect(hatalar, isEmpty, reason: hatalar.join('\n'));
-    }, timeout: const Timeout(Duration(minutes: 20)));
+    }, timeout: const Timeout(Duration(minutes: 28)));
   }
 }

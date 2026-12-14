@@ -923,6 +923,9 @@ hakkında nerede bilgi bilgiler özellikleri nasıl gidilir haberleri
     return true;
   }
 
+  /// Deneme düzeni için: metinde bu ilden başka bir il geçiyor mu.
+  static bool baskaIlVar(String metin, String ilAd) => _baskaIl(' ${_k(metin)} ', ilAd);
+
   /// Başlık başka bir ili anıyorsa (ör. "Bayburt Değirmencik Köyü") aynı adlı başka köyün haberidir.
   static bool _baskaIl(String b, String ilAd) {
     final il = _k(adSade(ilAd));

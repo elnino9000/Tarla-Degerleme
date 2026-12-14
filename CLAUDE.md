@@ -438,4 +438,13 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
       yayımlanmaz). Yani kullanıcı bozuk satırı hiç görmez, ama hatanın kaynağı yine bulunup düzeltilir.
     - Kullanıcının bildirdiği her hata için yalnızca o örnek düzeltilmez: önce hatanın TÜRÜ bulunur, o tür bu
       denetime (ya da kural sınavlarına) GENEL kural olarak eklenir; sonra örnek düzeltilir.
+40. **İSİM BENZERLİĞİ — KALICI DENETİM (kullanıcı: "isim benzerliğine yoğunlaş", 15 Aralık 2026):** 19. madde
+    kodda uygulanır, ayrıca HER parselin sınavında denetlenir:
+    - Deneme düzeni her parsel için köy bilgilerini de gerçekten çalıştırır (`KoyOzeti.baslat`); adla bulunan metin
+      kartlarının (neyle bilinir, festival, meşhur ürün, yatırım, sit, duyuru, köy hakkında, haberler, kooperatif,
+      köken, geçim) hiçbir satırında BAŞKA BİR İL geçmemeli (`KoyOzeti.baskaIlVar`); köy merkezi parsele 15 km'den
+      uzak olmamalı. Bulunursa sürüm yayımlanmaz.
+    - Adla yer arama (`_nominatim`, "Uzaklık sorgula"): aynı adlı birden çok aday dönerse parsele EN YAKIN olan
+      seçilir; kullanıcının sorduğu yer önce parselin ilinde, sonra Türkiye'de aranır.
+    - Yeni eklenen her adla eşleştirme bu sınavın kapsamına girer; parsel listesi büyüdükçe denetim de büyür.
 

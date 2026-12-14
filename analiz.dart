@@ -2239,7 +2239,7 @@ class Analiz {
     Future<Map<String, dynamic>?> adresle(String sorgu, double enFazla) async {
       Map<String, dynamic>? n;
       try {
-        n = await _nominatim(sorgu);
+        n = await _nominatim(sorgu, yakinLat: y.lat0, yakinLon: y.lon0);
       } catch (_) {}
       teshis['adres:$sorgu'] = n == null ? 'yok' : '${n['ad']}';
       if (n == null) return null;
@@ -3334,14 +3334,15 @@ SELECT ?item WHERE {
       .join(' ');
 
   /// Kullanıcının adını yazdığı yeri bulur (il içinde).
-  static Future<Map<String, dynamic>?> adresBul(String sorgu) => _nominatim(sorgu);
+  static Future<Map<String, dynamic>?> adresBul(String sorgu, {double? yakinLat, double? yakinLon}) =>
+      _nominatim(sorgu, yakinLat: yakinLat, yakinLon: yakinLon);
 
   /// Tek tek eklenen yerler için araçla mesafe.
   static Future<void> rotaHesapla(double lat, double lon, List<Map<String, dynamic>> yerler) =>
       _rota(lat, lon, yerler);
 
   static DateTime _sonAdres = DateTime.fromMillisecondsSinceEpoch(0);
-  static Future<Map<String, dynamic>?> _nominatim(String sorgu) async {
+  static Future<Map<String, dynamic>?> _nominatim(String sorgu, {double? yakinLat, double? yakinLon}) async {
     // adres servisi saniyede en fazla 1 sorgu istiyor
     final gecen = DateTime.now().difference(_sonAdres);
     if (gecen < const Duration(seconds: 1)) {
@@ -3411,9 +3412,17 @@ SELECT ?item WHERE {
     // il / ilçe adı sorulduğunda servis bazen yerleşimin kendisi yerine il sınırının ortasını verir:
     // yerleşim (place) kaydı varsa o seçilir
     const yerlesimTipi = {'city', 'town', 'village', 'municipality', 'suburb', 'hamlet', 'neighbourhood', 'quarter'};
-    final e = (j.firstWhere(
-        (x) => x is Map && (x['category'] == 'place' || yerlesimTipi.contains(x['addresstype'])),
-        orElse: () => j.first)) as Map;
+    // İSİM BENZERLİĞİ (40. madde): aynı adı taşıyan birden çok yer dönebilir (Yeniköy, Gündoğdu...). Parselin
+    // konumu verildiyse adaylardan parsele EN YAKIN olan seçilir; ilk sonuç (başka ildeki aynı adlı yer) değil.
+    var adaylar = [for (final x in j) if (x is Map && double.tryParse('${x['lat']}') != null) x];
+    if (adaylar.isEmpty) return null;
+    if (yakinLat != null && yakinLon != null) {
+      double u(Map x) => _kmArasi(yakinLat, yakinLon, double.parse('${x['lat']}'), double.parse('${x['lon']}'));
+      adaylar = [...adaylar]..sort((p, q) => u(p).compareTo(u(q)));
+    }
+    final e = adaylar.firstWhere(
+        (x) => x['category'] == 'place' || yerlesimTipi.contains(x['addresstype']),
+        orElse: () => adaylar.first);
     final lat = double.tryParse('${e['lat']}');
     final lon = double.tryParse('${e['lon']}');
     if (lat == null || lon == null) return null;

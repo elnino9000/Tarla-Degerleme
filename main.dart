@@ -1775,8 +1775,9 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
     final lon0 = tum.map((e) => e.longitude).reduce((x, y) => x + y) / tum.length;
     Map<String, dynamic>? yer;
     try {
-      yer = await Analiz.adresBul('${ad.trim()}, Türkiye');
-      yer ??= await Analiz.adresBul('${ad.trim()}, ${k.il}');
+      // isim benzerliği: önce parselin ilinde, sonra Türkiye'de; aynı adlı yerlerden parsele en yakını
+      yer = await Analiz.adresBul('${ad.trim()}, ${k.il}', yakinLat: lat0, yakinLon: lon0);
+      yer ??= await Analiz.adresBul('${ad.trim()}, Türkiye', yakinLat: lat0, yakinLon: lon0);
     } catch (_) {}
     if (yer == null) {
       if (mounted) {
