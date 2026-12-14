@@ -1603,7 +1603,7 @@ class Analiz {
       if (planNeden != null) teshis['planNeden'] = planNeden;
       yayinla();
       // planın parselin çevresindeki kararları (yalnızca servis parselin noktasında cevap verdiyse)
-      if (plan != null) {
+      if (plan != null && plan.isNotEmpty) {
         try {
           final c = await olc('planCevre', _planCevre(ilAd, lat0, lon0, plan))
               .timeout(const Duration(seconds: 150));
@@ -2523,24 +2523,57 @@ class Analiz {
     final sonuc = <Map<String, dynamic>>[];
     final gorulen = <String>{};
     final denenen = <String>[];
+    // Örtülüce (15 Aralık 2026): servis üç biçimde de 343 harflik aynı cevabı verdi (plan boş göründü). Cevabın
+    // kendisi teşhise yazılır ve istek başka biçimlerde de denenir: WMS 1.3.0 (enlem-boylam sırası), Web Mercator,
+    // katmanlar tek tek. İlk dolu cevabın biçimi saklanır, çevre taraması onu kullanır.
+    final mx = lon * 20037508.34 / 180;
+    final my = math.log(math.tan((90 + lat) * math.pi / 360)) / (math.pi / 180) * 20037508.34 / 180;
+    const dm = 45.0;
+    final turler = <String, Map<String, String> Function(String)>{
+      '111': (k) => {'version': '1.1.1', 'srs': 'EPSG:4326', 'bbox': '${lon - d},${lat - d},${lon + d},${lat + d}', 'x': '50', 'y': '50', 'layers': k, 'query_layers': k},
+      '130': (k) => {'version': '1.3.0', 'crs': 'EPSG:4326', 'bbox': '${lat - d},${lon - d},${lat + d},${lon + d}', 'i': '50', 'j': '50', 'layers': k, 'query_layers': k},
+      '3857': (k) => {'version': '1.1.1', 'srs': 'EPSG:3857', 'bbox': '${mx - dm},${my - dm},${mx + dm},${my + dm}', 'x': '50', 'y': '50', 'layers': k, 'query_layers': k},
+    };
+    final denemeler = <(String, String, String)>[]; // tür, katmanlar, biçim
     final sabit = _cdpBicim[adres];
-    for (final bicim in sabit != null
-        ? [sabit]
-        : ['application/json', 'text/xml', 'application/vnd.ogc.gml', 'text/plain', 'text/html']) {
-      if (bicimler.isNotEmpty && !bicimler.contains(bicim)) continue;
+    if (sabit != null) {
+      final p = sabit.split('|');
+      denemeler.add((p[0], p[1] == '*' ? adlar : p[1], p[2]));
+    } else {
+      final bicimListe = ['application/json', 'text/xml', 'application/vnd.ogc.gml', 'text/plain', 'text/html']
+          .where((b) => bicimler.isEmpty || bicimler.contains(b))
+          .toList();
+      for (final tur in turler.keys) {
+        for (final b in bicimListe) {
+          denemeler.add((tur, adlar, b));
+        }
+      }
+      // katmanlar tek tek (bazı sunucular çoklu sorguda boş döner)
+      for (final k in katmanlar.keys.take(12)) {
+        denemeler.add(('111', k, bicimListe.contains('text/plain') ? 'text/plain' : bicimListe.first));
+      }
+    }
+    String? ornek;
+    for (final (tur, kat, bicim) in denemeler) {
       final u = Uri.parse(adres).replace(queryParameters: {
-        'service': 'WMS', 'version': '1.1.1', 'request': 'GetFeatureInfo', 'layers': adlar, 'query_layers': adlar,
-        'styles': '', 'srs': 'EPSG:4326', 'bbox': '${lon - d},${lat - d},${lon + d},${lat + d}',
-        'width': '101', 'height': '101', 'x': '50', 'y': '50', 'info_format': bicim, 'feature_count': '20',
-        'format': 'image/png',
+        'service': 'WMS', 'request': 'GetFeatureInfo', 'styles': '', 'width': '101', 'height': '101',
+        'info_format': bicim, 'feature_count': '20', 'format': 'image/png', ...turler[tur]!(kat),
       });
-      final r = await http.get(u, headers: ua).timeout(const Duration(seconds: 25));
+      final http.Response r;
+      try {
+        r = await http.get(u, headers: ua).timeout(const Duration(seconds: 25));
+      } catch (e) {
+        denenen.add('$tur/$bicim:hata');
+        continue;
+      }
       if (r.statusCode != 200) {
-        denenen.add('$bicim:${r.statusCode}');
+        denenen.add('$tur/$bicim:${r.statusCode}');
         continue;
       }
       final t = utf8.decode(r.bodyBytes, allowMalformed: true);
-      denenen.add('$bicim:${t.length}');
+      denenen.add('$tur/$bicim:${t.length}');
+      ornek ??= t.replaceAll(RegExp(r'\s+'), ' ').trim();
+      if (ornek.length > 180) ornek = ornek.substring(0, 180);
       // alan adı → değer çiftleri (Esri: <FIELDS a="b"/>, GML: <x:alan>değer</x:alan>, düz metin: alan = değer)
       final ciftler = <(String, String, String)>[]; // (katman başlığı, alan, değer)
       var katman = '';
@@ -2596,11 +2629,15 @@ class Analiz {
         });
       }
       if (sonuc.isNotEmpty) {
-        _cdpBicim[adres] = bicim; // çevre taraması aynı biçimle tek istekte sorar
+        // çevre taraması aynı biçimle tek istekte sorar (tek katmanlı denemede de bütün katmanlar o biçimle sorulur)
+        _cdpBicim[adres] = '$tur|${kat == adlar ? '*' : kat}|$bicim';
         break;
       }
     }
-    if (sonuc.isEmpty) planNeden = 'plan servisi boş döndü (${denenen.join(', ')})';
+    if (sonuc.isEmpty) {
+      planNeden = 'plan servisi boş döndü (${denenen.take(8).join(', ')}${denenen.length > 8 ? '…' : ''})'
+          '${ornek == null ? '' : ' · cevap: $ornek'}';
+    }
     return sonuc.take(6).toList();
   }
 

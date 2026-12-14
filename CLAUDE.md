@@ -418,3 +418,6 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
     "ÇEVRE DÜZENİ PLANI · YAKINDA" satırında en yakın uzaklık ve yönle, olduğu gibi yazılır (karar türü listesi /
     elemesi yok, en çok 10 satır). Servis parselin noktasında cevap vermediyse çevre sorulmaz. Plan servisi
     yurt dışından (GitHub) yanıt vermiyor; sınavı yanıt yoksa atlanır.
+    Telefonda servis üç biçimde de 343 harflik aynı (boş) cevabı verdi: istek artık WMS 1.1.1, 1.3.0 (enlem-boylam
+    sırası) ve Web Mercator ile, gerekirse katmanlar tek tek sorulur; plan boşsa "Analiz süresi" kartında servisin
+    cevabının ilk 180 harfi de yazılır (teşhis için).
