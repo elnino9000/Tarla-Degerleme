@@ -245,6 +245,13 @@ void _kuralSinavlari() {
       expect(duz, isNot(contains('yamaç')));
       expect(Bolge.cumleler(b, parselEgim: 12).map((e) => e.$2).join(), contains('eğimli bir yamaçta'));
     });
+    test('Çevre (3 km): adsız su yazılmaz, her türün kendi simgesi var (Örtülüce)', () {
+      expect(Analiz.kategoriDene({'natural': 'water', 'source': 'bing'}), isNull);
+      expect(Analiz.kategoriDene({'natural': 'water', 'name': 'Kocagöl'})?.first, 'Göl / gölet / baraj');
+      expect(Analiz.kategoriDene({'landuse': 'quarry'})?.first, 'Maden / taş ocağı');
+      final s = {for (final t in ['Göl / gölet / baraj', 'Maden / taş ocağı', 'Çöplük / döküm alanı', 'Fabrika / sanayi']) cevreSimge(t).$1};
+      expect(s.length, 4);
+    });
     test('çevre düzeni planı: plan kararı satırında adres / XML ad alanı yazılmaz (Örtülüce)', () async {
       List<Map<String, dynamic>> l;
       try {

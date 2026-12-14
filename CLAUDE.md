@@ -421,3 +421,11 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
     Telefonda servis üç biçimde de 343 harflik aynı (boş) cevabı verdi: istek artık WMS 1.1.1, 1.3.0 (enlem-boylam
     sırası) ve Web Mercator ile, gerekirse katmanlar tek tek sorulur; plan boşsa "Analiz süresi" kartında servisin
     cevabının ilk 180 harfi de yazılır (teşhis için).
+38. **Örtülüce ekran kontrolü (15 Aralık 2026):**
+    - Plan servisi bir hata raporu (ServiceExceptionReport) döndürüyordu; içindeki xmlns="http://www.opengis.net/ogc"
+      satırı plan kararı diye yazıldı. Hata raporu karar değildir (metni "Analiz süresi" kartına yazılır); adres /
+      XML ad alanı / şema değerleri plan kararı sayılmaz.
+    - "Çevre (3 km)"da taş ocağının adsız su çukuru "Göl / gölet / baraj" yazılıyordu: adsız su çevre satırı olmaz
+      (9. madde). Çevre satırları türüne göre kendi simgesiyle (`cevreSimge`): su, ocak, çöplük, santral ... hepsi
+      fabrika simgesi olmaz. Üç satırın aynı 2,6 km olması doğruydu (ocak, çukur ve döküm alanı yan yana, ölçüldü).
+

@@ -5548,6 +5548,7 @@ out tags center qt;
     return sinir == null || m <= sinir;
   }
 
+  static List<dynamic>? kategoriDene(Map<String, dynamic> t) => _kategori(t);
   static List<dynamic>? _kategori(Map<String, dynamic> t) {
     final landuse = t['landuse'], manMade = t['man_made'], power = t['power'];
     final b = t['building'];
@@ -5576,7 +5577,10 @@ out tags center qt;
       return ['Enerji santrali', 0];
     }
     if (power == 'substation') return ['Trafo merkezi', 1];
-    if (t['natural'] == 'water' || landuse == 'reservoir') return ['Göl / gölet / baraj', 0];
+    // adsız su (maden çukuru, birikinti) çevre satırı olmaz (9. madde; Örtülüce: taş ocağının çukuru "Göl" yazılıyordu)
+    if (t['natural'] == 'water' || landuse == 'reservoir') {
+      return '${t['name:tr'] ?? t['name'] ?? ''}'.trim().isEmpty ? null : ['Göl / gölet / baraj', 0];
+    }
     if (t['amenity'] == 'fuel') return ['Akaryakıt istasyonu', 0];
     return null;
   }

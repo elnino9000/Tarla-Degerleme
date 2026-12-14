@@ -594,6 +594,28 @@ const kRenkIl = Color(0xFFFF7A85), kRenkIlce = Color(0xFFB57BFF), kRenkKoy = Col
     kRenkTarih = Color(0xFFE0A15E), kRenkOtoyol = Color(0xFFFF9F43), kRenkHava = Color(0xFF5AC8FA),
     kRenkPlaj = Color(0xFF4FE3C1), kRenkLiman = Color(0xFF4D8DFF), kRenkSanayi = Color(0xFFA3AEC9),
     kRenkSu = Color(0xFF3DD6F5), kRenkDeniz = Color(0xFF2F8CFF), kRenkDiger = Color(0xFFFF6FB5);
+/// "Çevre (3 km)" satırlarının türüne göre simgesi ve rengi (Örtülüce: su, ocak, çöplük hepsi fabrika simgesiyle
+/// yazılıyordu). Tür adı kaynaktaki kaydın türüdür; simge yalnızca görünüştür.
+(IconData, Color) cevreSimge(String tur) {
+  final t = trKucuk(tur);
+  if (t.contains('göl') || t.contains('baraj')) return (Icons.water_rounded, kRenkSu);
+  if (t.contains('maden') || t.contains('ocağı')) return (Icons.terrain_rounded, const Color(0xFFB0855A));
+  if (t.contains('çöplük') || t.contains('döküm') || t.contains('hurda')) return (Icons.delete_rounded, const Color(0xFF9E9D24));
+  if (t.contains('arıtma')) return (Icons.water_drop_rounded, kRenkSu);
+  if (t.contains('askeri')) return (Icons.shield_rounded, kKirmizi);
+  if (t.contains('arkeolojik') || t.contains('ören')) return (Icons.account_balance_rounded, kRenkTarih);
+  if (t.contains('mezarlık')) return (Icons.park_rounded, kSoluk);
+  if (t.contains('güneş')) return (Icons.solar_power_rounded, const Color(0xFFFFB300));
+  if (t.contains('rüzgar')) return (Icons.wind_power_rounded, const Color(0xFF4FC3F7));
+  if (t.contains('trafo')) return (Icons.electrical_services_rounded, const Color(0xFFFFB300));
+  if (t.contains('santral')) return (Icons.bolt_rounded, const Color(0xFFFFB300));
+  if (t.contains('akaryakıt') || t.contains('lpg')) return (Icons.local_gas_station_rounded, const Color(0xFFFF7043));
+  if (t.contains('çiftlik') || t.contains('hayvan') || t.contains('ahır')) return (Icons.agriculture_rounded, kYesil);
+  if (t.contains('sera')) return (Icons.eco_rounded, kYesil);
+  if (t.contains('depo') || t.contains('silo')) return (Icons.warehouse_rounded, kMor);
+  return (Icons.factory_rounded, kMor);
+}
+
 (IconData, Color) konumSimge(Map m) {
   final grup = '${m['grup']}', et = '${m['etiket'] ?? ''}', cins = trKucuk('${m['cins'] ?? ''} ${m['ad'] ?? ''}');
   switch (grup) {
@@ -2835,7 +2857,10 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
   // "Çevre (3 km)" başlığı altında 3 km'den uzak demiryolu yazılmaz
   if (a['demiryolu'] != null && (sayiOku(a['demiryolu']) ?? 1e9) <= 3000) l.add(Bilgi(cb, Icons.train_rounded, kSoluk, 'Demiryolu', mesafe(a['demiryolu'])));
   for (final x in (a['cevre'] as List? ?? const [])) {
-    l.add(Bilgi(cb, Icons.factory_rounded, kMor, '${x['tur']}',
+    // Örtülüce: eski kayıtlardaki adsız su (maden çukuru) yazılmaz (9. madde)
+    if ('${x['tur']}' == 'Göl / gölet / baraj' && '${x['ad'] ?? ''}'.trim().isEmpty) continue;
+    final (ik, rk) = cevreSimge('${x['tur']}');
+    l.add(Bilgi(cb, ik, rk, '${x['tur']}',
         '${mesafe(x['m'])}${'${x['ad'] ?? ''}'.isEmpty ? '' : ' · ${x['ad']}'}${x['uretim'] == null ? '' : ' · ${x['uretim']}'}'));
   }
 
