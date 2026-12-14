@@ -1602,6 +1602,17 @@ class Analiz {
       if (plan != null && plan.isNotEmpty) s['plan'] = plan;
       if (planNeden != null) teshis['planNeden'] = planNeden;
       yayinla();
+      // planın parselin çevresindeki kararları (yalnızca servis parselin noktasında cevap verdiyse)
+      if (plan != null) {
+        try {
+          final c = await olc('planCevre', _planCevre(ilAd, lat0, lon0, plan))
+              .timeout(const Duration(seconds: 150));
+          if (c.isNotEmpty) s['planCevre'] = c;
+        } catch (e) {
+          teshis['planCevreHata'] = '$e';
+        }
+        yayinla();
+      }
     }();
 
     // ------------------------------------------------ 3) eğim
@@ -2403,6 +2414,62 @@ class Analiz {
 
   /// Plan satırı neden gelmedi (analiz süresi kartında gösterilir; afişe girmez)
   static String? planNeden;
+  static final _cdpYetenek = <String, String>{};
+  static final _cdpBicim = <String, String>{};
+
+  /// Çevre düzeni planında parselin ÇEVRESİNDEKİ kararlar (kullanıcı isteği: Örtülüce'nin yanındaki planlı
+  /// depolama alanı / liman / demiryolu parselin noktasında olmadığı için görünmüyordu). Aynı resmî servis,
+  /// parselin çevresinde 4 km yarıçaplı dairede 800 m aralıklı noktalarda sorulur; parselin kendi kararlarından
+  /// FARKLI her karar en yakın uzaklığı ve yönüyle olduğu gibi yazılır (karar türü listesi / elemesi yok).
+  static Future<List<Map<String, dynamic>>> _planCevre(String ilAd, double lat, double lon,
+      List<Map<String, dynamic>> kendi, {double km = 4, double aralik = 0.8}) async {
+    final kendiAd = {for (final k in kendi) trKucuk('${k['deger']}')};
+    final dLat = 1 / 110.574, dLon = 1 / (111.320 * math.cos(lat * math.pi / 180));
+    final noktalar = <(double, double, double, int)>[]; // lat, lon, km, yön
+    final n = (km / aralik).floor();
+    for (var i = -n; i <= n; i++) {
+      for (var j = -n; j <= n; j++) {
+        final dx = j * aralik, dy = i * aralik, d = math.sqrt(dx * dx + dy * dy);
+        if (d == 0 || d > km) continue;
+        final yon = ((math.atan2(dx, dy) * 180 / math.pi + 360 + 22.5) % 360) ~/ 45;
+        noktalar.add((lat + dy * dLat, lon + dx * dLon, d, yon));
+      }
+    }
+    noktalar.sort((a, b) => a.$3.compareTo(b.$3));
+    final bulunan = <String, Map<String, dynamic>>{};
+    final eskiNeden = planNeden;
+    var sira = 0, hata = 0;
+    Future<void> isci() async {
+      while (sira < noktalar.length) {
+        final p = noktalar[sira++];
+        try {
+          final l = await _cevreDuzeniPlaniIc(ilAd, p.$1, p.$2).timeout(const Duration(seconds: 30));
+          for (final k in l) {
+            final ad = trKucuk('${k['deger']}');
+            if (kendiAd.contains(ad)) continue;
+            final o = bulunan[ad];
+            if (o == null || (o['km'] as double) > p.$3) {
+              bulunan[ad] = {...k, 'km': p.$3, 'yon': _yonAd[p.$4]};
+            }
+          }
+        } catch (_) {
+          hata++;
+        }
+      }
+    }
+
+    await Future.wait([for (var i = 0; i < 6; i++) isci()]);
+    planNeden = eskiNeden;
+    if (bulunan.isEmpty && hata > noktalar.length ~/ 2) throw Exception('plan servisi çevre sorularına yanıt vermedi');
+    final l = bulunan.values.toList()..sort((a, b) => (a['km'] as double).compareTo(b['km'] as double));
+    return l.take(10).toList();
+  }
+
+  static const _yonAd = ['kuzey', 'kuzeydoğu', 'doğu', 'güneydoğu', 'güney', 'güneybatı', 'batı', 'kuzeybatı'];
+
+  /// Deneme için dışa açık.
+  static Future<List<Map<String, dynamic>>> planCevreDene(String ilAd, double lat, double lon) async =>
+      _planCevre(ilAd, lat, lon, await _cevreDuzeniPlaniIc(ilAd, lat, lon));
 
   static Future<List<Map<String, dynamic>>> _cevreDuzeniPlani(String ilAd, double lat, double lon) async {
     planNeden = null;
@@ -2424,14 +2491,18 @@ class Analiz {
     }
     final adres = 'https://tucbs-public-api.csb.gov.tr/csb_cdp_${kod}_wms';
     const ua = {'User-Agent': 'TarlaAnaliz/1.0 (kisisel kullanim)'};
-    final cap = await http
-        .get(Uri.parse('$adres?service=WMS&request=GetCapabilities&version=1.1.1'), headers: ua)
-        .timeout(const Duration(seconds: 25));
-    if (cap.statusCode != 200) {
-      planNeden = 'plan servisi yanıtı ${cap.statusCode}';
-      return const [];
+    var x = _cdpYetenek[adres];
+    if (x == null) {
+      final cap = await http
+          .get(Uri.parse('$adres?service=WMS&request=GetCapabilities&version=1.1.1'), headers: ua)
+          .timeout(const Duration(seconds: 25));
+      if (cap.statusCode != 200) {
+        planNeden = 'plan servisi yanıtı ${cap.statusCode}';
+        return const [];
+      }
+      x = utf8.decode(cap.bodyBytes, allowMalformed: true);
+      _cdpYetenek[adres] = x;
     }
-    final x = utf8.decode(cap.bodyBytes, allowMalformed: true);
     // sorgulanabilir katmanlar: ad → başlık
     final katmanlar = <String, String>{};
     for (final m in RegExp(r'<Layer[^>]*queryable="1"[^>]*>\s*<Name>([^<]+)</Name>\s*<Title>([^<]*)</Title>').allMatches(x)) {
@@ -2452,7 +2523,10 @@ class Analiz {
     final sonuc = <Map<String, dynamic>>[];
     final gorulen = <String>{};
     final denenen = <String>[];
-    for (final bicim in ['application/json', 'text/xml', 'application/vnd.ogc.gml', 'text/plain', 'text/html']) {
+    final sabit = _cdpBicim[adres];
+    for (final bicim in sabit != null
+        ? [sabit]
+        : ['application/json', 'text/xml', 'application/vnd.ogc.gml', 'text/plain', 'text/html']) {
       if (bicimler.isNotEmpty && !bicimler.contains(bicim)) continue;
       final u = Uri.parse(adres).replace(queryParameters: {
         'service': 'WMS', 'version': '1.1.1', 'request': 'GetFeatureInfo', 'layers': adlar, 'query_layers': adlar,
@@ -2521,7 +2595,10 @@ class Analiz {
           'sit': RegExp(r'(^|[^a-zçğıöşü])sit($|[^a-zçğıöşü])|koruma alan|arkeolojik|doğal sit|kentsel sit').hasMatch(trKucuk('${c.$1} $deger')),
         });
       }
-      if (sonuc.isNotEmpty) break;
+      if (sonuc.isNotEmpty) {
+        _cdpBicim[adres] = bicim; // çevre taraması aynı biçimle tek istekte sorar
+        break;
+      }
     }
     if (sonuc.isEmpty) planNeden = 'plan servisi boş döndü (${denenen.join(', ')})';
     return sonuc.take(6).toList();

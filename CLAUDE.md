@@ -411,3 +411,10 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
     hemen tamamlanır. Bildirim (Android'in arka plan çalışması için zorunlu tuttuğu) SESSİZ kanalda: en düşük önem,
     ses / titreşim / durum çubuğu simgesi yok, kilit ekranında görünmez (kullanıcı: "bildirim gelmesin, uygulamadan
     çıksam da veriler çekilmeye devam etsin").
+37. **Çevre düzeni planının çevresi (Örtülüce / Biga, 15 Aralık 2026):** emlakçının paylaştığı plan paftasında
+    parselin birkaç km yakınında planlı depolama alanı, liman ve demiryolu vardı; uygulama planı yalnızca parselin
+    NOKTASINDA sorduğu için görünmüyordu. Aynı resmî servis parselin çevresinde 4 km yarıçapta 800 m aralıklı
+    noktalarda sorulur (6 eş zamanlı, en çok 150 sn); parselin kendi kararından farklı her karar
+    "ÇEVRE DÜZENİ PLANI · YAKINDA" satırında en yakın uzaklık ve yönle, olduğu gibi yazılır (karar türü listesi /
+    elemesi yok, en çok 10 satır). Servis parselin noktasında cevap vermediyse çevre sorulmaz. Plan servisi
+    yurt dışından (GitHub) yanıt vermiyor; sınavı yanıt yoksa atlanır.

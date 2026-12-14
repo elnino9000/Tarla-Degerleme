@@ -245,6 +245,20 @@ void _kuralSinavlari() {
       expect(duz, isNot(contains('yamaç')));
       expect(Bolge.cumleler(b, parselEgim: 12).map((e) => e.$2).join(), contains('eğimli bir yamaçta'));
     });
+    test('çevre düzeni planı: parselin çevresindeki kararlar da okunur (Örtülüce / Biga)', () async {
+      List<Map<String, dynamic>> l;
+      try {
+        l = await Analiz.planCevreDene('Çanakkale', 40.3817, 27.2056).timeout(const Duration(minutes: 3));
+      } catch (e) {
+        markTestSkipped('plan servisi yanıt vermedi: $e');
+        return;
+      }
+      for (final k in l) {
+        expect((k['km'] as double), inInclusiveRange(0.1, 4.0));
+        expect('${k['deger']}'.trim(), isNotEmpty);
+        expect(['kuzey', 'kuzeydoğu', 'doğu', 'güneydoğu', 'güney', 'güneybatı', 'batı', 'kuzeybatı'], contains(k['yon']));
+      }
+    });
     test('Overture altyapı (elektrik hatları) harita sunucularının yedeği olarak okunur', () async {
       List<Map<String, dynamic>> l;
       try {

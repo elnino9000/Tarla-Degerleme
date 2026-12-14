@@ -2448,6 +2448,16 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
         sit ? 'SİT / KORUMA ALANI · ÇEVRE DÜZENİ PLANI' : 'ÇEVRE DÜZENİ PLANI', '${x['deger']}',
         degerRenk: sit ? kKirmizi : Colors.white));
   }
+  // aynı planda parselin çevresindeki (4 km) farklı kararlar: en yakın uzaklık ve yönle, olduğu gibi
+  for (final x in (a['planCevre'] as List? ?? const [])) {
+    if (x is! Map) continue;
+    final sit = x['sit'] == true;
+    final km = sayiOku(x['km']) ?? 0;
+    final uz = km < 1 ? '${(km * 1000).round()} metre' : '${km.toStringAsFixed(1).replaceAll('.', ',')} km';
+    l.add(Bilgi('', sit ? Icons.account_balance_rounded : Icons.map_outlined, sit ? kKirmizi : kMavi,
+        'ÇEVRE DÜZENİ PLANI · YAKINDA', '${x['deger']} · $uz ${x['yon'] ?? ''}'.trim(),
+        degerRenk: sit ? kKirmizi : Colors.white));
+  }
 
   // parsel
   const pb = 'Parsel';
@@ -3686,6 +3696,7 @@ class _SureKarti extends StatelessWidget {
     'ilceNufus': 'İlçe nüfusu',
     'nufus': 'Köy nüfusu (yedek)',
     'cevreDuzeniPlani': 'Çevre düzeni planı',
+    'planCevre': 'Çevre düzeni planı (çevresi)',
   };
   static String _yaz(int sn) => sn >= 60 ? '${sn ~/ 60} dk ${sn % 60} sn' : '$sn sn';
   @override
