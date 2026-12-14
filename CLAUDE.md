@@ -428,4 +428,14 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
     - "Çevre (3 km)"da taş ocağının adsız su çukuru "Göl / gölet / baraj" yazılıyordu: adsız su çevre satırı olmaz
       (9. madde). Çevre satırları türüne göre kendi simgesiyle (`cevreSimge`): su, ocak, çöplük, santral ... hepsi
       fabrika simgesi olmaz. Üç satırın aynı 2,6 km olması doğruydu (ocak, çukur ve döküm alanı yan yana, ölçüldü).
+39. **KALICI DENETİM (kullanıcı kuralı, 15 Aralık 2026: "her hatayı tek tek söyleyemem, kalıcı düzeltme ekle"):**
+    - Ekrana ve afişe giden HER satır `satirDenetimi` (main.dart) süzgecinden geçer. Hata TÜRLERİNE karşıdır, tek
+      parsele değil: bozuk / ham veri (internet adresi, XML / HTML, opengis / xmlns, null, NaN, Infinity,
+      "Instance of", süslü / köşeli parantezli ham kayıt), boş bilgi ("bulunamadı / alınamadı / bilgi yok"), aynı
+      satır iki kez, değerin içinde tekrar eden ya da başlığı tekrar eden parça, başlığında yarıçap yazan bölümde
+      ("Çevre (3 km)") yarıçap dışı satır. "2.6 km" → "2,6 km". Vikipedi kaynak işaretleri ("[1]") silinir.
+    - Atılan her satır `sonAtilanSatirlar`'a yazılır; deneme düzeninde her parselde bu liste BOŞ olmalı (yoksa sürüm
+      yayımlanmaz). Yani kullanıcı bozuk satırı hiç görmez, ama hatanın kaynağı yine bulunup düzeltilir.
+    - Kullanıcının bildirdiği her hata için yalnızca o örnek düzeltilmez: önce hatanın TÜRÜ bulunur, o tür bu
+      denetime (ya da kural sınavlarına) GENEL kural olarak eklenir; sonra örnek düzeltilir.
 

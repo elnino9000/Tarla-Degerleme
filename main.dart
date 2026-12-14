@@ -2929,7 +2929,84 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
         '${x.tur}${x.ad.isEmpty ? '' : ' (${x.ad})'}',
         x.bolge ? '${_kmYaz(x.km)} · ${x.durum}' : '${mesafe(x.km * 1000)}${x.durum.isEmpty ? '' : ' · ${trKucuk(x.durum)}'}'));
   }
-  return l;
+  return satirDenetimi(l);
+}
+
+/// KALICI SATIR DENETİMİ (kullanıcı: "her hatayı tek tek söyleyemem, kalıcı düzeltme ekle"; 39. madde).
+/// Ekrana ve afişe giden HER satır buradan geçer. Tek bir parsele değil, hata TÜRLERİNE karşıdır:
+/// - Bozuk / ham veri satırı yazılmaz: internet adresi, XML / HTML parçası, ad alanı (opengis), "null", "NaN",
+///   "Infinity", "Instance of", süslü / köşeli parantezli ham kayıt.
+/// - Boş bilgi satırı yazılmaz: "bulunamadı / alınamadı / bilgi yok" (3. madde).
+/// - Aynı satır iki kez yazılmaz; değerin içinde aynı parça iki kez ya da başlığın kendisi tekrar edilmez
+///   ("Asfalt yol · Asfalt yol" olmaz).
+/// - Başlığında yarıçap yazan bölümde ("Çevre (3 km)") o yarıçaptan uzak satır yazılmaz.
+/// - Sayı yazımı Türkçe: "2.6 km" → "2,6 km".
+/// Atılan her satır [sonAtilanSatirlar]'a yazılır: deneme düzeni (kontrol_test) bunu HATA sayar, yani uygulama
+/// bozuk satırı kullanıcıya göstermez, ama hatanın kaynağı yine de bulunup düzeltilir.
+final sonAtilanSatirlar = <String>[];
+final _bozukVeri = RegExp(
+    r'https?://|www\.|xmlns|opengis|schemaLocation|<\/?[A-Za-z][^>]*>|(^|[\s:(])null($|[\s,)])|\bNaN\b|Infinity|Instance of|[{}\[\]]|ServiceException',
+    caseSensitive: false);
+final _bosBilgi = RegExp(r'bulunamad|alınamad|bilgi yok|veri yok|undefined', caseSensitive: false);
+
+List<Bilgi> satirDenetimi(List<Bilgi> l) {
+  sonAtilanSatirlar.clear();
+  final sonuc = <Bilgi>[];
+  final gorulen = <String>{};
+  String sade(String s) => trKucuk(s).replaceAll(RegExp(r'[\s·:,.()-]+'), ' ').trim();
+  for (final b0 in l) {
+    // Vikipedi kaynak işaretleri ("[1]", "[kaynak belirtilmeli]") metnin parçası değildir
+    final b = RegExp(r'\[[^\]]{0,30}\]').hasMatch(b0.deger)
+        ? Bilgi(b0.bolum, b0.ikon, b0.renk, b0.baslik,
+            b0.deger.replaceAll(RegExp(r'\s?\[[^\]]{0,30}\]'), '').trim(),
+            degerRenk: b0.degerRenk, not: b0.not, ozelYer: b0.ozelYer, hedef: b0.hedef)
+        : b0;
+    final metin = '${b.baslik} ${b.deger} ${b.not ?? ''}';
+    if (_bozukVeri.hasMatch(metin)) {
+      sonAtilanSatirlar.add('bozuk veri: ${b.bolum} | ${b.baslik} | ${b.deger}');
+      continue;
+    }
+    if (_bosBilgi.hasMatch(metin)) {
+      sonAtilanSatirlar.add('boş bilgi: ${b.bolum} | ${b.baslik} | ${b.deger}');
+      continue;
+    }
+    // değerin parçaları: başlığı ya da birbirini tekrar eden parça atılır
+    var deger = b.deger;
+    final parcalar = deger.split(' · ');
+    if (parcalar.length > 1 || (b.baslik.isNotEmpty && sade(deger) == sade(b.baslik))) {
+      final kalan = <String>[];
+      final ps = <String>{};
+      for (final p in parcalar) {
+        final s = sade(p);
+        if (s.isEmpty || (s == sade(b.baslik) && b.baslik.isNotEmpty) || !ps.add(s)) continue;
+        kalan.add(p);
+      }
+      deger = kalan.join(' · ');
+    }
+    deger = deger.replaceAllMapped(RegExp(r'(\d)\.(\d) ?(km|m)\b'), (x) => '${x[1]},${x[2]} ${x[3]}');
+    // yarıçaplı bölüm: ilk uzaklık bölüm yarıçapını aşamaz
+    final yc = RegExp(r'\((\d+(?:,\d+)?) km\)').firstMatch(b.bolum);
+    final ilk = RegExp(r'^(\d+(?:[.,]\d+)?) (km|metre|m)\b').firstMatch(deger.trim());
+    if (yc != null && ilk != null) {
+      final r = double.parse(yc[1]!.replaceAll(',', '.'));
+      var u = double.parse(ilk[1]!.replaceAll('.', '').replaceAll(',', '.'));
+      if (ilk[2] != 'km') u /= 1000;
+      if (u > r + 0.05) {
+        sonAtilanSatirlar.add('yarıçap dışı: ${b.bolum} | ${b.baslik} | ${b.deger}');
+        continue;
+      }
+    }
+    if (!gorulen.add('${b.bolum}|${sade(b.baslik)}|${sade(deger)}')) {
+      // aynı satır ikinci kez: hata değil sessizce birleşir ama denemede görünür
+      if (b.baslik.isNotEmpty || deger.isNotEmpty) sonAtilanSatirlar.add('iki kez: ${b.bolum} | ${b.baslik} | ${b.deger}');
+      continue;
+    }
+    sonuc.add(deger == b.deger
+        ? b
+        : Bilgi(b.bolum, b.ikon, b.renk, b.baslik, deger,
+            degerRenk: b.degerRenk, not: b.not, ozelYer: b.ozelYer, hedef: b.hedef));
+  }
+  return sonuc;
 }
 
 // ---------------------------------------------------------------- tek liste: tüm bilgiler bir arada

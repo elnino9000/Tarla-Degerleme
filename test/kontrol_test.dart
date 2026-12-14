@@ -245,6 +245,25 @@ void _kuralSinavlari() {
       expect(duz, isNot(contains('yamaç')));
       expect(Bolge.cumleler(b, parselEgim: 12).map((e) => e.$2).join(), contains('eğimli bir yamaçta'));
     });
+    test('kalıcı satır denetimi: bozuk / boş / tekrar / yarıçap dışı satır yazılmaz (39. madde)', () {
+      Bilgi b(String bolum, String baslik, String deger) => Bilgi(bolum, Icons.circle, Colors.white, baslik, deger);
+      final l = satirDenetimi([
+        b('', 'ÇEVRE DÜZENİ PLANI', '"http://www.opengis.net/ogc"'),
+        b('Parsel', 'Köy', 'null'),
+        b('Parsel', 'Nüfus', 'NaN kişi'),
+        b('Parsel', 'Kayıt', '{name: x}'),
+        b('Parsel', 'Açıklama', '<b>kalın</b>'),
+        b('Parsel', 'Mezarlık', 'bulunamadı'),
+        b('Çevre (3 km)', 'Maden / taş ocağı', '4,2 km'),
+        b('Çevre (3 km)', 'Maden / taş ocağı', '2,6 km'),
+        b('Çevre (3 km)', 'Maden / taş ocağı', '2,6 km'),
+        b('Ulaşım', 'En yakın asfalt yol', '1.4 km · Asfalt yol · asfalt yol'),
+        b('Ulaşım', 'Asfalt yol', 'Asfalt yol'),
+      ]);
+      expect(l.map((e) => '${e.baslik}=${e.deger}').toList(),
+          ['Maden / taş ocağı=2,6 km', 'En yakın asfalt yol=1,4 km · Asfalt yol', 'Asfalt yol=']);
+      expect(sonAtilanSatirlar.length, 8);
+    });
     test('Çevre (3 km): adsız su yazılmaz, her türün kendi simgesi var (Örtülüce)', () {
       expect(Analiz.kategoriDene({'natural': 'water', 'source': 'bing'}), isNull);
       expect(Analiz.kategoriDene({'natural': 'water', 'name': 'Kocagöl'})?.first, 'Göl / gölet / baraj');
@@ -484,6 +503,10 @@ void _parselSinavi((String, String, String, String, String) p) {
       final hatalar = <String>[];
       void bak(bool dogru, String hata) {
         if (!dogru) hatalar.add(hata);
+      }
+      // KALICI DENETİM (39. madde): satır denetiminin attığı her satır bir kod hatasıdır
+      for (final s in sonAtilanSatirlar) {
+        hatalar.add('satır denetimi attı → $s');
       }
 
       // --- her parselde geçerli genel kurallar
