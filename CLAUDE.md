@@ -3,9 +3,12 @@
 Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
 
 1. **Uygulama asla öngöremez, tahmin yürütemez.** Eğim ve iklim dışında hiçbir veriyi kendince yorumlayamaz.
-   İklim (kullanıcı isteği, sade): Köy bölümünde son 10 yılın ölçümü üç satır: Kış / Yaz / Yağış; her satırda sabit
-   eşikli hüküm ve dayandığı rakam. Kış / yaz hükmü mevsimin ORTALAMA sıcaklığından (kış Aralık–Şubat, yaz
-   Haziran–Ağustos; ≤−4 çok soğuk, ≤1 soğuk, ≤6 serin, üstü ılık / ≥28 çok sıcak, ≥24 sıcak, ≥20 ılık, altı serin).
+   İklim (kullanıcı isteği, 15 Aralık 2026: "yaz için 25 °C sıcak sayılmaz, Denizli 38'i görüyor; bilgiler gerçekten
+   uzak gibi"): HİSSEDİLEN değerler. Yaz hükmü yaz GÜNDÜZLERİNİN ortalamasından (Haziran–Ağustos günlük en yüksek;
+   ≥35 çok sıcak, ≥31 sıcak, ≥27 ılık, altı serin); kış hükmü kış GECELERİNİN ortalamasından (Aralık–Şubat günlük
+   en düşük; ≤−6 çok soğuk, ≤−2 soğuk, ≤2 serin, üstü ılık). Gün ortalaması (gece + gündüz) hüküm için kullanılmaz.
+   Yanında: yılın en sıcak günü / en soğuk gecesi (10 yılın ortalaması), yaz geceleri / kış gündüzleri, 35°'yi geçen
+   gün, don gecesi, kar günü; altta 12 ayın gündüz–gece aralığı şeridi (telefonun hava durumu uygulaması gibi).
    Yağış Türkiye ortalamasına (573 mm) göre: <350 kurak, <480 az yağışlı, <680 orta (Türkiye ortalaması kadar),
    <1000 bol yağışlı, üstü çok bol yağışlı.
    Nüfus (kullanıcı isteği): TEK nüfus bölümü (parsel sayfasındaki tablo); son 10 yılın değişimi sabit eşiklerle

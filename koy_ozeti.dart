@@ -1628,6 +1628,12 @@ out tags center qt;
                   ? 'Bol yağışlı'
                   : 'Çok bol yağışlı';
 
+  /// Yaz gündüzlerinin ortalamasına (Haziran–Ağustos günlük en yüksek) göre sabit eşikler.
+  static String yazHukmu(num g) => g >= 35 ? 'çok sıcak' : g >= 31 ? 'sıcak' : g >= 27 ? 'ılık' : 'serin';
+
+  /// Kış gecelerinin ortalamasına (Aralık–Şubat günlük en düşük) göre sabit eşikler.
+  static String kisHukmu(num g) => g <= -6 ? 'çok soğuk' : g <= -2 ? 'soğuk' : g <= 2 ? 'serin' : 'ılık';
+
   /// İklim değerlendirmesi: sabit eşiklerle, her hükmün rakamı kutularda yanında yazılır.
   /// Döner: [(metin, renk kodu)] — 0 düz, 1 kış/kar, 2 yaz, 3 yağış.
   /// Kış ve yaz hükmü mevsimin ORTALAMA sıcaklığından (kış Aralık–Şubat, yaz Haziran–Ağustos);
@@ -1639,11 +1645,14 @@ out tags center qt;
     final yg = (ik['yazGunduz'] as num?)?.toDouble();
     final yag = (ik['yagis'] as num?)?.toDouble();
     final l = <(String, int)>[];
-    final kis = ko != null
-        ? (ko <= -4 ? 'çok soğuk' : ko <= 1 ? 'soğuk' : ko <= 6 ? 'serin' : 'ılık')
-        : kg == null
+    // HİSSEDİLEN değerlerle (15 Aralık 2026, kullanıcı: "25 derece yaz için sıcak sayılmaz"): kış hükmü kış
+    // GECELERİNİN, yaz hükmü yaz GÜNDÜZLERİNİN ortalamasından. Gün ortalaması (gece + gündüz) yanıltıcıydı.
+    final kgO = (ik['kisGeceOrt'] as num?)?.toDouble() ?? kg;
+    final kis = kgO != null
+        ? kisHukmu(kgO)
+        : ko == null
             ? null
-            : (kg <= -8 ? 'çok soğuk' : kg <= -1 ? 'soğuk' : kg <= 5 ? 'serin' : 'ılık');
+            : (ko <= -4 ? 'çok soğuk' : ko <= 1 ? 'soğuk' : ko <= 6 ? 'serin' : 'ılık');
     if (kis != null) {
       l.add(('Kışı ', 0));
       l.add((kis, 1));
@@ -1664,11 +1673,12 @@ out tags center qt;
       }
       l.add(('. ', 0));
     }
-    final yaz = yo != null
-        ? (yo >= 28 ? 'çok sıcak' : yo >= 24 ? 'sıcak' : yo >= 20 ? 'ılık' : 'serin')
-        : yg == null
+    final ygO = (ik['yazGunduzOrt'] as num?)?.toDouble() ?? yg;
+    final yaz = ygO != null
+        ? yazHukmu(ygO)
+        : yo == null
             ? null
-            : (yg >= 35 ? 'çok sıcak' : yg >= 30 ? 'sıcak' : yg >= 26 ? 'ılık' : 'serin');
+            : (yo >= 28 ? 'çok sıcak' : yo >= 24 ? 'sıcak' : yo >= 20 ? 'ılık' : 'serin');
     if (yaz != null) {
       l.add(('Yazı ', 0));
       l.add((yaz, 2));
@@ -2482,87 +2492,143 @@ class OzetKartGorunum extends StatelessWidget {
   @override
   Widget build(BuildContext context) => _kart(k);
 
-  /// İklim (kullanıcı: sade ve anlaşılır): üç satır — Kış, Yaz, Yağış. Her satırda sabit eşikli hüküm ve
-  /// dayandığı rakamlar yan yana.
+  /// İklim (15 Aralık 2026, kullanıcı: "bilgiler gerçekten uzak gibi, görselleri beğenmiyorum"): telefonun hava
+  /// durumu uygulaması gibi HİSSEDİLEN değerler — yaz gündüzü / kış gecesi, yılın en sıcak günü / en soğuk gecesi —
+  /// ve 12 ayın gündüz-gece aralığını gösteren ay şeridi. Yağış Türkiye ortalamasıyla yan yana.
   Widget _iklimKutusu(OzetKart k) {
     final ik = k.iklim!;
-    String sayiYaz(num v, {int ondalik = 0}) {
-      if (ondalik == 0 && v.abs() >= 1000) {
-        final r = v.round().abs().toString();
-        return '${v < 0 ? '−' : ''}${r.substring(0, r.length - 3)}.${r.substring(r.length - 3)}';
-      }
-      return v.toStringAsFixed(ondalik).replaceAll('.', ',').replaceAll('-', '−');
+    String d(num v) => '${v.round() < 0 ? '−' : ''}${v.round().abs()}°';
+    String sayi(num v) {
+      final r = v.round().abs().toString();
+      return r.length > 3 ? '${r.substring(0, r.length - 3)}.${r.substring(r.length - 3)}' : r;
     }
 
     final parca = KoyOzeti.iklimCumlesi(ik);
-    // SADE (kullanıcı isteği): her satır tek bakış — mevsim, tek kelime hüküm, büyük rakam; kar / Türkiye ortalaması küçük
     String ilk(int kod) => parca.where((x) => x.$2 == kod).map((x) => x.$1).firstOrNull ?? '';
-    final kar = (ik['karGun'] as num?) ?? 0;
-    final satirlar = <(IconData, Color, String, String, String, String?)>[
-      if (ik['kisOrt'] is num || ik['kisGece'] is num)
-        (
-          Icons.ac_unit_rounded,
-          const Color(0xFF8FD0FF),
-          'Kış',
-          ilk(1),
-          '${sayiYaz((ik['kisOrt'] ?? ik['kisGece']) as num)} °C',
-          kar >= 0.5 ? 'yılda ${kar.round()} gün kar' : 'kar yağmaz',
-        ),
-      if (ik['yazOrt'] is num || ik['yazGunduz'] is num)
-        (
-          Icons.wb_sunny_rounded,
-          const Color(0xFFFFB65C),
-          'Yaz',
-          ilk(2),
-          '${sayiYaz((ik['yazOrt'] ?? ik['yazGunduz']) as num)} °C',
-          null,
-        ),
-      if (ik['yagis'] is num)
-        (
-          Icons.water_drop_rounded,
-          const Color(0xFF5AB8FF),
-          'Yağış',
-          trKucuk(KoyOzeti.yagisHukmu(ik['yagis'] as num)).replaceAll(' (türkiye ortalaması kadar)', '').replaceAll(' yağışlı', ''),
-          '${sayiYaz((ik['yagis'] as num).round())} mm',
-          'Türkiye ort. ${KoyOzeti.turkiyeYagis} mm',
-        ),
-    ];
+    final yazG = (ik['yazGunduzOrt'] ?? ik['yazGunduz']) as num?;
+    final yazGe = ik['yazGeceOrt'] as num?;
+    final kisGe = (ik['kisGeceOrt'] ?? ik['kisGece']) as num?;
+    final kisG = ik['kisGunduzOrt'] as num?;
+    final enS = ik['enSicakGun'] as num?, enG = ik['enSogukGece'] as num?;
+    final s35 = (ik['sicak35'] as num?) ?? 0, don = (ik['donGun'] as num?) ?? 0, kar = (ik['karGun'] as num?) ?? 0;
+    final yag = ik['yagis'] as num?;
+    final ayG = (ik['ayGunduz'] as List?)?.cast<num>(), ayGe = (ik['ayGece'] as List?)?.cast<num>();
+
+    Widget mevsim(IconData ic, Color renk, String ad, String hukum, String buyuk, String buyukAlt, List<String> alt) =>
+        Container(
+          margin: const EdgeInsets.only(top: 8),
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            gradient: LinearGradient(colors: [renk.withValues(alpha: 0.22), renk.withValues(alpha: 0.05)]),
+          ),
+          child: Row(children: [
+            Icon(ic, color: renk, size: 30),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text.rich(TextSpan(children: [
+                  TextSpan(text: '$ad  ', style: TextStyle(color: renk)),
+                  TextSpan(text: hukum, style: const TextStyle(color: Colors.white)),
+                ]), style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900)),
+                for (final a in alt)
+                  Text(a, style: const TextStyle(color: Color(0xFFC9CFEE), fontSize: 12.5, fontWeight: FontWeight.w800, height: 1.35)),
+              ]),
+            ),
+            Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+              Text(buyuk, style: TextStyle(color: renk, fontSize: 30, fontWeight: FontWeight.w900, height: 1)),
+              Text(buyukAlt, style: const TextStyle(color: Color(0xFF9AA3CC), fontSize: 11, fontWeight: FontWeight.w900)),
+            ]),
+          ]),
+        );
+
+    // ay şeridi: her ayın gece (alt) – gündüz (üst) ortalaması dikey çubuk; renk sıcaklığa göre
+    Widget? serit;
+    if (ayG != null && ayGe != null && ayG.length == 12 && ayGe.length == 12) {
+      final mn = ayGe.reduce((a, b) => a < b ? a : b).toDouble(), mx = ayG.reduce((a, b) => a > b ? a : b).toDouble();
+      const harf = ['O', 'Ş', 'M', 'N', 'M', 'H', 'T', 'A', 'E', 'E', 'K', 'A'];
+      Color renkOf(num t) => Color.lerp(
+          Color.lerp(const Color(0xFF4FA8FF), const Color(0xFFFFD25C), ((t + 5) / 25).clamp(0, 1).toDouble())!,
+          const Color(0xFFFF5A3C),
+          ((t - 20) / 18).clamp(0, 1).toDouble())!;
+      const yuk = 84.0;
+      serit = Padding(
+        padding: const EdgeInsets.only(top: 12),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          const Text('Aylara göre gündüz – gece', style: TextStyle(color: Color(0xFF9AA3CC), fontSize: 11.5, fontWeight: FontWeight.w900)),
+          const SizedBox(height: 6),
+          Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+            for (var m = 0; m < 12; m++)
+              Expanded(
+                child: Column(children: [
+                  Text(d(ayG[m]), style: TextStyle(color: renkOf(ayG[m]), fontSize: 10.5, fontWeight: FontWeight.w900)),
+                  const SizedBox(height: 2),
+                  SizedBox(
+                    height: yuk,
+                    child: Stack(alignment: Alignment.bottomCenter, children: [
+                      Positioned(
+                        bottom: (ayGe[m] - mn) / (mx - mn + 0.01) * yuk,
+                        child: Container(
+                          width: 11,
+                          height: ((ayG[m] - ayGe[m]) / (mx - mn + 0.01) * yuk).clamp(4, yuk).toDouble(),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(6),
+                            gradient: LinearGradient(
+                                begin: Alignment.bottomCenter,
+                                end: Alignment.topCenter,
+                                colors: [renkOf(ayGe[m]), renkOf(ayG[m])]),
+                          ),
+                        ),
+                      ),
+                    ]),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(d(ayGe[m]), style: TextStyle(color: renkOf(ayGe[m]), fontSize: 10, fontWeight: FontWeight.w800)),
+                  Text(harf[m], style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w900)),
+                ]),
+              ),
+          ]),
+        ]),
+      );
+    }
+
     return Container(
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
       decoration: BoxDecoration(
         color: const Color(0xFF0E1224),
         borderRadius: BorderRadius.circular(20),
         border: Border.all(color: const Color(0xFF232A4D)),
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Row(children: [
-          const Icon(Icons.wb_cloudy_rounded, color: Color(0xFF5AB8FF), size: 17),
-          const SizedBox(width: 6),
-          const Expanded(
-            child: Text('İklim', style: TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.w900)),
-          ),
-          const Text('son 10 yıl ortalaması', style: TextStyle(color: Color(0xFF8B93BD), fontSize: 11.5, fontWeight: FontWeight.w800)),
+        const Row(children: [
+          Icon(Icons.wb_cloudy_rounded, color: Color(0xFF5AB8FF), size: 18),
+          SizedBox(width: 6),
+          Expanded(child: Text('İklim', style: TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w900))),
+          Text('son 10 yılın ölçümü', style: TextStyle(color: Color(0xFF8B93BD), fontSize: 11.5, fontWeight: FontWeight.w800)),
         ]),
-        const SizedBox(height: 4),
-        for (final s in satirlar)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 5),
-            child: Row(children: [
-              Icon(s.$1, color: s.$2, size: 22),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text.rich(TextSpan(children: [
-                    TextSpan(text: '${s.$3}  ', style: TextStyle(color: s.$2)),
-                    TextSpan(text: s.$4, style: const TextStyle(color: Colors.white)),
-                  ]), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, height: 1.2)),
-                  if (s.$6 != null)
-                    Text(s.$6!, style: const TextStyle(color: Color(0xFF9AA3CC), fontSize: 12, fontWeight: FontWeight.w800)),
-                ]),
-              ),
-              Text(s.$5, style: TextStyle(color: s.$2, fontSize: 20, fontWeight: FontWeight.w900)),
-            ]),
-          ),
+        if (yazG != null)
+          mevsim(Icons.wb_sunny_rounded, const Color(0xFFFF9F43), 'Yaz', ilk(2), d(yazG), 'gündüz', [
+            [if (enS != null) 'en sıcak günler ${d(enS)}', if (yazGe != null) 'geceler ${d(yazGe)}'].join(' · '),
+            if (s35 >= 1) 'yılda ${s35.round()} gün 35°\'yi geçer',
+          ].where((x) => x.isNotEmpty).toList()),
+        if (kisGe != null)
+          mevsim(Icons.ac_unit_rounded, const Color(0xFF7CC4FF), 'Kış', ilk(1), d(kisGe), 'gece', [
+            [if (enG != null) 'en soğuk geceler ${d(enG)}', if (kisG != null) 'gündüzler ${d(kisG)}'].join(' · '),
+            [
+              if (don >= 1) 'yılda ${don.round()} gece don',
+              kar >= 0.5 ? '${kar.round()} gün kar' : 'kar yağmaz',
+            ].join(' · '),
+          ].where((x) => x.isNotEmpty).toList()),
+        if (yag != null)
+          mevsim(
+              Icons.water_drop_rounded,
+              const Color(0xFF5AB8FF),
+              'Yağış',
+              trKucuk(KoyOzeti.yagisHukmu(yag)).replaceAll(' (türkiye ortalaması kadar)', ''),
+              sayi(yag),
+              'mm / yıl',
+              ['Türkiye ortalaması ${KoyOzeti.turkiyeYagis} mm']),
+        if (serit != null) serit,
       ]),
     );
   }

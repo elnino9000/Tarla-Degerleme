@@ -5366,9 +5366,44 @@ out center qt;
     // ortalama sıcaklık (kullanıcı isteği): kış = Aralık–Şubat, yaz = Haziran–Ağustos günlük ortalamaları
     double kisO = 0, yazO = 0;
     var kisON = 0, yazON = 0;
+    // HİSSEDİLEN değerler (kullanıcı: "yaz ortalaması 25 °C sıcak sayılmaz, Denizli yazın 38'i görüyor"):
+    // yaz GÜNDÜZÜ (Haziran–Ağustos günlük en yüksek ortalaması), kış GECESİ (Aralık–Şubat günlük en düşük
+    // ortalaması), her yılın en sıcak günü / en soğuk gecesi (10 yılın ortalaması) ve 12 ayın gündüz / gece ortalaması.
+    double yazMx = 0, yazMn = 0, kisMn = 0, kisMx = 0;
+    var yazMxN = 0, yazMnN = 0, kisMnN = 0, kisMxN = 0;
+    final ayMx = List<double>.filled(12, 0), ayMn = List<double>.filled(12, 0);
+    final ayMxN = List<int>.filled(12, 0), ayMnN = List<int>.filled(12, 0);
+    final yilMax = <int, double>{}, yilMin = <int, double>{};
     for (var i = 0; i < gun.length; i++) {
       final ay = int.parse(gun[i].substring(5, 7));
+      final yl = int.parse(gun[i].substring(0, 4));
       final mn = tmin[i], mx = tmax[i], y = yag[i];
+      if (mx is num) {
+        ayMx[ay - 1] += mx;
+        ayMxN[ay - 1]++;
+        if (yilMax[yl] == null || mx > yilMax[yl]!) yilMax[yl] = mx.toDouble();
+        if (ay >= 6 && ay <= 8) {
+          yazMx += mx;
+          yazMxN++;
+        }
+        if (ay == 12 || ay <= 2) {
+          kisMx += mx;
+          kisMxN++;
+        }
+      }
+      if (mn is num) {
+        ayMn[ay - 1] += mn;
+        ayMnN[ay - 1]++;
+        if (yilMin[yl] == null || mn < yilMin[yl]!) yilMin[yl] = mn.toDouble();
+        if (ay == 12 || ay <= 2) {
+          kisMn += mn;
+          kisMnN++;
+        }
+        if (ay >= 6 && ay <= 8) {
+          yazMn += mn;
+          yazMnN++;
+        }
+      }
       final to = i < tort.length ? tort[i] : null;
       if (to is num && (ay == 12 || ay <= 2)) {
         kisO += to;
@@ -5406,6 +5441,16 @@ out center qt;
       'yagis': yagT / yil,
       if (kisON > 60) 'kisOrt': kisO / kisON,
       if (yazON > 60) 'yazOrt': yazO / yazON,
+      if (yazMxN > 60) 'yazGunduzOrt': yazMx / yazMxN,
+      if (yazMnN > 60) 'yazGeceOrt': yazMn / yazMnN,
+      if (kisMnN > 60) 'kisGeceOrt': kisMn / kisMnN,
+      if (kisMxN > 60) 'kisGunduzOrt': kisMx / kisMxN,
+      if (yilMax.length >= 5) 'enSicakGun': yilMax.values.reduce((x, y) => x + y) / yilMax.length,
+      if (yilMin.length >= 5) 'enSogukGece': yilMin.values.reduce((x, y) => x + y) / yilMin.length,
+      if (ayMxN.every((n) => n > 20) && ayMnN.every((n) => n > 20)) ...{
+        'ayGunduz': [for (var m = 0; m < 12; m++) ayMx[m] / ayMxN[m]],
+        'ayGece': [for (var m = 0; m < 12; m++) ayMn[m] / ayMnN[m]],
+      },
       'yillar': '$ilk–$son',
       'kaynak': kaynak,
     };

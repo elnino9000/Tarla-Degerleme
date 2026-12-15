@@ -152,9 +152,21 @@ void _kuralSinavlari() {
     test('iklim üç satıra ayrılır: kış, yaz, yağış hükümleri', () {
       final p = KoyOzeti.iklimCumlesi({'kisGece': 4.2, 'donGun': 17, 'karGun': 5, 'yazGunduz': 27.9, 'sicak35': 1, 'yagis': 669});
       String h(int kod) => p.where((x) => x.$2 == kod).map((x) => x.$1).join(', ');
-      expect(h(1), 'serin, ara sıra kar görür');
+      expect(h(1), 'ılık, ara sıra kar görür');
       expect(h(2), 'ılık');
       expect(h(3), 'Orta (Türkiye ortalaması kadar)');
+    });
+    test('iklim hissedilen değerlerle: yaz gündüzü, kış gecesi (Denizli: gün ortalaması 25 °C "sıcak" sayılmıyordu)', () {
+      String h(Map ik, int kod) => KoyOzeti.iklimCumlesi(ik).where((x) => x.$2 == kod).map((x) => x.$1).join(', ');
+      // Denizli benzeri: gün ortalaması 25 ama yaz gündüzleri 34 → hüküm gündüzden: sıcak
+      expect(h({'yazOrt': 25.0, 'yazGunduzOrt': 34.0}, 2), 'sıcak');
+      expect(h({'yazGunduzOrt': 38.5}, 2), 'çok sıcak'); // Şanlıurfa benzeri
+      expect(h({'yazGunduzOrt': 28.0}, 2), 'ılık');
+      expect(h({'yazGunduzOrt': 25.5}, 2), 'serin'); // yayla / Karadeniz yüksekleri
+      expect(h({'kisOrt': 6.0, 'kisGeceOrt': 1.0}, 1), 'serin');
+      expect(h({'kisGeceOrt': -14.0}, 1), 'çok soğuk'); // Erzurum benzeri
+      expect(h({'kisGeceOrt': -3.0}, 1), 'soğuk'); // Ankara benzeri
+      expect(h({'kisGeceOrt': 6.0}, 1), 'ılık'); // Antalya benzeri
     });
     test('iklim ortalama sıcaklıkla, yağış Türkiye ortalamasına göre', () {
       String h(Map ik, int kod) => KoyOzeti.iklimCumlesi(ik).where((x) => x.$2 == kod).map((x) => x.$1).join(', ');
