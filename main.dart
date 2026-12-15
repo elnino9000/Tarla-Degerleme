@@ -2999,7 +2999,10 @@ List<Bilgi> satirDenetimi(List<Bilgi> l) {
     // karışık büyük-küçük harfli bozuk yazım düzeltilir: "ÖZel Aydin GÖZ SÖKe Tip Merkezİ" → "Özel Aydin GÖZ Söke Tip Merkezi"
     if (RegExp(r'[a-zçğıöşü][A-ZÇĞİÖŞÜ]|\b[A-ZÇĞİÖŞÜ]{2}[a-zçğıöşü]').hasMatch(deger)) {
       deger = deger.split(' ').map((w) {
-        if (!RegExp(r'[a-zçğıöşü][A-ZÇĞİÖŞÜ]|^[A-ZÇĞİÖŞÜ]{2}[a-zçğıöşü]|^[A-ZÇĞİÖŞÜ]{2,}$').hasMatch(w) || w.length < 2) return w;
+        // sözcükte baştan sonra bir büyük harf ve bir küçük harf birlikteyse bozuk yazımdır ("SÖKe", "Merkezİ", "ÖZel")
+        final ic = w.length > 1 ? w.substring(1) : '';
+        final bozuk = RegExp('[A-ZÇĞİÖŞÜ]').hasMatch(ic) && RegExp('[a-zçğıöşü]').hasMatch(w);
+        if ((!bozuk && !RegExp(r'^[A-ZÇĞİÖŞÜ]{2,}$').hasMatch(w)) || w.length < 2) return w;
         if (RegExp(r'^[A-ZÇĞİÖŞÜ0-9]{2,4}$').hasMatch(w)) return w; // kısaltma (ASM, TOKİ, PTT)
         final k = trKucuk(w);
         final ilk = k.substring(0, 1);

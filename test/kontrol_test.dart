@@ -807,8 +807,29 @@ void _parselSinavi((String, String, String, String, String) p) {
         while (!o.bitti && DateTime.now().difference(s0).inMinutes < 13) {
           await Future.delayed(const Duration(seconds: 5));
         }
-        const metinKartlari = ['NEYLE', 'FESTİVAL', 'MEŞHUR ÜRÜN', 'YATIRIM', 'SİT TESCİLİ', 'DUYURU', 'KÖY HAKKINDA',
-          'HABERLERDE', 'KOOPERATİF', 'KÖKENİ', 'GEÇİM'];
+        // köken ve köy hakkında metinleri göçün geldiği yerleri (başka illeri) doğal olarak anar: bunlarda başka il
+        // aranmaz, köyün adı (tek harf farklı yazılışı dahil: Musakça / Misakça) metinde geçmeli
+        bool koyGecer(String s) {
+          final ad = k(adSade(kayit.mahalleYazi));
+          for (final w in k(s).split(RegExp('[^a-zçğıöşüâîû]+'))) {
+            if (w.startsWith(ad)) return true;
+            if (w.length >= ad.length && ad.length >= 5) {
+              var fark = 0;
+              for (var i = 0; i < ad.length; i++) {
+                if (w[i] != ad[i]) fark++;
+              }
+              if (fark <= 1) return true;
+            }
+          }
+          return false;
+        }
+        for (final kart in o.kartlar.where((k) => k.etiket.contains('KÖKENİ'))) {
+          for (final s in kart.satirlar) {
+            bak(koyGecer(s.metin) || koyGecer(Uri.decodeFull(s.url ?? '')), 'isim benzerliği: köken satırında köyün adı yok: ${s.metin}');
+          }
+        }
+        const metinKartlari = ['NEYLE', 'FESTİVAL', 'MEŞHUR ÜRÜN', 'YATIRIM', 'SİT TESCİLİ', 'DUYURU',
+          'HABERLERDE', 'KOOPERATİF', 'GEÇİM'];
         for (final kart in o.kartlar) {
           if (!metinKartlari.any((e) => kart.etiket.contains(e))) continue;
           for (final s in [kart.baslik, kart.aciklama ?? '', ...kart.satirlar.map((x) => x.metin)]) {

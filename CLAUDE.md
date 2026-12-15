@@ -442,8 +442,10 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
     kodda uygulanır, ayrıca HER parselin sınavında denetlenir:
     - Deneme düzeni her parsel için köy bilgilerini de gerçekten çalıştırır (`KoyOzeti.baslat`); adla bulunan metin
       kartlarının (neyle bilinir, festival, meşhur ürün, yatırım, sit, duyuru, köy hakkında, haberler, kooperatif,
-      köken, geçim) hiçbir satırında BAŞKA BİR İL geçmemeli (`KoyOzeti.baskaIlVar`); köy merkezi parsele 15 km'den
-      uzak olmamalı. Bulunursa sürüm yayımlanmaz.
+      geçim) hiçbir satırında BAŞKA BİR İL geçmemeli (`KoyOzeti.baskaIlVar`); köy merkezi parsele 15 km'den
+      uzak olmamalı. Köken ve köy hakkında metinleri göçün geldiği yerleri doğal olarak anar (Misakça: "Selanik,
+      Kavala ... Çanakkale"): onlarda başka il aranmaz, köken satırında köyün adı (tek harf farklı yazılışı dahil)
+      ya da köyün kendi maddesi olmalı. Bulunursa sürüm yayımlanmaz.
     - Adla yer arama (`_nominatim`, "Uzaklık sorgula"): aynı adlı birden çok aday dönerse parsele EN YAKIN olan
       seçilir; kullanıcının sorduğu yer önce parselin ilinde, sonra Türkiye'de aranır.
     - Yeni eklenen her adla eşleştirme bu sınavın kapsamına girer; parsel listesi büyüdükçe denetim de büyür.
