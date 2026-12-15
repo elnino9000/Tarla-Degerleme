@@ -8,7 +8,7 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
    ≥35 çok sıcak, ≥31 sıcak, ≥27 ılık, altı serin); kış hükmü kış GECELERİNİN ortalamasından (Aralık–Şubat günlük
    en düşük; ≤−6 çok soğuk, ≤−1 soğuk, ≤4 serin, üstü ılık; Denizli 3 °C serin). Gün ortalaması (gece + gündüz) hüküm için kullanılmaz.
    Yanında: yılın en sıcak günü / en soğuk gecesi (10 yılın ortalaması), yaz geceleri / kış gündüzleri, 35°'yi geçen
-   gün, don gecesi, kar günü; altta 12 ayın gündüz–gece aralığı şeridi (telefonun hava durumu uygulaması gibi).
+   gün, don gecesi, kar günü. Aylara göre gündüz–gece şeridi YOK (kullanıcı kaldırttı, 15 Aralık 2026).
    Yağış Türkiye ortalamasına (573 mm) göre: <350 kurak, <480 az yağışlı, <680 orta (Türkiye ortalaması kadar),
    <1000 bol yağışlı, üstü çok bol yağışlı.
    Nüfus (kullanıcı isteği): TEK nüfus bölümü (parsel sayfasındaki tablo); son 10 yılın değişimi sabit eşiklerle

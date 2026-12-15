@@ -2494,7 +2494,7 @@ class OzetKartGorunum extends StatelessWidget {
 
   /// İklim (15 Aralık 2026, kullanıcı: "bilgiler gerçekten uzak gibi, görselleri beğenmiyorum"): telefonun hava
   /// durumu uygulaması gibi HİSSEDİLEN değerler — yaz gündüzü / kış gecesi, yılın en sıcak günü / en soğuk gecesi —
-  /// ve 12 ayın gündüz-gece aralığını gösteren ay şeridi. Yağış Türkiye ortalamasıyla yan yana.
+  /// Yağış Türkiye ortalamasıyla yan yana. (Aylık gündüz–gece şeridi kullanıcı isteğiyle kaldırıldı.)
   Widget _iklimKutusu(OzetKart k) {
     final ik = k.iklim!;
     String d(num v) => '${v.round() < 0 ? '−' : ''}${v.round().abs()}°';
@@ -2512,7 +2512,6 @@ class OzetKartGorunum extends StatelessWidget {
     final enS = ik['enSicakGun'] as num?, enG = ik['enSogukGece'] as num?;
     final s35 = (ik['sicak35'] as num?) ?? 0, don = (ik['donGun'] as num?) ?? 0, kar = (ik['karGun'] as num?) ?? 0;
     final yag = ik['yagis'] as num?;
-    final ayG = (ik['ayGunduz'] as List?)?.cast<num>(), ayGe = (ik['ayGece'] as List?)?.cast<num>();
 
     Widget mevsim(IconData ic, Color renk, String ad, String hukum, String buyuk, String buyukAlt, List<String> alt) =>
         Container(
@@ -2541,56 +2540,6 @@ class OzetKartGorunum extends StatelessWidget {
             ]),
           ]),
         );
-
-    // ay şeridi: her ayın gece (alt) – gündüz (üst) ortalaması dikey çubuk; renk sıcaklığa göre
-    Widget? serit;
-    if (ayG != null && ayGe != null && ayG.length == 12 && ayGe.length == 12) {
-      final mn = ayGe.reduce((a, b) => a < b ? a : b).toDouble(), mx = ayG.reduce((a, b) => a > b ? a : b).toDouble();
-      const harf = ['O', 'Ş', 'M', 'N', 'M', 'H', 'T', 'A', 'E', 'E', 'K', 'A'];
-      Color renkOf(num t) => Color.lerp(
-          Color.lerp(const Color(0xFF4FA8FF), const Color(0xFFFFD25C), ((t + 5) / 25).clamp(0, 1).toDouble())!,
-          const Color(0xFFFF5A3C),
-          ((t - 20) / 18).clamp(0, 1).toDouble())!;
-      const yuk = 84.0;
-      serit = Padding(
-        padding: const EdgeInsets.only(top: 12),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          const Text('Aylara göre gündüz – gece', style: TextStyle(color: Color(0xFF9AA3CC), fontSize: 11.5, fontWeight: FontWeight.w900)),
-          const SizedBox(height: 6),
-          Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-            for (var m = 0; m < 12; m++)
-              Expanded(
-                child: Column(children: [
-                  Text(d(ayG[m]), style: TextStyle(color: renkOf(ayG[m]), fontSize: 10.5, fontWeight: FontWeight.w900)),
-                  const SizedBox(height: 2),
-                  SizedBox(
-                    height: yuk,
-                    child: Stack(alignment: Alignment.bottomCenter, children: [
-                      Positioned(
-                        bottom: (ayGe[m] - mn) / (mx - mn + 0.01) * yuk,
-                        child: Container(
-                          width: 11,
-                          height: ((ayG[m] - ayGe[m]) / (mx - mn + 0.01) * yuk).clamp(4, yuk).toDouble(),
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(6),
-                            gradient: LinearGradient(
-                                begin: Alignment.bottomCenter,
-                                end: Alignment.topCenter,
-                                colors: [renkOf(ayGe[m]), renkOf(ayG[m])]),
-                          ),
-                        ),
-                      ),
-                    ]),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(d(ayGe[m]), style: TextStyle(color: renkOf(ayGe[m]), fontSize: 10, fontWeight: FontWeight.w800)),
-                  Text(harf[m], style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w900)),
-                ]),
-              ),
-          ]),
-        ]),
-      );
-    }
 
     return Container(
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
@@ -2628,7 +2577,6 @@ class OzetKartGorunum extends StatelessWidget {
               sayi(yag),
               'mm / yıl',
               ['Türkiye ortalaması ${KoyOzeti.turkiyeYagis} mm']),
-        if (serit != null) serit,
       ]),
     );
   }
