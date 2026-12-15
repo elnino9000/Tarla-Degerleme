@@ -164,6 +164,8 @@ void _kuralSinavlari() {
       expect(h({'yazGunduzOrt': 28.0}, 2), 'ılık');
       expect(h({'yazGunduzOrt': 25.5}, 2), 'serin'); // yayla / Karadeniz yüksekleri
       expect(h({'kisOrt': 6.0, 'kisGeceOrt': 1.0}, 1), 'serin');
+      expect(h({'kisGeceOrt': 3.1}, 1), 'serin'); // Denizli ölçümü (2016–2025)
+      expect(h({'yazGunduzOrt': 36.0}, 2), 'çok sıcak'); // Denizli ölçümü: en sıcak günler 42°
       expect(h({'kisGeceOrt': -14.0}, 1), 'çok soğuk'); // Erzurum benzeri
       expect(h({'kisGeceOrt': -3.0}, 1), 'soğuk'); // Ankara benzeri
       expect(h({'kisGeceOrt': 6.0}, 1), 'ılık'); // Antalya benzeri

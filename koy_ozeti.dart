@@ -1632,7 +1632,7 @@ out tags center qt;
   static String yazHukmu(num g) => g >= 35 ? 'çok sıcak' : g >= 31 ? 'sıcak' : g >= 27 ? 'ılık' : 'serin';
 
   /// Kış gecelerinin ortalamasına (Aralık–Şubat günlük en düşük) göre sabit eşikler.
-  static String kisHukmu(num g) => g <= -6 ? 'çok soğuk' : g <= -2 ? 'soğuk' : g <= 2 ? 'serin' : 'ılık';
+  static String kisHukmu(num g) => g <= -6 ? 'çok soğuk' : g <= -1 ? 'soğuk' : g <= 4 ? 'serin' : 'ılık';
 
   /// İklim değerlendirmesi: sabit eşiklerle, her hükmün rakamı kutularda yanında yazılır.
   /// Döner: [(metin, renk kodu)] — 0 düz, 1 kış/kar, 2 yaz, 3 yağış.
