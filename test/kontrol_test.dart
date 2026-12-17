@@ -2,6 +2,7 @@
 // bir sınava dönüşür. Her güncellemede önce bu sınavlar çalışır; biri bile düşerse yeni sürüm yayımlanmaz.
 // Yeni bir hata bulunduğunda: düzeltme + buraya o hatanın sınavı (parsel listesine o parsel de eklenir).
 import 'dart:io';
+import 'yol_kontrol.dart' show yolKontrol;
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -36,6 +37,27 @@ const _kurallar = _secim == 'hepsi' || _secim == 'kurallar';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('TKGM yol kanıtı ve eski kayıtlar', yolKontrol);
+  test('172/47 ön bakışta mesafe ile yol statüsünü ayırır', () {
+    final a = <String, dynamic>{
+      'onBakis': true,
+      'erisim': {'durum': 'belirsizAlan', 'yolSurumu': 3},
+      'yollar': [
+        {'m': 100.8, 'tur': Analiz.yolTuru({'highway': 'residential'})},
+        {'m': 193.3, 'tur': Analiz.yolTuru({'highway': 'tertiary'})},
+      ],
+    };
+    final kayit = Kayit('Balıkesir', 'Gönen', 'Kocapınar', '172', '47', {}, DateTime(2025), analiz: a);
+    final l = bilgiListesi(kayit, {}, a);
+    String satir(String ad) => l.singleWhere((b) => b.baslik == ad).deger;
+    expect(satir('Kadastro yolu'), contains('doğrulanamadı'));
+    expect(satir('Kadastro yolu'), isNot(contains('101')));
+    expect(satir('Haritadaki en yakın yol'), contains('101'));
+    expect(l.any((b) => b.baslik == 'En yakın asfalt yol'), isFalse);
+    expect(Analiz.asfaltMi({'highway': 'tertiary'}), isFalse);
+    expect(yolNiteligi('YOL'), isTrue);
+    expect(yolNiteligi('Yol Kenarında Tarla'), isFalse);
+  });
   // sınavlarda gerçek internete çıkılır (test ortamı normalde bütün istekleri engeller)
   HttpOverrides.global = null;
   SharedPreferences.setMockInitialValues({});
@@ -726,7 +748,7 @@ void _parselSinavi((String, String, String, String, String) p) {
       }
       final bina = sayiOku(a['enYakinBina']);
       if (bina != null) bak(bina >= 0 && bina <= 1000, 'hatalı ölçüm: en yakın bina $bina');
-      // ulaşım sırası: en yakın araç yolu ≤ asfalt ≤ ana yol (her biri bir öncekinin alt kümesi)
+      // Ana yol ve asfalt yollar birbirinden bağımsızdır.
       double? uz(String bas) {
         final b = satirlar.where((b) => b.bolum == 'Ulaşım' && b.baslik == bas).firstOrNull;
         if (b == null) return null;
@@ -735,9 +757,9 @@ void _parselSinavi((String, String, String, String, String) p) {
         if (mm == null) return null;
         return double.parse(mm[1]!.replaceAll('.', '').replaceAll(',', '.')) * (mm[2] == 'km' ? 1000 : 1);
       }
-      final arac = uz('En yakın araç yolu'), asf = uz('En yakın asfalt yol'), ana = uz('En yakın ana yol');
+      final arac = uz('Haritadaki en yakın yol'), asf = uz('En yakın asfalt yol'), ana = uz('En yakın ana yol');
       if (arac != null && asf != null) bak(arac <= asf + 60, 'hatalı ölçüm: araç yolu ($arac) asfalttan ($asf) uzak');
-      if (asf != null && ana != null) bak(asf <= ana + 60, 'hatalı ölçüm: asfalt ($asf) ana yoldan ($ana) uzak');
+      if (arac != null && ana != null) bak(arac <= ana + 60, 'hatalı ölçüm: araç yolu ($arac) ana yoldan ($ana) uzak');
       // konum listesi yakından uzağa sıralı
       double? km0(String d) {
         final mm = RegExp(r'^([\d.,]+) (km|metre)').firstMatch(d);

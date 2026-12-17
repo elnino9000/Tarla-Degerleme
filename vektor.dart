@@ -250,14 +250,12 @@ class VektorKaro {
       return a == null || '$a'.trim().isEmpty ? null : '$a';
     }
 
-    final adliSinif = <String>{};
     // yol adları / numaraları (ana yollar): aynı yolun adlı kopyası
     for (final (o, tip, p, kp) in k['transportation_name'] ?? const <_Oge>[]) {
       final c = '${o['class'] ?? ''}';
       if (!_anaYol.contains(c)) continue;
       final a = ad(o), ref = o['ref'];
       if (a == null && ref == null) continue;
-      adliSinif.add(c);
       cizgi({'highway': c, if (a != null) 'name': a, if (ref != null) 'ref': '$ref'}, p, kp);
     }
     // ---- yollar ve demiryolu
@@ -269,8 +267,7 @@ class VektorKaro {
         continue;
       }
       if (c == 'path' || c == 'ferry' || c == 'aerialway' || c == 'bridge' || c == 'pier') continue;
-      // aynı sınıfın adlı kopyası bu karoda varsa adsız parça yazılmaz (aynı yol iki kez görünmesin)
-      if (adliSinif.contains(c)) continue;
+      // Aynı sınıftaki başka bir yolun adı bu geometrinin kaplamasını belirlemez.
       final insaat = c.endsWith('_construction');
       final temel = c.replaceAll('_construction', '');
       final hw = temel == 'minor' ? 'unclassified' : temel;
@@ -278,8 +275,7 @@ class VektorKaro {
       cizgi({
         if (insaat) 'highway': 'construction' else 'highway': hw,
         if (insaat) 'construction': hw,
-        if (yuzey == 'paved') 'surface': 'asphalt',
-        if (yuzey == 'unpaved') 'surface': 'unpaved',
+        if (yuzey.isNotEmpty) 'surface': yuzey,
       }, p, kp);
     }
     // ---- yerleşimler

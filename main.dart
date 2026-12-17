@@ -7,6 +7,7 @@
 //  * Veriler kaynağından geldiği gibi gösterilir, kaynağı belirtilir; kendi kuralımızla elenmez.
 // =====================================================================================
 import 'dart:async';
+import 'yol.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
@@ -422,7 +423,7 @@ class Kayit {
         Map<String, dynamic>.from(j['veri'] ?? {}),
         DateTime.tryParse((j['tarih'] ?? '').toString()) ?? DateTime.now(),
         fiyat: sayiOku(j['fiyat']),
-        analiz: j['analiz'] is Map ? Map<String, dynamic>.from(j['analiz']) : null,
+        analiz: yolKaydiniOku(j['analiz']),
       );
 }
 
@@ -2059,7 +2060,7 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
       final nit = '${kp['nitelik'] ?? ''}'.trim();
       if (yolNiteligi(nit)) {
         yolCizgi.add(Polyline(points: pts, color: yesil, strokeWidth: 4));
-        etiketler.add(etiket(orta(pts), 'Kadastro yolu', yesil));
+        etiketler.add(etiket(orta(pts), 'Yol parseli', yesil));
       } else {
         final renk = nitelikRengi(nit);
         komsuCizgi.add(Polyline(points: pts, color: renk.withValues(alpha: 0.85), strokeWidth: 2));
@@ -2077,21 +2078,25 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
         continue;
       }
       final pts = [for (final p in c) ll(p)];
-      final belirsiz = kn['belirsiz'] == true;
+      final belirsiz = !yolKenari(kn);
       const turuncuA = Color(0xFFFFB347);
       yolCizgi.add(Polyline(points: pts, color: belirsiz ? turuncuA : yesil, strokeWidth: 6));
       if (!oncekiBos) {
-        etiketler.add(etiket(orta(pts), belirsiz ? 'Tapuda parsel yok' : 'Kadastro yolu', belirsiz ? turuncuA : yesil));
+        etiketler.add(etiket(orta(pts), belirsiz ? 'Niteliği belirsiz' : 'Yol parseli', belirsiz ? turuncuA : yesil));
       }
       oncekiBos = true;
     }
     for (final y in yollar) {
       final c = y['cizgi'];
-      if (c is! List || c.length < 2 || y['kadastro'] == null) continue;
+      if (c is! List || c.length < 2) continue;
       final pts = [for (final p in c) ll(p)];
+      if (y['kadastro'] == null) {
+        yolCizgi.add(Polyline(points: pts, color: kMavi, strokeWidth: 3));
+        continue;
+      }
       final kad = y['kadastro'] == true;
       yolCizgi.add(Polyline(points: pts, color: kad ? yesil : turuncu, strokeWidth: 4));
-      etiketler.add(etiket(pts[pts.length ~/ 2], kad ? 'Kadastro yolu' : 'Toprak yol (tapuda yol değil)',
+      etiketler.add(etiket(pts[pts.length ~/ 2], kad ? 'Yol parseli örneği' : 'Parselle örtüşüyor',
           kad ? yesil : turuncu));
     }
     return [
@@ -2254,21 +2259,7 @@ bool _tesisVar(Map a) =>
     !osmYok(a) &&
     ((a['cevre'] as List? ?? const []).isNotEmpty || a['orman'] != null || a['demiryolu'] != null);
 
-String erisimYazisi(Map? e) {
-  switch (e?['durum']) {
-    case 'kadastro':
-      return 'Var · kadastro yoluna cephesi var (${mesafe(e!['cepheM'])} kenar)';
-    case 'fiili':
-      return 'Fiili yolla · yol başkasının parselinden geçiyor';
-    case 'yok':
-      return 'Tapuya göre kadastro yoluna cephesi yok';
-    case 'bilinmiyor':
-      return 'Kontrol edilemedi (Tapu Kadastro net yanıt vermedi)';
-    case 'bekliyor':
-      return 'Tapu Kadastro\'ya soruluyor...';
-  }
-  return '—';
-}
+String erisimYazisi(Map? e) => yolOzeti(e);
 
 /// TÜİK nüfus serisi: son 5 yıl ve her yılın bir önceki yıla göre değişimi. Yorum yok, yalnızca sayı.
 List<(int, int, int?)> nufusSerisi(Map? n, {int adet = 5}) {
@@ -2540,62 +2531,15 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
         degerRenk: yapim ? kYesil : kKehribar));
   }
   final e = a['erisim'] as Map?;
-  // ULAŞIM tek bakışta anlaşılır olmalı (kullanıcı isteği):
-  //  1) Kadastro (tapudaki) yolu: parsel bitişik mi, değilse en yakını kaç metre — her zaman ilk satır.
-  //  2) En yakın araç yolu: kadastro yolundan farklıysa, tek satır ve tapudaki durumu sade sözle.
-  //  3) En yakın asfalt (ve ondan farklıysa ana yol). Başka tarla yolu seçenekleri listelenmez.
-  final yl = (a['yollar'] as List? ?? const []).whereType<Map>().toList()
-    ..sort((p, q) => (sayiOku(p['m']) ?? 0).compareTo(sayiOku(q['m']) ?? 0));
-  final kyM = sayiOku(e?['kadastroYolM']);
-  String turKisa(Map y) => '${y['tur'] ?? ''}'.replaceAll(' / tarla yolu', ' yol').replaceAll('Toprak yol', 'toprak yol');
-  if (e?['durum'] == 'kadastro') {
-    l.add(Bilgi(ub, Icons.signpost_rounded, kYesil, 'Kadastro yoluna cephe',
-        '${(sayiOku(e!['cepheM']) ?? 0).round()} metre · parsel tapudaki yola bitişik', degerRenk: kYesil));
-  } else if (kyM != null && kyM < 5 && e?['kadastroYolBelirsiz'] != true) {
-    // 5 metreden yakın ölçüm, haritanın / ölçümün yanılma payından küçüktür (10. kural): sayı yazılmaz.
-    // Ön bakışta parselin kenarları tapuya sorulmadığı için bitişik olup olmadığı tam analizde kesinleşir.
-    l.add(Bilgi(ub, Icons.signpost_rounded, kKehribar, 'En yakın kadastro yolu',
-        a['onBakis'] == true
-            ? 'parselin hemen kenarında · bitişik mi, tam analizde kesinleşir'
-                '${e!['kadastroYolTur'] == null ? '' : ' · ${e['kadastroYolTur']}'}'
-            : "5 metreden yakın · tapu haritasında parsele değmiyor"
-                '${e!['kadastroYolTur'] == null ? '' : ' · ${e['kadastroYolTur']}'}'));
-  } else if (kyM != null && e?['kadastroYolBelirsiz'] != true) {
-    l.add(Bilgi(ub, Icons.signpost_rounded, kKehribar, 'En yakın kadastro yolu',
-        '${mesafe(kyM)} · parsel tapudaki yola bitişik değil'
-        '${e!['kadastroYolTur'] == null ? '' : ' · ${e['kadastroYolTur']}'}'));
-  } else if (a['onBakis'] == true) {
-    l.add(Bilgi(ub, Icons.signpost_rounded, kMavi, 'Kadastro yolu', 'tam analizde ölçülür'));
-  }
-  // en yakın araç yolu (haritada); kadastro satırındaki yolun kendisiyse ikinci kez yazılmaz
-  Map? enYakinYol;
-  if (e?['durum'] != 'kadastro' && yl.isNotEmpty) {
-    final y0 = yl.first;
-    enYakinYol = y0;
-    final ayniKadastro = y0['kadastro'] == true && kyM != null && ((sayiOku(y0['m']) ?? -9) - kyM).abs() < 2;
-    if (!ayniKadastro) {
-      final nit = '${y0['uzerindeNitelik'] ?? ''}'.trim();
-      final tapu = y0['kadastro'] == true
-          ? ' · tapuda kayıtlı yol'
-          : (y0['kadastro'] == false
-              ? ' · tapuda yol değil, ${nit.isEmpty ? 'bir parselin' : '${trKucuk(nit)} parselinin'} içinden geçiyor'
-              : '');
-      final ad = '${y0['ad'] ?? ''}';
-      l.add(Bilgi(ub, Icons.route_rounded, kMavi, 'En yakın araç yolu',
-          '${mesafe(y0['m'])} · ${turKisa(y0)}${ad.isEmpty ? '' : ' (${yolAdi(ad)})'}$tapu'));
-    }
-  }
-  // tapuda parsel olmayan, türü teyit edilemeyen kenar / alan: yol sayılmaz, olduğu gibi yazılır
-  if ((sayiOku(e?['belirsizCepheM']) ?? 0) > 0) {
-    // kullanıcı: "cephe 155 metre diyor, neyin cephesi?" — kadastro yoluna cephe DEĞİLDİR; açıkça söylenir
-    l.add(Bilgi(ub, Icons.help_outline_rounded, kKehribar, 'Tapusuz alana bakan kenar',
-        '${(sayiOku(e!['belirsizCepheM']) ?? 0).round()} metre · parselin bu kenarı tapuda parseli olmayan bir alana '
-        'bakıyor; o alan tapuda yol olarak kayıtlı değil, ne olduğu tapudan anlaşılmıyor',
-        degerRenk: kKehribar));
-  } else if (e?['durum'] != 'kadastro' && e?['kadastroYolBelirsiz'] == true && e?['kadastroYolM'] != null) {
-    l.add(Bilgi(ub, Icons.help_outline_rounded, kKehribar, 'En yakın tapusuz alan',
-        '${mesafe(e!['kadastroYolM'])} · tapuda parseli olmayan, ne olduğu tapudan anlaşılmayan alan',
-        degerRenk: kKehribar));
+  final yl = (a['yollar'] as List? ?? const []).whereType<Map>()
+      .where((y) => sayiOku(y['m']) != null).toList()
+    ..sort((p,q) => sayiOku(p['m'])!.compareTo(sayiOku(q['m'])!));
+  final enYakinYol = yl.isEmpty ? null : yl.first;
+  l.add(Bilgi(ub, Icons.signpost_rounded, erisimRengi(e), 'Kadastro yolu', yolOzeti(e)));
+  if (enYakinYol != null) {
+    final ad = yolAdi('${enYakinYol['ad'] ?? ''}');
+    l.add(Bilgi(ub, Icons.route_rounded, kMavi, 'Haritadaki en yakın yol',
+        '${mesafe(enYakinYol['m'])} · ${enYakinYol['tur']}${ad.isEmpty ? '' : ' ($ad)'}'));
   }
   // satırın değeri etiketini tekrar etmez ("En yakın asfalt yol · 1,4 km · Asfalt yol" olmaz; 16. madde)
   String yolDegeri(Map y, [String etiket = '']) {
@@ -2606,19 +2550,12 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
   }
 
   final asf = e?['asfalt'] as Map?;
-  // en yakın araç yolu zaten bu asfalt yolsa ikinci satır yazılmaz
-  // kadastro satırında yazan yol asfaltsa (aynı metre) asfalt satırı ikinci kez yazılmaz
-  final asfAyni = asf != null &&
-      ((enYakinYol != null &&
-              ((sayiOku(enYakinYol['m']) ?? -1) - (sayiOku(asf['m']) ?? -9)).abs() < 1 &&
-              trKucuk('${enYakinYol['tur']}').startsWith('asfalt')) ||
-          (kyM != null && ((sayiOku(asf['m']) ?? -9) - kyM).abs() < 2) ||
-          (e?['durum'] == 'kadastro' && (sayiOku(asf['m']) ?? 9) < 2));
+  final asfAyni = enYakinYol?['asfalt'] == true;
   if (asf != null && !asfAyni) {
     l.add(Bilgi(ub, Icons.add_road_rounded, kMavi, 'En yakın asfalt yol', yolDegeri(asf, 'En yakın asfalt yol')));
   }
   final ana = a['anaYol'] as Map?;
-  if (ana != null && (asf == null || (ana['m'] as num) > (asf['m'] as num) + 50)) {
+  if (ana != null) {
     l.add(Bilgi(ub, Icons.alt_route_rounded, kMavi, 'En yakın ana yol', yolDegeri(ana, 'En yakın ana yol')));
   }
 
@@ -3152,52 +3089,11 @@ class _ErisimKarti extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final e = analiz['erisim'] as Map? ?? const {};
-    final durum = e['durum'];
-    String aciklama;
-    switch (durum) {
-      case 'kadastro':
-        aciklama =
-            'Parselin kenarının hemen dışındaki nokta Tapu Kadastro\'da hiçbir parsele ait değil: orası kamu alanı, yani kadastro yolu.';
-        break;
-      case 'fiili':
-        aciklama =
-            'Kenarların dışı başka parsellere ait. Yanından geçen yol da Tapu Kadastro\'ya göre başka birinin parseli içinde: fiili yol, sahibi kapatabilir.';
-        break;
-      case 'yok':
-        aciklama =
-            'Tapu Kadastro\'ya göre kenarların dışı başka parsellere ait. Araçla gidiliyorsa yol büyük ihtimalle başka bir parselin içinden geçiyor.';
-        break;
-      default:
-        aciklama =
-            'Tapu Kadastro bazı noktalarda net yanıt vermedi. Yenile düğmesiyle tekrar dene; sürerse teşhis raporunu gönder.';
-    }
     final asfalt = e['asfalt'] as Map?;
     return _Kart(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         const _Baslik(Icons.directions_car_rounded, kYesil, 'Yol cephesi ve ulaşım'),
-        Text(
-            durum == 'kadastro'
-                ? 'Kadastro yoluna ${(sayiOku(e['cepheM']) ?? 0).round()} metre cephesi var'
-                : (durum == 'fiili' || durum == 'yok')
-                    ? 'Kadastro yoluna cephe yok (0 metre)'
-                    : 'Kadastro yolu ölçülemedi',
-            style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: Color(0xFF2EE6A6))),
-        const SizedBox(height: 8),
-        Text(aciklama,
-            style: const TextStyle(color: kSoluk, fontWeight: FontWeight.w700, fontSize: 14)),
-        const SizedBox(height: 10),
-        if (durum == 'kadastro' && e['kadastroYolTur'] != null)
-          _RenkliSatir(
-              ikon: Icons.signpost_rounded,
-              renk: kYesil,
-              baslik: 'Cephedeki yol (haritada)',
-              yazi: '${e['kadastroYolTur']}'),
-        if (durum != 'kadastro' && e['kadastroYolM'] != null)
-          _RenkliSatir(
-              ikon: Icons.signpost_rounded,
-              renk: kYesil,
-              baslik: 'En yakın kadastro yolu',
-              yazi: '${mesafe(e['kadastroYolM'])} · ${e['kadastroYolTur']}'),
+        Text(yolOzeti(e), style: TextStyle(fontSize: 17, color: erisimRengi(e))),
         if ((sayiOku(e['dereCepheM']) ?? 0) > 0)
           _RenkliSatir(
               ikon: Icons.water_rounded,
@@ -3911,6 +3807,9 @@ Color erisimRengi(Map? e) {
   switch (e?['durum']) {
     case 'kadastro':
       return kYesil;
+    case 'olasi':
+    case 'belirsizAlan':
+    case 'yolParseli':
     case 'fiili':
       return kKehribar;
     case 'yok':
@@ -4085,7 +3984,7 @@ class _YollarKarti extends StatelessWidget {
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         const _Baslik(Icons.route_rounded, kMavi, 'Yakındaki yollar'),
         if (yollar.isEmpty)
-          Text(osmYok(analiz) ? 'Harita verisi alınamadı; bu bölümün bilgisi yok.' : '1,5 km içinde haritada yol yok.',
+          Text(osmYok(analiz) ? 'Harita verisi alınamadı; bu bölümün bilgisi yok.' : 'Taranan alanda yol kaydı görülmedi.',
               style: TextStyle(color: kSoluk, fontWeight: FontWeight.w700)),
         for (final y in yollar)
           Padding(
@@ -4109,9 +4008,9 @@ class _YollarKarti extends StatelessWidget {
                           color: Colors.white, fontWeight: FontWeight.w900, fontSize: 16)),
                   Text(
                       y['kadastro'] == true
-                          ? 'Kadastro yolu: kamu alanında'
+                          ? 'TKGM örneği · yol parseli'
                           : y['kadastro'] == false
-                              ? 'Özel parsel içinden geçiyor${(y['uzerindeNitelik'] ?? '').toString().isEmpty ? '' : ' (tapuda: ${y['uzerindeNitelik']})'}'
+                              ? 'Başka parselle örtüşüyor${(y['uzerindeNitelik'] ?? '').toString().isEmpty ? '' : ' (tapuda: ${y['uzerindeNitelik']})'}'
                               : 'Kadastro durumu kontrol edilemedi',
                       style: const TextStyle(
                           color: kSoluk, fontWeight: FontWeight.w700, fontSize: 13.5)),
@@ -4123,7 +4022,7 @@ class _YollarKarti extends StatelessWidget {
             ]),
           ),
         const Text(
-          'Yolun parsele en yakın noktası Tapu Kadastro\'ya soruldu: orada parsel yoksa yol kamu alanındadır.',
+          'Harita çizgisi ve boş TKGM sonucu geçiş hakkını göstermez.',
           style: TextStyle(fontSize: 12.5, color: kSoluk, fontWeight: FontWeight.w600),
         ),
       ]),
@@ -4499,13 +4398,7 @@ String _merkezKisa(Map? m) {
       : '${m['ad']} · kuş uçuşu ${mesafe(m['kusM'])}';
 }
 
-String _kadastroKisa(Map? a) {
-  final e = a?['erisim'] as Map?;
-  if (e == null) return '—';
-  if (e['durum'] == 'kadastro') return 'Cephesi var';
-  if (e['kadastroYolM'] != null) return '${mesafe(e['kadastroYolM'])}';
-  return '—';
-}
+String _kadastroKisa(Map? a) => yolOzeti(a?['erisim'] as Map?);
 
 String _anaYolKisa(Map? a) {
   final y = a?['anaYol'] as Map?;
@@ -4568,14 +4461,13 @@ String paylasimMetni(Kayit k) {
     b.writeln('⛔ *SİT / KORUMA ALANI İÇİNDE*: ${ad.isEmpty ? x['tur'] : sitAdi(x as Map)}');
   }
   if (a != null) {
-    final er = a['erisim'] as Map?;
-    if (er?['durum'] == 'kadastro') {
-      b.writeln('🛣️ Kadastro yoluna cephe: ${(sayiOku(er!['cepheM']) ?? 0).round()} metre');
-    } else if (_kadastroKisa(a) != '—') {
-      b.writeln('🛣️ Kadastro yolu: ${_kadastroKisa(a)}');
-    }
+    b.writeln('🛣️ Kadastro yolu: ${_kadastroKisa(a)}');
     if (a['anaYol'] != null) b.writeln('🚗 Ana yol: ${_anaYolKisa(a)}');
-    b.writeln('🛤️ Asfalt: ${_asfaltKisa(a)}');
+    final yollar = a['yollar'] as List?;
+    if (yollar != null && yollar.isNotEmpty && yollar.first['m'] != null) {
+      b.writeln('Haritadaki en yakın yol: ${mesafe(yollar.first['m'])}');
+    }
+    if (_asfaltKisa(a) != '—') b.writeln('🛤️ Asfalt: ${_asfaltKisa(a)}');
     b.writeln('🏘️ Köy: ${_merkezKisa(_merkez(a, 'koy'))} · nüfus ${_nufusKisa(a['koyNufus'] as Map?)}');
     if (a['koyYerlesim'] != null) {
       final iz = imarIzinliYerler(a, enFazla: 1);
@@ -5302,11 +5194,9 @@ Widget _afisSatir(Bilgi b) => Padding(
       } else if (b.bolum == 'Parsel' && b.baslik == 'Köy içi') {
         mevki = v.replaceFirst('tapuda mevki: ', '');
         if (b.not != null) uyarilar.add(Bilgi('', b.ikon, kYesil, 'Köy içi', '', not: b.not));
-      } else if (b.bolum == 'Ulaşım' && b.baslik == 'Kadastro yoluna cephe') {
-        ozet.add(('yol', 'Yola cephe', v, 'kadastro yolu', kYesil));
-      } else if (b.bolum == 'Ulaşım' && b.baslik == 'En yakın kadastro yolu') {
+      } else if (b.bolum == 'Ulaşım' && b.baslik == 'Kadastro yolu') {
         final i = v.indexOf(' · ');
-        ozet.add(('yol', 'Kadastro yolu', i < 0 ? v : v.substring(0, i), i < 0 ? null : v.substring(i + 3), kKehribar));
+        ozet.add(('yol', 'Kadastro yolu', i < 0 ? v : v.substring(0, i), i < 0 ? null : v.substring(i + 3), b.renk));
       } else if (b.bolum.startsWith('İmar izinli')) {
         imarVar = true;
       } else if (b.bolum == _nufusBolumu) {

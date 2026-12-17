@@ -10,6 +10,7 @@
 // Kaynaklar: Tapu Kadastro koordinat sorgusu (kadastro yolu, yapıların tapu niteliği),
 // OpenStreetMap / Overpass (yollar, yerleşimler, yapılar, tesisler),
 // OSRM (araçla mesafe), Google veya OpenTopoData (yükseklik).
+import 'yol.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
@@ -288,10 +289,10 @@ class TkgmNokta {
   /// Tapu Kadastro günlük sorgu limiti doldu: bu oturumda başka sorgu gönderilmez.
   static bool limitDoldu = false;
 
-  /// Ön bakış: parselin kendisi dışında Tapu Kadastro'ya hiç soru gönderilmez (günlük hak harcanmaz).
+  /// Ön bakışta en çok üç yol ve kenar sorgusu yapılır.
   static bool onBakis = false;
 
-  /// Ön bakışta yalnızca en yakın yolların kadastro durumu için kullanılabilecek sorgu hakkı.
+  /// Ön bakışta yakın yollar ve kenarlar için kullanılabilecek sorgu hakkı.
   static int onBakisHak = 0;
 
   /// Bir analizde Tapu Kadastro'ya gidebilecek en çok nokta sorgusu (önbellekten gelenler sayılmaz).
@@ -410,7 +411,7 @@ class TkgmNokta {
       try {
         if (durdu) return YoklamaSonucu(Yoklama.bilinmiyor, const {}, 0, 'durduruldu');
         if (onBakis) {
-          if (et != 'yol' || onBakisHak <= 0) return YoklamaSonucu(Yoklama.bilinmiyor, const {}, 0, 'ön bakış');
+          if ((et != 'yol' && et != 'yolKenar') || onBakisHak <= 0) return YoklamaSonucu(Yoklama.bilinmiyor, const {}, 0, 'ön bakış');
           onBakisHak--;
         }
         await _onbellekYukle();
@@ -492,7 +493,7 @@ class TkgmNokta {
           continue;
         }
         if (kod == 200) {
-          if (govde.trim().isEmpty) return YoklamaSonucu(Yoklama.bos, const {}, kod, not);
+          if (govde.trim().isEmpty) return YoklamaSonucu(Yoklama.bilinmiyor, const {}, kod, not);
           dynamic j;
           try {
             j = jsonDecode(govde);
@@ -504,10 +505,10 @@ class TkgmNokta {
             return YoklamaSonucu(Yoklama.parsel,
                 Map<String, dynamic>.from(j['properties']), kod, '', j['geometry']);
           }
-          return YoklamaSonucu(Yoklama.bos, const {}, kod, not);
+          return YoklamaSonucu(Yoklama.bilinmiyor, const {}, kod, not);
         }
         // yalnızca "bulunamadı" yanıtları parsel yok demektir; erişim / yetki hataları bilinmiyor
-        if (kod == 404 || kod == 204 || kod == 400) return YoklamaSonucu(Yoklama.bos, const {}, kod, not);
+        if (kod == 404 && trKucuk(govde).contains('parsel bulunamadı')) return YoklamaSonucu(Yoklama.bos, const {}, kod, not);
         return YoklamaSonucu(Yoklama.bilinmiyor, const {}, kod, not);
       } catch (e) {
         not = e.toString();
@@ -537,7 +538,7 @@ class _Kenar {
 }
 
 /// Tapuda niteliği yol olan parsel (kadastro yolu tescilli parsel olarak da kayıtlı olabilir)
-bool yolNiteligi(String n) => RegExp(r'(^|[^a-zçğıöşü])yol(u|lar)?($|[^a-zçğıöşü])').hasMatch(trKucuk(n));
+bool yolNiteligi(String n) => RegExp(r'^(?:(?:köy|kadastro|imar|tarla|servis) )?yol(?:u|lar)?$').hasMatch(trKucuk(n.trim()));
 bool dereNiteligi(String n) => RegExp(r'(^|[^a-zçğıöşü])(dere|çay|ark|kanal)($|[^a-zçğıöşü])').hasMatch(trKucuk(n));
 
 class _TkgmSonuc {
@@ -566,41 +567,8 @@ class Analiz {
     'https://overpass.private.coffee/api/interpreter',
     'https://overpass.openstreetmap.fr/api/interpreter',
   ];
-  static const _asfaltTur = {
-    'motorway', 'trunk', 'primary', 'secondary', 'tertiary',
-    'motorway_link', 'trunk_link', 'primary_link', 'secondary_link',
-    'tertiary_link',
-  };
-  static const _kaplamali = {'asphalt', 'paved', 'concrete', 'paving_stones', 'sett'};
-  static const _toprak = {
-    'unpaved', 'gravel', 'dirt', 'ground', 'compacted', 'fine_gravel',
-    'earth', 'mud', 'sand', 'grass', 'pebblestone'
-  };
-
-  /// Yolu sade Türkçeyle adlandırır.
-  static String yolTuru(Map<String, dynamic> t) {
-    final hw = (t['highway'] ?? '').toString();
-    final yuzey = (t['surface'] ?? '').toString();
-    if (_toprak.contains(yuzey)) return 'Toprak / stabilize yol';
-    if (hw == 'motorway' || hw == 'motorway_link') return 'Otoyol';
-    if (hw == 'trunk' || hw == 'trunk_link') return 'Devlet yolu (asfalt)';
-    if (hw == 'primary' || hw == 'primary_link') return 'Ana yol (asfalt)';
-    if (hw == 'secondary' || hw == 'secondary_link') return 'İl yolu (asfalt)';
-    if (hw == 'tertiary' || hw == 'tertiary_link') return 'Asfalt yol';
-    if (_kaplamali.contains(yuzey)) return 'Asfalt / beton yol';
-    if (hw == 'track') return 'Toprak / tarla yolu';
-    if (hw == 'unclassified' || hw == 'residential' || hw == 'living_street') {
-      return 'Köy yolu';
-    }
-    return 'Toprak / stabilize yol';
-  }
-
-  static bool asfaltMi(Map<String, dynamic> t) {
-    final hw = (t['highway'] ?? '').toString();
-    final yuzey = (t['surface'] ?? '').toString();
-    if (_toprak.contains(yuzey)) return false;
-    return _asfaltTur.contains(hw) || _kaplamali.contains(yuzey);
-  }
+  static String yolTuru(Map<String, dynamic> t) => haritaYolu(t);
+  static bool asfaltMi(Map<String, dynamic> t) => asfaltKaydi(t);
 
   /// Fabrika / sanayi kaydında ne üretildiği (haritadaki industrial / product / craft kaydının Türkçesi)
   static String? _uretim(Map t) {
@@ -1240,7 +1208,7 @@ class Analiz {
     }
     s['sular'] = suSon;
     final asfaltlar = yollar.where((e) => asfaltMi(e.tags)).toList();
-    final erisim = <String, dynamic>{'durum': 'bekliyor'};
+    final erisim = <String, dynamic>{'durum': 'bekliyor', 'yolSurumu': 3};
     if (asfaltlar.isNotEmpty) {
       final a = asfaltlar.first;
       erisim['asfalt'] = {
@@ -1684,6 +1652,22 @@ class Analiz {
       final r = kn.sonuc;
       final ll = y.geri(kn.orta);
       final yolParsel = r?.durum == Yoklama.parsel && yolNiteligi(r!.nitelik);
+      bool ortakSinir = false;
+      if (yolParsel && r.geometri != null) {
+        for (final halka in halkalar(r.geometri)) {
+          final pts = halka.map(y.p).toList();
+          for (var i = 0; i < pts.length; i++) {
+            final a = pts[i], b = pts[(i + 1) % pts.length];
+            if ((a-b).boy < 3) continue;
+            if (ortakYolSiniri(kn.uzunluk,
+                (kn.a - izdusum(kn.a, a, b)).boy,
+                (kn.b - izdusum(kn.b, a, b)).boy)) {
+              ortakSinir = true;
+              break;
+            }
+          }
+        }
+      }
       final dereParsel = r?.durum == Yoklama.parsel && !yolParsel && dereNiteligi(r!.nitelik);
       final la = y.geri(kn.a), lb = y.geri(kn.b);
       kenarlar.add({
@@ -1694,6 +1678,7 @@ class Analiz {
                 ? 'bilinmiyor'
                 : r.durum.name,
         'yolParsel': yolParsel,
+        'ortakSinir': ortakSinir,
         'cizgi': [
           [la.latitude, la.longitude],
           [lb.latitude, lb.longitude]
@@ -1701,6 +1686,8 @@ class Analiz {
         'komsu': r?.durum == Yoklama.parsel ? r!.nitelik : '',
         'komsuParsel': r?.durum == Yoklama.parsel ? r!.adaParsel : '',
         'yolVar': yolM <= 20,
+        if (yolM.isFinite) 'yolM': yolM,
+        'belirsiz': r?.durum == Yoklama.bos,
         'yolTuru': (yolM <= 20 && yakinYol != null) ? yolTuru(yakinYol.tags) : null,
         'dere': dereParsel || (!yolParsel && suM <= 15),
         'lat': ll.latitude,
@@ -1721,11 +1708,12 @@ class Analiz {
       if (!yolAnahtar.add('${yolTuru(yol.tags)}|$ad|${(yol.m / 30).round()}')) continue;
       final ll = y.geri(yol.yakin);
       final r = await TkgmNokta.sor(ll);
-      // "burada parsel yok" de kesin bir tapu cevabıdır (ön bakışta tek cevap bu olabilir)
+      // Boş sonuç yol niteliği sağlamaz.
       if (r.durum != Yoklama.bilinmiyor) tkgmCalisti = true;
-      final kad = kendisi(r)
-          ? null
-          : (r.durum == Yoklama.bos ? true : (r.durum == Yoklama.parsel ? false : null));
+      final kad = yolNoktasi(
+        baskaParsel: r.durum == Yoklama.parsel && !kendisi(r),
+        yol: yolNiteligi(r.nitelik),
+      );
       yolKayit.add({
         'tur': yolTuru(yol.tags),
         'asfalt': asfaltMi(yol.tags),
@@ -1801,73 +1789,12 @@ class Analiz {
     s['komsular'] = tk.komsular.values.toList()
       ..sort((a, b) => (a['m'] as double).compareTo(b['m'] as double));
 
-    // yol cephesi özeti
-    if (!tkgmCalisti) {
-      erisim['durum'] = 'bilinmiyor';
-      hata('Tapu Kadastro koordinat sorgusu yanıt vermedi; kadastro yolu kontrolü yapılamadı.');
-    } else {
-      double topla(bool Function(Map) f) => kenarlar
-          .where((k) => f(k))
-          .fold<double>(0, (a, k) => a + (k['uzunluk'] as double));
-      // "kadastro yolu" yalnızca teyitliyse: tapuda yol parseli ya da haritada orada bir yol var.
-      // Aksi hâlde tapuda parsel olmayan alan yol, dere yatağı ya da hazine arazisi olabilir (tahmin yapılmaz).
-      bool yolTeyitli(Map k) => k['yolParsel'] == true || k['yolVar'] == true;
-      final kamuYol = topla((k) => k['durum'] == 'bos' && k['dere'] != true && yolTeyitli(k));
-      final kamuBelirsiz = topla((k) => k['durum'] == 'bos' && k['dere'] != true && !yolTeyitli(k));
-      for (final k in kenarlar) {
-        k['belirsiz'] = k['durum'] == 'bos' && k['dere'] != true && !yolTeyitli(k);
-      }
-      final kamuDere = topla((k) => k['durum'] == 'bos' && k['dere'] == true);
-      final bilinmeyen = topla((k) => k['durum'] == 'bilinmiyor');
-      final kadastroYollar = yolKayit.where((k) => k['kadastro'] == true).toList();
-      final fiili = yolKayit
-          .where((k) => k['kadastro'] == false && (k['m'] as double) <= 15)
-          .toList();
-      erisim['cepheM'] = kamuYol;
-      erisim['dereCepheM'] = kamuDere;
-      if (kamuBelirsiz > 0) erisim['belirsizCepheM'] = kamuBelirsiz;
-      erisim['bilinmeyenKenarM'] = bilinmeyen;
-      if (kamuYol > 0) {
-        erisim['durum'] = 'kadastro';
-        erisim['kadastroYolTur'] =
-            kenarlar.firstWhere((k) => k['durum'] == 'bos' && k['dere'] != true && yolTeyitli(k))['yolTuru'];
-      } else {
-        if (kadastroYollar.isNotEmpty) {
-          TkgmNokta.asama = 'kadastroKenar';
-          final ky = kadastroYollar.first;
-          var m = ky['m'] as double;
-          try {
-            final kesin = await _kamuKenari(
-                y, parsel, y.p(LatLng(ky['lat'] as double, ky['lon'] as double)));
-            if (kesin < m) m = kesin;
-          } catch (_) {}
-          erisim['kadastroYolM'] = m;
-          erisim['kadastroYolTur'] = ky['tur'];
-        }
-        // tapuda "yol" nitelikli parsel: gerçek sınırdan sınıra mesafe
-        for (final k in (s['komsular'] as List)) {
-          if (!yolNiteligi('${k['nitelik']}')) continue;
-          final m = k['m'] as double;
-          if (erisim['kadastroYolM'] == null || m < (erisim['kadastroYolM'] as double)) {
-            erisim['kadastroYolM'] = m;
-            erisim['kadastroYolTur'] = 'Tapuda yol parseli (${k['adaParsel']})';
-          }
-          break;
-        }
-        erisim['durum'] = fiili.isNotEmpty ? 'fiili' : (bilinmeyen > 0 ? 'bilinmiyor' : 'yok');
-        // hâlâ bulunamadıysa: parselin çevresinde halka halka tapuya sor, parsel olmayan (kamu) alanı ara
-        if (erisim['kadastroYolM'] == null) {
-          durum?.call('En yakın kadastro yolu aranıyor...');
-          TkgmNokta.asama = 'kamuAlani';
-          final m = await _enYakinKamuAlani(y, parsel, sular);
-          if (m != null) {
-            erisim['kadastroYolM'] = m;
-            erisim['kadastroYolTur'] = 'tapuda parsel olmayan alan';
-            erisim['kadastroYolBelirsiz'] = true;
-          }
-        }
-      }
+    if (!tkgmCalisti && !onBakis) {
+      hata('TKGM yanıtı alınamadı. Yol cephesi doğrulanamadı.');
     }
+    erisim['durum'] = yolDurumu(kenarlar, yolKayit);
+    erisim['dereCepheM'] = kenarlar.where((k) => k['dere'] == true && k['durum'] == 'bos')
+        .fold<double>(0, (t, k) => t + (k['uzunluk'] as double));
     s['kenarlar'] = kenarlar;
     s['yollar'] = yolKayit;
     yayinla();
@@ -1953,97 +1880,6 @@ class Analiz {
     return s;
   }
 
-  /// Parselin kenarından [bos] noktasına (tapuda parsel olmayan yer) doğru ikiye bölerek
-  /// kamu alanının başladığı kenarı bulur; parsele olan gerçek mesafeyi döner.
-  static Future<double> _kamuKenari(Yerel y, List<List<XY>> parsel, XY bos) async {
-    var q = parsel.first.first;
-    var enKisa = double.infinity;
-    for (final poly in parsel) {
-      for (var i = 0; i < poly.length; i++) {
-        final t = izdusum(bos, poly[i], poly[(i + 1) % poly.length]);
-        final d = (bos - t).boy;
-        if (d < enKisa) {
-          enKisa = d;
-          q = t;
-        }
-      }
-    }
-    var lo = q, hi = bos;
-    for (var i = 0; i < 5 && (hi - lo).boy > 2; i++) {
-      final orta = (lo + hi) * 0.5;
-      final r = await TkgmNokta.sor(y.geri(orta));
-      if (r.durum == Yoklama.bos) {
-        hi = orta;
-      } else if (r.durum == Yoklama.parsel) {
-        lo = orta;
-      } else {
-        break;
-      }
-    }
-    return noktaParsel(hi, parsel);
-  }
-
-  /// Parselin her kenarından dışarı doğru (kenara dik) giderek tapuya sorar; parsel olmayan
-  /// (dere değil) ilk noktaları bulur, sonra kenarlarını ikiye bölerek kesinleştirir.
-  static Future<double?> _enYakinKamuAlani(Yerel y, List<List<XY>> parsel, List<List<XY>> sular) async {
-    // en uzun 8 kenarın ortası ve dışa bakan dikmesi
-    final kenarlar = <(double, XY, XY)>[];
-    for (final poly in parsel) {
-      for (var i = 0; i < poly.length; i++) {
-        final a = poly[i], b = poly[(i + 1) % poly.length];
-        final d = b - a;
-        final l = d.boy;
-        if (l < 4) continue;
-        final orta = (a + b) * 0.5;
-        var n = XY(-d.y / l, d.x / l);
-        if (parselIcinde(orta + n * 2, parsel)) n = n * -1;
-        kenarlar.add((l, orta, n));
-      }
-    }
-    kenarlar.sort((p, q) => q.$1.compareTo(p.$1));
-    final secilen = kenarlar.take(6).toList();
-    bool dereUstunde(XY p) {
-      for (final su in sular) {
-        for (var j = 0; j + 1 < su.length; j++) {
-          if ((p - izdusum(p, su[j], su[j + 1])).boy < 15) return true;
-        }
-      }
-      return false;
-    }
-
-    // Kenar, çevre ve köy taramasında zaten "parsel yok" çıkmış noktalar: en yakını bilinir.
-    // Ondan daha uzak halkalar sorulmaz (sonuç aynı kalır ya da daha yakın bir alan bulunur).
-    final bilinen = <(double, XY)>[];
-    for (final ll in TkgmNokta.bilinenBoslar()) {
-      final p = y.p(ll);
-      if (parselIcinde(p, parsel)) continue;
-      final d = noktaParsel(p, parsel);
-      if (d < 15 || dereUstunde(p)) continue;
-      bilinen.add((d, p));
-    }
-    bilinen.sort((a, b) => a.$1.compareTo(b.$1));
-    final ust = bilinen.isEmpty ? double.infinity : bilinen.first.$1;
-    for (final ek in const [20.0, 50.0, 100.0, 180.0, 300.0, 450.0, 600.0]) {
-      if (ek >= ust) break;
-      final bulunan = <XY>[];
-      for (final k in secilen) {
-        final p = k.$2 + k.$3 * ek;
-        if (noktaParsel(p, parsel) < 5) continue;
-        final r = await TkgmNokta.sor(y.geri(p));
-        if (r.durum == Yoklama.bos && !dereUstunde(p)) bulunan.add(p);
-      }
-      if (bulunan.isEmpty) continue;
-      double? enKisa;
-      for (final p in bulunan.take(1)) {
-        final d = await _kamuKenari(y, parsel, p);
-        if (enKisa == null || d < enKisa) enKisa = d;
-      }
-      return enKisa;
-    }
-    if (bilinen.isNotEmpty) return await _kamuKenari(y, parsel, bilinen.first.$2);
-    return null;
-  }
-
   /// Kenar dışları ve çevre halkası için Tapu Kadastro yoklaması (sıralı, sunucuyu yormadan).
   static Future<_TkgmSonuc> _tkgmCevre(Yerel y, List<List<XY>> parsel,
       bool Function(YoklamaSonucu) kendisi, Map<String, dynamic> teshis) async {
@@ -2076,13 +1912,21 @@ class Analiz {
       }
     }
     final kenarlar = <_Kenar>[];
+    // Ön bakışta en uzun iki farklı kenar ve en yakın harita yolu.
+    if (TkgmNokta.onBakis) {
+      kenarAdaylari.sort((a,b) => b.$1.compareTo(a.$1));
+      parcalar..clear()..addAll(kenarAdaylari.take(2));
+    }
     for (final (l, orta, n) in parcalar) {
       final denemeler = <Map<String, dynamic>>[];
       YoklamaSonucu? sonuc;
-      for (final m in [4.0, 10.0]) {
-        final r = await TkgmNokta.sor(y.geri(orta + n * m));
+      for (final m in TkgmNokta.onBakis ? [2.0] : [2.0, 4.0]) {
+        final dis = orta + n * m;
+        if (parselIcinde(dis, parsel)) continue;
+        final r = await runZoned(() => TkgmNokta.sor(y.geri(dis)),
+            zoneValues: {#tkgmAsama: 'yolKenar'});
         denemeler.add({'m': m, ...r.kisa()});
-        if (r.durum == Yoklama.parsel) calisti = true;
+        if (r.durum != Yoklama.bilinmiyor) calisti = true;
         if (kendisi(r)) continue;
         sonuc = r;
         break;
@@ -2130,12 +1974,13 @@ class Analiz {
       final r = k.sonuc;
       if (r != null) komsuEkle(r);
     }
+    if (TkgmNokta.onBakis) return _TkgmSonuc(calisti, kenarlar, komsular);
     for (final ek in [60.0]) {
       for (var i = 0; i < 8; i++) {
         final aci = i * math.pi / 4;
         final p = XY(math.sin(aci), math.cos(aci)) * (yaricap + ek);
         final r = await TkgmNokta.sor(y.geri(p));
-        if (r.durum == Yoklama.parsel) calisti = true;
+        if (r.durum != Yoklama.bilinmiyor) calisti = true;
         (teshis['halka'] ??= <dynamic>[]).add({'yon': yonAd[i], 'r': (yaricap + ek).round(), ...r.kisa()});
         komsuEkle(r);
       }
@@ -6070,10 +5915,10 @@ out tags center qt;
     final e = s['erisim'] as Map? ?? const {};
     switch (e['durum']) {
       case 'fiili':
-        u.add('Parselin yanındaki yol Tapu Kadastro\'ya göre başka bir parselin içinden geçiyor (fiili yol). Kadastro yoluna cephesi bulunamadı.');
+        u.add('Haritadaki yolun bir noktası başka bir parselle örtüşüyor. Geçiş hakkını kontrol et.');
         break;
       case 'yok':
-        u.add('Tapu Kadastro\'ya göre parselin kenarlarının dışı başka parsellere ait: kadastro yoluna cephesi görünmüyor. Uydudan ve tapudan kontrol et.');
+        u.add('Örneklenen kenarlarda yol parseli bulunamadı. Uydudan ve tapudan kontrol et.');
         break;
     }
     for (final x in (s['sit'] as List? ?? const [])) {
