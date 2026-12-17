@@ -469,4 +469,10 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
       "İlçe (İl)" yazımında parantezdeki gerçek il olmalı; il merkezi varken merkez ilçesi ayrı satır olmaz;
       aynı adlı kayıt aynı bölümde iki türde yazılmaz (aynı adlı hat hem yüksek gerilim hem dağıtım ise yüksek
       gerilim kalır).
+42. **Dışarıdan inceleme (17 Aralık 2026, kullanıcının gösterdiği başka bir yapay zekâ yorumu):** yedek alan hesabı
+    delikli parselde deliği düşmüyordu (`halkalar` yalnızca dış halkayı alır); `geometriAlani` her parçanın dış
+    halkasından iç halkaları düşer, çok parçalı parselin bütün parçalarını toplar. Ekranda önce tapudaki resmî alan
+    yazılır; bu hesap yalnızca tapu alanı gelmezse kullanılır. Aynı incelemedeki "ürün önerisi", "tarımsal
+    uygunluk", "yatırım puanı" önerileri 1. maddeye (tahmin / yorum yok) aykırıdır, eklenmez; toprak (pH vb.) için
+    parsel ölçeğinde açık resmî kaynak yoktur (kullanıcı toprak kartından da vazgeçmişti).
 
