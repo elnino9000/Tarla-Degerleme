@@ -1912,6 +1912,7 @@ class Analiz {
       }
     }
     final kenarlar = <_Kenar>[];
+    final karsiNoktalar = <XY>[];
     // Ön bakışta en uzun iki farklı kenar ve en yakın harita yolu.
     if (TkgmNokta.onBakis) {
       kenarAdaylari.sort((a,b) => b.$1.compareTo(a.$1));
@@ -1930,6 +1931,10 @@ class Analiz {
         if (kendisi(r)) continue;
         sonuc = r;
         break;
+      }
+      if (!TkgmNokta.onBakis && sonuc?.durum == Yoklama.bos) {
+        final karsi = orta + n * 7.0;
+        if (!parselIcinde(karsi, parsel)) karsiNoktalar.add(karsi);
       }
       final yon = XY(-n.y, n.x);
       kenarlar.add(_Kenar(l, orta, sonuc, orta + yon * (l / 2), orta - yon * (l / 2)));
@@ -1975,9 +1980,15 @@ class Analiz {
       if (r != null) komsuEkle(r);
     }
     if (TkgmNokta.onBakis) return _TkgmSonuc(calisti, kenarlar, komsular);
+    // Çevre için ayrılan sekiz noktadan en fazla dördünü boşluğun karşısında kullan.
+    final adetKarsi = math.min(4, karsiNoktalar.length);
+    for (var i = 0; i < adetKarsi; i++) {
+      final nokta = karsiNoktalar[i * karsiNoktalar.length ~/ adetKarsi];
+      komsuEkle(await TkgmNokta.sor(y.geri(nokta)));
+    }
     for (final ek in [60.0]) {
-      for (var i = 0; i < 8; i++) {
-        final aci = i * math.pi / 4;
+      for (var i = 0; i < 8 - adetKarsi; i++) {
+        final aci = i * 2 * math.pi / (8 - adetKarsi);
         final p = XY(math.sin(aci), math.cos(aci)) * (yaricap + ek);
         final r = await TkgmNokta.sor(y.geri(p));
         if (r.durum != Yoklama.bilinmiyor) calisti = true;

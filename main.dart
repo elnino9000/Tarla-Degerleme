@@ -8,6 +8,7 @@
 // =====================================================================================
 import 'dart:async';
 import 'yol.dart';
+import 'kroki.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
@@ -1928,7 +1929,11 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 48),
         children: [
-          // komşu parseller aşağıdaki listede (numaralı haritasıyla) zaten var; üst haritada yalnızca parsel.
+          if (rings.isNotEmpty) ...[
+            ParselKrokisi(halkalar: rings, no: '${k.ada}/${k.parsel}',
+                komsular: a?['komsular'] as List? ?? const []),
+            bosluk,
+          ],
           // 3B görünüm açılınca aynı görüntü iki kez görünmesin diye üst harita gizlenir.
           if (_ucBAcik) const SizedBox.shrink() else _Harita(rings: rings, yukseklik: 280, ekler: const []),
           if (_ucBAcik) const SizedBox.shrink() else bosluk,

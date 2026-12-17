@@ -50,7 +50,7 @@ void main() {
     final kayit = Kayit('Balıkesir', 'Gönen', 'Kocapınar', '172', '47', {}, DateTime(2025), analiz: a);
     final l = bilgiListesi(kayit, {}, a);
     String satir(String ad) => l.singleWhere((b) => b.baslik == ad).deger;
-    expect(satir('Kadastro yolu'), contains('doğrulanamadı'));
+    expect(satir('Kadastro yolu'), contains('Doğrulanamadı'));
     expect(satir('Kadastro yolu'), isNot(contains('101')));
     expect(satir('Haritadaki en yakın yol'), contains('101'));
     expect(l.any((b) => b.baslik == 'En yakın asfalt yol'), isFalse);

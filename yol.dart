@@ -9,11 +9,22 @@ Map<String, dynamic>? yolKaydiniOku(dynamic veri) {
   if (veri is! Map) return null;
   final a = Map<String, dynamic>.from(veri);
   final e = a['erisim'];
-  if (e is! Map || e['yolSurumu'] == 3) return a;
+  if (e is! Map) return a;
+  if (e['yolSurumu'] == 3) {
+    for (final y in [a['anaYol'], e['asfalt'], ...?a['yollar'] as List?]) {
+      if (y is Map && y['tur'] is String) {
+        y['tur'] = (y['tur'] as String).replaceAll(
+          RegExp(r' \(kaplama[^)]*\)'),
+          '',
+        );
+      }
+    }
+    return a;
+  }
   // Eski sürümde boş TKGM yanıtı "kadastro" olarak saklanabiliyordu.
   a['erisim'] = <String, dynamic>{'durum': 'bilinmiyor', 'eski': true};
   if (a['anaYol'] is Map) {
-    a['anaYol'] = {...a['anaYol'] as Map, 'tur': 'Ana yol (kaplama belirsiz)'};
+    a['anaYol'] = {...a['anaYol'] as Map, 'tur': 'Ana yol'};
   }
   if (a['uyarilar'] is List) {
     a['uyarilar'] = (a['uyarilar'] as List)
@@ -33,7 +44,7 @@ Map<String, dynamic>? yolKaydiniOku(dynamic veri) {
           ...Map<String, dynamic>.from(y),
           'kadastro': null,
           'asfalt': false,
-          'tur': 'Yol (kaplama belirsiz)',
+          'tur': 'Yol',
         },
     ];
   }
@@ -62,12 +73,11 @@ String haritaYolu(Map t) {
   if (asfaltKaydi(t)) return '$ad (asfalt)';
   if (t['surface'] == 'concrete') return '$ad (beton)';
   if (t['surface'] == 'gravel') return '$ad (çakıl)';
-  if (t['surface'] == 'unpaved') return '$ad (kaplamasız)';
-  if (t['surface'] == 'paved') return '$ad (kaplamalı)';
+
   if (t['surface'] == 'paving_stones') return '$ad (parke)';
   if (const {'earth', 'ground', 'dirt'}.contains(t['surface']))
     return '$ad (toprak)';
-  return '$ad (kaplama belirsiz)';
+  return ad;
 }
 
 // Tek başına tescilsiz alan, geçiş hakkını veya yol varlığını göstermez.
@@ -94,17 +104,17 @@ String yolOzeti(Map? e) {
     case 'bekliyor':
       return 'Sorgulanıyor';
     case 'kadastro':
-      return 'Cephe var · TKGM haritasında yol parseliyle ortak sınır var.';
+      return 'Cephesi var';
     case 'yolParseli':
-      return 'Yol parseli · Yakında kayıtlı yol var. Cephe doğrulanamadı.';
+      return 'Yakında yol var · Cephe doğrulanamadı';
     case 'fiili':
-      return 'Belirsiz · Haritadaki yol başka parselle örtüşüyor. Geçiş hakkı belirsiz.';
+      return 'Başka parselde · Geçiş hakkı belirsiz';
     case 'olasi':
-      return 'Olası yol · Haritada yol görünüyor. Kadastro durumu doğrulanamadı.';
+      return 'Olası yol · Kadastro doğrulanamadı';
     case 'belirsizAlan':
-      return 'Belirsiz · Parsel kenarında boşluk var. Yol olduğu doğrulanamadı.';
+      return 'Doğrulanamadı';
     default:
-      return 'Belirsiz · Kadastro yolu doğrulanamadı.';
+      return 'Doğrulanamadı';
   }
 }
 
