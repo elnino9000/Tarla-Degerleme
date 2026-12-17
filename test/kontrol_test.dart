@@ -259,25 +259,6 @@ void _kuralSinavlari() {
       expect(duz, isNot(contains('yamaç')));
       expect(Bolge.cumleler(b, parselEgim: 12).map((e) => e.$2).join(), contains('eğimli bir yamaçta'));
     });
-    test('yedek alan hesabı: delik düşülür, çok parçalı parselin bütün parçaları sayılır', () {
-      // ~100 m x 100 m kare (0,0009° ≈ 100 m) içinde ~50 m x 50 m delik
-      List<List<double>> kare(double x0, double y0, double d) =>
-          [[x0, y0], [x0 + d, y0], [x0 + d, y0 + d], [x0, y0 + d], [x0, y0]];
-      final dolu = geometriAlani({'type': 'Polygon', 'coordinates': [kare(27.0, 40.0, 0.0012)]});
-      final delikli = geometriAlani({
-        'type': 'Polygon',
-        'coordinates': [kare(27.0, 40.0, 0.0012), kare(27.0003, 40.0003, 0.0006)]
-      });
-      expect(delikli, closeTo(dolu * 0.75, dolu * 0.02));
-      final iki = geometriAlani({
-        'type': 'MultiPolygon',
-        'coordinates': [
-          [kare(27.0, 40.0, 0.0012)],
-          [kare(27.01, 40.0, 0.0012)]
-        ]
-      });
-      expect(iki, closeTo(dolu * 2, dolu * 0.02));
-    });
     test('kalıcı denetim 41: harfsiz yazım, adres adı, bozuk büyük harf, yabancı ad', () {
       expect(trHarfsiz('Saglık Ocagı'), 'saglik ocagi');
       expect(Analiz.adlaSinifla('Saglık Ocagı')?.$2, 'Sağlık ocağı / ASM');

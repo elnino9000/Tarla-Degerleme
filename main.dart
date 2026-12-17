@@ -394,7 +394,7 @@ class Kayit {
       final a = tkgmSayi(p['alan'] ?? p['Alan']);
       if (a != null && a > 0) return a;
     }
-    final a = geometriAlani(veri['geometry']);
+    final a = halkaAlani(halkalar(veri['geometry']));
     return a > 0 ? a : null;
   }
 

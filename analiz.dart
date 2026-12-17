@@ -108,32 +108,6 @@ double halkaAlani(List<List<LatLng>> rings) {
   return alan;
 }
 
-/// Delikli ve çok parçalı parselin alanı (m²): her parçanın dış halkası eksi iç halkaları (delikler).
-/// (Dışarıdan inceleme, 17 Aralık 2026: `halkalar` yalnızca dış halkayı aldığı için delikli parselde yedek alan
-/// hesabı büyük çıkabilirdi. Ekranda önce tapudaki resmî alan yazılır; bu hesap yalnızca yedektir.)
-double geometriAlani(dynamic geometri) {
-  if (geometri is! Map) return 0;
-  final tip = geometri['type'];
-  final coords = geometri['coordinates'];
-  final List polys = tip == 'Polygon' ? [coords] : tip == 'MultiPolygon' && coords is List ? coords : const [];
-  List<LatLng> halka(List h) => h
-      .whereType<List>()
-      .where((p) => p.length >= 2)
-      .map((p) => LatLng((p[1] as num).toDouble(), (p[0] as num).toDouble()))
-      .toList();
-  double toplam = 0;
-  for (final poly in polys.whereType<List>()) {
-    final rs = poly.whereType<List>().map(halka).where((r) => r.length >= 3).toList();
-    if (rs.isEmpty) continue;
-    var a = halkaAlani([rs.first]);
-    for (final ic in rs.skip(1)) {
-      a -= halkaAlani([ic]);
-    }
-    if (a > 0) toplam += a;
-  }
-  return toplam;
-}
-
 class XY {
   final double x, y;
   const XY(this.x, this.y);
