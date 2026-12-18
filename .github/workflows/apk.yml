@@ -57,6 +57,11 @@ jobs:
       - name: Sinav sonucu
         if: always()
         run: grep -E "^\s+\[|satır ·|Expected|Actual|reason|FAILED|Skip|passed|failed|eski|iki kez|hata" sinav.log | head -300 || true
+      - name: Atlanan veri kontrollerini raporla
+        if: always()
+        run: |
+          echo '### Veri kaynağı kontrolleri' >> "$GITHUB_STEP_SUMMARY"
+          grep -E 'yanıt vermedi|SKIP|skipped|All tests passed|Some tests failed' sinav.log | cut -c1-200 | head -30 >> "$GITHUB_STEP_SUMMARY" || true
       - name: Sinav hatasini yayinla
         if: failure()
         env:

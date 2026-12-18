@@ -121,3 +121,16 @@ String yolOzeti(Map? e) {
 // Bir köşenin değmesi yeterli değildir. İki ayrı uç, aynı sınır parçasında olmalı.
 bool ortakYolSiniri(double uzunluk, double uzaklikA, double uzaklikB) =>
     uzunluk >= 3 && uzaklikA < 0.01 && uzaklikB < 0.01;
+
+String? yolKisiti(Map t) {
+  final izin =
+      t['motorcar'] ?? t['motor_vehicle'] ?? t['vehicle'] ?? t['access'];
+  return const {
+    'no': 'Araç geçişi yasak',
+    'private': 'Özel erişim',
+    'agricultural': 'Tarımsal araçlarla sınırlı',
+    'destination': 'Yalnız hedefe erişim',
+    'permit': 'İzin gerekli',
+    'forestry': 'Ormancılık araçlarıyla sınırlı',
+  }[izin];
+}

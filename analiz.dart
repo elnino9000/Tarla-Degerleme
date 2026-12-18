@@ -109,6 +109,12 @@ double halkaAlani(List<List<LatLng>> rings) {
   return alan;
 }
 
+Map<String,dynamic> rotaNoktasi(Map m,num lat,num lon){
+  final la=(m['lat'] as num).toDouble(), lo=(m['lon'] as num).toDouble();
+  if(!la.isFinite || !lo.isFinite || la.abs()>90 || lo.abs()>180)throw const FormatException('Rota konumu');
+  return {'location':[lo,la],'distance':Yerel(lat.toDouble(),lon.toDouble()).xy(la,lo).boy};
+}
+bool rotaYakin(Object? d)=>d is num && d.isFinite && d>=0 && d<=50;
 class XY {
   final double x, y;
   const XY(this.x, this.y);
@@ -168,6 +174,20 @@ double noktaParsel(XY p, List<List<XY>> parsel) {
 (double, XY) cizgiParsel(List<XY> cizgi, List<List<XY>> parsel) {
   var enKucuk = double.infinity;
   var nokta = cizgi.first;
+  // İki ucu dışarıda kalan yollar, akarsular ve hatlar da sınırı kesebilir.
+  double capraz(XY a,XY b)=>a.x*b.y-a.y*b.x;
+  for(final halka in parsel){
+    for(var i=1;i<cizgi.length;i++){
+      final a=cizgi[i-1], v=cizgi[i]-a;
+      for(var j=0;j<halka.length;j++){
+        final b=halka[j], w=halka[(j+1)%halka.length]-b;
+        final payda=capraz(v,w);
+        if(payda.abs()<1e-10) continue;
+        final t=capraz(b-a,w)/payda, u=capraz(b-a,v)/payda;
+        if(t>=0 && t<=1 && u>=0 && u<=1)return (0.0,a+v*t);
+      }
+    }
+  }
   for (final p in cizgi) {
     final d = noktaParsel(p, parsel);
     if (d < enKucuk) {
@@ -194,8 +214,8 @@ double noktaParsel(XY p, List<List<XY>> parsel) {
 /// İki parselin sınırları arasındaki en kısa mesafe (bitişikse ~0).
 double parselParsel(List<List<XY>> a, List<List<XY>> b) {
   var m = double.infinity;
-  for (final p in a.expand((e) => e)) {
-    m = math.min(m, noktaParsel(p, b));
+  for (final h in a.where((h)=>h.isNotEmpty)) {
+    m = math.min(m, cizgiParsel([...h,h.first], b).$1);
   }
   for (final q in b.expand((e) => e)) {
     m = math.min(m, noktaParsel(q, a));
@@ -815,10 +835,13 @@ class Analiz {
     final altyapi = <Map<String, dynamic>>[];
     final sitler = <Map<String, dynamic>>[];
     final projeler = <Map<String, dynamic>>[];
+    final cevreIzleri=<String,double>{};
     void altEkle(String grup, String tur, double m, Map t) {
       altyapi.add({
         'grup': grup,
         'tur': tur,
+        if(grup=='iletisim' && t['operator']!=null) 'operator': t['operator'],
+        if(grup=='elektrik' && t['voltage']!=null) 'volt': t['voltage'],
         'ad': (t['name:tr'] ?? t['name'] ?? '').toString(),
         'm': m,
       });
@@ -846,7 +869,18 @@ class Analiz {
     }
 
     try {
-      final el = await fOsm;
+      final el = <dynamic>[...await fOsm];
+      if(!onBakis && teshis['haritaYedek']==null){
+        final mevcut=el.whereType<Map>().map((e)=>e['tags']?['power']).whereType<String>().toSet();
+        final ek=await fAltyapi.timeout(const Duration(seconds:4),onTimeout:()=>null);
+        if(ek!=null){
+          final yedek=ek.where((e)=>e['tags']?['power']!=null && !mevcut.contains(e['tags']['power']));
+          if(yedek.isNotEmpty){
+            el.addAll(yedek);
+            s['ekAltyapi']='Overture';
+          }
+        }
+      }
       teshis['osmOge'] = el.length;
       s['osmTamam'] = true;
       for (final ham in el) {
@@ -854,6 +888,33 @@ class Analiz {
         final e = ham;
         final t = e['tags'] is Map ? Map<String, dynamic>.from(e['tags']) : <String, dynamic>{};
         final tip = e['type'];
+        if(tip=='way' && t['building']!=null && e['geometry'] is List){
+          final c=_geom(e,y);
+          if(c.length>=4 && (c.first-c.last).boy<0.1){
+            final d=alanParsel(c,parsel);
+            final merkez=c.take(c.length-1).reduce((a,b)=>a+b)*(1/(c.length-1));
+            yapilar.add(_Yapi(t,merkez,d));
+            if(d<(s['binaSinir']??double.infinity)) s['binaSinir']=d;
+            if(const {'house','residential','apartments','detached','terrace','semidetached_house'}.contains(t['building']) && d<(s['konut']??double.infinity))s['konut']=d;
+          }
+        }
+        if(tip=='way' && e['geometry'] is List){
+          final etiket = t['hazard']=='flood'?'Taşkın işareti':
+            t['landuse']=='meadow'?'Çayır örtüsü':
+            t['landuse']=='grassland'||t['natural']=='grassland'?'Otlak örtüsü':
+            t['boundary']=='protected_area'?'Koruma alanı':
+            t['landuse']=='quarry'?'Ocak sahası':
+            t['landuse']=='construction'?'Şantiye':
+            t['aeroway']=='runway'?'Uçak pisti':
+            t['leisure']=='shooting_ground'?'Atış alanı':null;
+          if(etiket!=null){
+            final c=_geom(e,y);
+            if(c.length>=2){
+              final d=c.length>3 && (c.first-c.last).boy<0.1 ? alanParsel(c,parsel):cizgiParsel(c,parsel).$1;
+              if(d<(cevreIzleri[etiket]??double.infinity)) cevreIzleri[etiket]=d;
+            }
+          }
+        }
         {
           final hw = t['highway'], rw = t['railway'], lu = t['landuse'], ins = '${t['construction'] ?? ''}';
           final ptLu = t['proposed:landuse'];
@@ -964,14 +1025,13 @@ class Analiz {
           final c = _geom(e, y);
           if (c.length >= 2) {
             final (d, _) = cizgiParsel(c, parsel);
-            if (t['power'] == 'line') hat = math.min(hat ?? double.infinity, d);
+            if (t['power'] != 'cable') hat = math.min(hat ?? double.infinity, d);
+            final volt=int.tryParse('${t['voltage']}');
             altEkle(
                 'elektrik',
-                t['power'] == 'line'
-                    ? 'Yüksek gerilim hattı'
-                    : t['power'] == 'cable'
-                        ? 'Yer altı elektrik kablosu'
-                        : 'Dağıtım hattı (köy elektriği)',
+                t['power']=='cable'?'Elektrik kablosu':
+                volt==null||volt<=0?'Elektrik hattı':
+                volt<=1000?'Alçak gerilim hattı':volt<=36000?'Orta gerilim hattı':'Yüksek gerilim hattı',
                 d,
                 t);
           }
@@ -1004,7 +1064,7 @@ class Analiz {
             tur = 'Elektrik direği';
           } else if (pw == 'tower') {
             grup = 'elektrik';
-            tur = 'Yüksek gerilim direği';
+            tur = 'Elektrik iletim direği';
           } else if (pw == 'substation') {
             grup = 'elektrik';
             tur = 'Trafo merkezi';
@@ -1018,7 +1078,7 @@ class Analiz {
             grup = 'su';
             tur = 'Su kuyusu';
           } else if (mm == 'water_tower' || mm == 'reservoir_covered' ||
-              (mm == 'storage_tank' && '${t['content'] ?? 'water'}' == 'water')) {
+              (mm == 'storage_tank' && t['content'] == 'water')) {
             grup = 'su';
             tur = 'Su deposu';
           } else if (mm == 'water_works') {
@@ -1033,7 +1093,7 @@ class Analiz {
           } else if (mm == 'mast' || mm == 'communications_tower' ||
               (mm == 'tower' && t['tower:type'] == 'communication')) {
             grup = 'iletisim';
-            tur = 'Baz istasyonu / iletişim kulesi';
+            tur = t['communication:mobile_phone']=='yes'?'Mobil iletişim vericisi':'Direk / kule';
           }
           if (grup != null) {
             final p = _nokta(e, y);
@@ -1053,13 +1113,14 @@ class Analiz {
           final c = _geom(e, y);
           if (c.length >= 2) {
             sular.add(c);
-            final (d, _) = cizgiParsel(c, parsel);
+            final (d, suP) = cizgiParsel(c, parsel);
             const turAdi = {
               'river': 'Nehir / çay', 'stream': 'Dere', 'canal': 'Kanal', 'ditch': 'Arık / hendek',
               'drain': 'Tahliye kanalı',
             };
             suListe.add({
-              'tur': turAdi[t['waterway']] ?? 'Su yolu',
+              'tur': t['usage']=='irrigation'?'Sulama kanalı':turAdi[t['waterway']] ?? 'Su yolu',
+              'enlem': y.geri(suP).latitude,'boylam':y.geri(suP).longitude,
               'ad': (t['name:tr'] ?? t['name'] ?? '').toString().trim(),
               'm': d,
               'mevsimlik': t['intermittent'] == 'yes',
@@ -1084,7 +1145,7 @@ class Analiz {
         final p = _nokta(e, y);
         if (p == null) continue;
         final d = noktaParsel(p, parsel);
-        if (t['building'] != null && tip == 'way') yapilar.add(_Yapi(t, p, d));
+        if (t['building'] != null && tip == 'way' && e['geometry']==null) yapilar.add(_Yapi(t, p, d));
         final kat = _kategori(t);
         if (kat != null && d <= 3000 && _degereEtkiler(kat[0] as String, d)) {
           final ll = y.geri(p);
@@ -1127,6 +1188,7 @@ class Analiz {
       cevreSon.add(c);
     }
     s['cevre'] = cevreSon;
+    if(cevreIzleri.isNotEmpty) s['izler']=cevreIzleri;
     if (hat != null) s['hat'] = hat;
     // altyapı: her türün en yakını
     altyapi.sort((a, b) => (a['m'] as double).compareTo(b['m'] as double));
@@ -1207,6 +1269,8 @@ class Analiz {
       }
     }
     s['sular'] = suSon;
+    final suKontrol = !onBakis && suSon.isNotEmpty && (suSon.first['m'] as num)<=500 && noktaParsel(const XY(0,0),parsel)==0
+        ? _suFarki(y.geri(const XY(0,0)),suSon.first) : null;
     final asfaltlar = yollar.where((e) => asfaltMi(e.tags)).toList();
     final erisim = <String, dynamic>{'durum': 'bekliyor', 'yolSurumu': 3};
     if (asfaltlar.isNotEmpty) {
@@ -1413,7 +1477,8 @@ class Analiz {
         teshis['yakinIlceHata'] = '$e';
       }
       try {
-        await olc('rota', _rota(lat0, lon0, m));
+        await olc('rota', _rota(lat0, lon0, m, sinira:(lat,lon)=>noktaParsel(y.xy(lat,lon),parsel)));
+        if(m.isNotEmpty && m.first['rotaSapma']!=null)s['rotaSapma']=m.first['rotaSapma'];
       } catch (e) {
         hata('Araçla mesafe (OSRM) alınamadı, kuş uçuşu gösteriliyor: $e');
       }
@@ -1717,6 +1782,7 @@ class Analiz {
       yolKayit.add({
         'tur': yolTuru(yol.tags),
         'asfalt': asfaltMi(yol.tags),
+        if(yolKisiti(yol.tags)!=null)'kisit':yolKisiti(yol.tags),
         'ad': ad,
         'm': yol.m,
         'kadastro': kad,
@@ -1869,6 +1935,11 @@ class Analiz {
     final gu = await sinirli('eski uydu fotoğrafı', fGecmis);
     if (gu != null) s['gecmisUydu'] = gu;
     if (yetismeyen.isNotEmpty) teshis['sureDoldu'] = yetismeyen;
+    if(suKontrol!=null){
+      final fark=await suKontrol;
+      if(fark!=null) s['suKot']=fark;
+    }
+    s['analizTarih']=DateTime.now().toIso8601String();
     _uyarilar(s);
     oranSaati.cancel();
     ilerleme?.call(1);
@@ -3394,8 +3465,16 @@ way[landuse=forest](around:800,$a);
 out tags geom qt;
 way[natural=wood](around:800,$a);
 out tags geom qt;
+(
+way[hazard=flood](around:1500,$a);
+way[boundary=protected_area](around:1000,$a);
+way[landuse~"^(meadow|quarry|construction)\$"](around:800,$a);
+way[natural=grassland](around:500,$a);
+way[aeroway=runway](around:4000,$a);
+way[leisure=shooting_ground](around:2000,$a);
 way[building](around:700,$a);
-out tags center qt;
+);
+out tags geom qt;
 (
   way[highway~"^(construction|proposed)\$"](around:5000,$a);
   way[railway~"^(construction|proposed)\$"](around:8000,$a);
@@ -5084,6 +5163,7 @@ out center qt;
       final no = int.tryParse('${e.key}');
       final m = RegExp(r'(\d{4})-(\d{2})-(\d{2})').firstMatch('${(e.value is Map ? e.value['itemTitle'] : '')}');
       if (no == null || m == null) continue;
+      if(DateTime(int.parse(m[1]!),int.parse(m[2]!),int.parse(m[3]!)).isAfter(DateTime.now()))continue;
       surumler.add((no, DateTime(int.parse(m[1]!), int.parse(m[2]!), int.parse(m[3]!))));
     }
     if (surumler.length < 2) return null;
@@ -5166,7 +5246,20 @@ out center qt;
     final eskiT = tarihi[eski];
     if (eskiT == null || !eskiT.isBefore(yeniT)) return null;
     String yaz(DateTime d) => '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
-    return {'eski': eski, 'eskiTarih': yaz(eskiT), 'yeni': yeni, 'yeniTarih': yaz(yeniT)};
+    final sonuc=<String,dynamic>{'eski': eski, 'eskiTarih': yaz(eskiT), 'yeni': yeni, 'yeniTarih': yaz(yeniT)};
+    final orta=eskiT.add(Duration(days:yeniT.difference(eskiT).inDays~/2));
+    final ara=surumler.where((v)=>v.$2.isAfter(eskiT)&&v.$2.isBefore(yeniT)).toList()
+      ..sort((a,b)=>a.$2.difference(orta).abs().compareTo(b.$2.difference(orta).abs()));
+    if(ara.isNotEmpty){
+      try{
+        final k=await kaynak(ara.first.$1);
+        final tarih=tarihi[k];
+        if(k!=null && tarih!=null && tarih.isAfter(eskiT) && tarih.isBefore(yeniT) && await dolu(k)){
+          sonuc['orta']=k; sonuc['ortaTarih']=yaz(tarih);
+        }
+      }catch(_){}
+    }
+    return sonuc;
   }
 
   /// İklim: son 10 tam yılın günlük verisi (Open-Meteo arşivi, ERA5 tabanlı). Hesap yalnızca ortalama:
@@ -5553,7 +5646,7 @@ out tags center qt;
     return null;
   }
   // ------------------------------------------------ OSRM
-  static Future<void> _rota(double lat, double lon, List<Map<String, dynamic>> yerler) async {
+  static Future<void> _rota(double lat, double lon, List<Map<String, dynamic>> yerler,{double Function(double,double)? sinira}) async {
     final koordinat = [
       '${lon.toStringAsFixed(6)},${lat.toStringAsFixed(6)}',
       ...yerler.map((m) =>
@@ -5590,14 +5683,19 @@ out tags center qt;
             {'lat': lat, 'lon': lon},
             for (final m in yerler) {'lat': m['lat'], 'lon': m['lon']}
           ],
-          'costing': 'auto',
+          'costing': 'auto', 'verbose':true, 'units':'kilometers',
         });
         final r = await http.get(
             Uri.parse('https://valhalla1.openstreetmap.de/sources_to_targets?json=${Uri.encodeQueryComponent(govde)}'),
             headers: {'User-Agent': 'TarlaAnaliz/1.0 (kisisel kullanim)'}).timeout(const Duration(seconds: 30));
         if (r.statusCode != 200) throw Exception('Valhalla yanıtı ${r.statusCode}');
-        final satir = ((jsonDecode(r.body) as Map)['sources_to_targets'] as List).first as List;
+        final yanit=jsonDecode(r.body) as Map;
+        final satir=(yanit['sources_to_targets'] as List).first as List;
+        final hedef=yanit['targets'] as List;
+        if(hedef.length!=yerler.length+1 || satir.length!=hedef.length)throw const FormatException('Rota sayısı');
         j = {
+          'sources':[rotaNoktasi((yanit['sources'] as List).single,lat,lon)],
+          'destinations':[null,for(var i=0;i<yerler.length;i++)rotaNoktasi(hedef[i+1],yerler[i]['lat'],yerler[i]['lon'])],
           'durations': [
             [for (final x in satir) (x as Map)['time']]
           ],
@@ -5612,10 +5710,20 @@ out tags center qt;
     if (j == null) throw Exception(hata ?? 'yol süresi alınamadı');
     final sure = (j['durations'] as List).first as List;
     final mesafe = (j['distances'] as List).first as List;
+    final kaynaklar=j['sources'];
+    final ilk=kaynaklar is List && kaynaklar.isNotEmpty ? kaynaklar.first : null;
+    final konum=ilk is Map ? ilk['location'] : null;
+    final bas=sinira!=null && konum is List && konum.length==2 && konum.every((v)=>v is num)
+      ? sinira((konum[1] as num).toDouble(),(konum[0] as num).toDouble()) : ilk is Map ? ilk['distance'] : null;
+    for(final m in yerler){
+      m.remove('yolM'); m.remove('dk'); m.remove('rotaSapma');
+      if(bas is num) m['rotaSapma']=bas;
+    }
+    if(!rotaYakin(bas))return;
     final hedefler = j['destinations'] as List? ?? const [];
     for (var i = 0; i < yerler.length; i++) {
-      // yer araç yolundan 1 km'den uzaksa (ada, yolsuz alan) yol tarifi başka bir noktaya gider: süre yazılmaz
-      final kopuk = i + 1 < hedefler.length && ((hedefler[i + 1] as Map?)?['distance'] as num? ?? 0) > 1000;
+      // yer araç yolundan 250 m'den uzaksa (ada, yolsuz alan) yol tarifi başka bir noktaya gider: süre yazılmaz
+      final kopuk = i + 1 >= hedefler.length || ((hedefler[i + 1] as Map?)?['distance'] as num? ?? double.infinity) > 250;
       if (kopuk) continue;
       final su = sure[i + 1], me = mesafe[i + 1];
       if (su is num) yerler[i]['dk'] = su / 60.0;
@@ -5659,6 +5767,14 @@ out tags center qt;
     ]);
   }
 
+  static Future<double?> _suFarki(LatLng p,Map w) async {
+    try{
+      final z=await _opentopo('srtm30m',[p,LatLng(w['enlem'],w['boylam'])]);
+      if(z.length==2 && z.every((e)=>e!=null && e.isFinite && e> -100 && e<5200))return z.first!-z.last!;
+    }catch(_){}
+    return null;
+  }
+
   // ------------------------------------------------ eğim
   static Future<List<double?>> _opentopo(String veri, List<LatLng> ll) async {
     final loc = ll
@@ -5693,7 +5809,16 @@ out tags center qt;
       final z = await _yukseklikOpenMeteo(ll);
       if (z.where((e) => e == null).length <= z.length ~/ 10) return (z, 'Copernicus 90 m (Open-Meteo)');
     } catch (_) {}
-    return (await yukseklikOpenElevation(ll), 'SRTM (Open-Elevation)');
+    try{
+      return (await yukseklikOpenElevation(ll), 'SRTM (Open-Elevation)');
+    }catch(_){
+      final z=<double?>[];
+      for(var i=0;i<ll.length;i+=100){
+        if(i>0)await Future.delayed(const Duration(milliseconds:1100));
+        z.addAll(await _opentopo('aster30m',ll.sublist(i,math.min(i+100,ll.length))));
+      }
+      return (z,'ASTER 30 m (OpenTopoData)');
+    }
   }
 
   /// Dördüncü yükseklik kaynağı: Open-Elevation (anahtarsız), 100'lük paketler.
@@ -5783,7 +5908,7 @@ out tags center qt;
     }
     final darlik = math.min(maxX - minX, maxY - minY);
     final google = googleAnahtar != null && googleAnahtar.trim().isNotEmpty;
-    final cozunurluk = google ? 30.0 : 25.0;
+    var cozunurluk = google ? 30.0 : 25.0;
 
     // ızgara aralığı: veri çözünürlüğü kadar, dar parselde daha sık (en az 8 m)
     var s = math.max(8.0, math.min(cozunurluk, darlik / 3));
@@ -5800,6 +5925,7 @@ out tags center qt;
         for (var i = 0; i < gx; i++) XY(x0 + i * s, y0 + j * s)
     ];
     final (zHam, kaynak) = await _yukseklikler(izgara.map(y.geri).toList(), googleAnahtar);
+    cozunurluk=kaynak.contains('90 m')?90.0:kaynak.contains('25 m')?25.0:30.0;
     double? z(int i, int j) {
       if (i < 0 || j < 0 || i >= gx || j >= gy) return null;
       final k = j * gx + i;
@@ -5886,10 +6012,20 @@ out tags center qt;
       if (zz[i] > zz[iMax]) iMax = i;
     }
     final enAlcak = y.geri(pts[iMin]), enYuksek = y.geri(pts[iMax]);
-    final tahmini = darlik < cozunurluk * 2;
+    Map<String,dynamic>? ikinci;
+    if(!TkgmNokta.onBakis && !kaynak.contains('ASTER')){
+      try{
+        final z2=await _opentopo('aster30m',[enAlcak,enYuksek]).timeout(const Duration(seconds:8));
+        if(z2.length==2 && z2.every((v)=>v!=null && v.isFinite && v> -100 && v<5200)){
+          final sapma=math.max((z2[0]!-zz[iMin]).abs(),(z2[1]!-zz[iMax]).abs());
+          ikinci={'sapma':sapma,'fark':z2[1]!-z2[0]!};
+        }
+      }catch(_){}
+    }
+    final tahmini = (ikinci?['sapma']??0)>10 || darlik < cozunurluk * 2 || kaynak.contains('Google') || kaynak.contains('Open-Elevation');
     String guven;
     if (tahmini) {
-      guven = 'Tahmini: parsel dar (${darlik.round()} metre), eğim çevresiyle birlikte ölçüldü. Genel fikir verir; yerinde kontrol et.';
+      guven = 'Tahmini eğim · kaynak çözünürlüğü veya parsel genişliği sınırlı. Çevreyi de yansıtabilir.';
     } else if (darlik < cozunurluk * 5) {
       guven = 'Orta: genel eğimi verir, küçük çukur ve tümsekleri göstermez.';
     } else {
@@ -5898,12 +6034,13 @@ out tags center qt;
     return {
       'yuzde': yuzde,
       'genelYuzde': genel,
+      if(ikinci!=null)'aster':ikinci,
       if (enDik != null) 'enDik': enDik,
       if (dikNokta != null) 'enDikNokta': {
         'lat': y.geri(dikNokta).latitude,
         'lon': y.geri(dikNokta).longitude,
       },
-      if (dagilim.isNotEmpty) 'dagilim': dagilim,
+      if (!tahmini && darlik>=5*cozunurluk && yerel.length>=25 && dagilim.isNotEmpty) 'dagilim': dagilim,
       'baki': genel < 2 ? 'düz' : yon,
       'fark': zz[iMax] - zz[iMin],
       'rakim': sz / n,
@@ -5940,14 +6077,14 @@ out tags center qt;
     final hat = s['hat'];
     if (hat is num && hat < 50) {
       u.add(hat == 0
-          ? 'Parselin üzerinden elektrik hattı geçiyor.'
+          ? 'Haritadaki elektrik hattı parsele temas ediyor veya kesiyor.'
           : 'Elektrik hattı parsele ${hat.round()} metre mesafede.');
     }
     final orman = s['orman'];
     if (orman is num && orman < 50) {
       u.add(orman == 0
-          ? 'Haritada parsel orman alanıyla çakışıyor.'
-          : 'Orman alanı parsele ${orman.round()} metre.');
+          ? 'Haritada ağaçlık alanla temas var. Orman kadastrosu ayrıca doğrulanmalı.'
+          : 'Haritadaki ağaçlık alan parsele ${orman.round()} metre.');
     }
     final dere = s['dere'] as Map?;
     if (dere != null && (dere['m'] as num) < 100) {

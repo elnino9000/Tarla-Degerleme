@@ -33,6 +33,7 @@ import 'bolge.dart';
 import 'gorunum3b.dart';
 import 'ilerleme.dart';
 import 'koy_ozeti.dart';
+part 'inceleme.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -367,6 +368,7 @@ class Kayit {
   final Map<String, dynamic> veri;
   final DateTime tarih;
   double? fiyat;
+  Map<String,dynamic>? onceki;
   Map<String, dynamic>? analiz;
   Kayit(this.il, this.ilce, this.mahalle, this.ada, this.parsel, this.veri,
       this.tarih,
@@ -403,7 +405,7 @@ class Kayit {
   }
 
   bool ayni(Kayit k) =>
-      k.mahalle == mahalle && k.ilce == ilce && k.ada == ada && k.parsel == parsel;
+      k.il == il && k.mahalle == mahalle && k.ilce == ilce && k.ada == ada && k.parsel == parsel;
 
   Map<String, dynamic> toJson() => {
         'il': il,
@@ -437,9 +439,14 @@ class Gecmis {
     final s = sp.getString(_anahtar);
     if (s == null) return [];
     try {
-      return (jsonDecode(s) as List)
-          .map((e) => Kayit.fromJson(Map<String, dynamic>.from(e)))
-          .toList();
+      final l=<Kayit>[];
+      for(final v in jsonDecode(s) as List){
+        try{
+          final k=Kayit.fromJson(Map<String,dynamic>.from(v));
+          if([k.il,k.ilce,k.mahalle,k.parsel].every((x)=>x.trim().isNotEmpty))l.add(k);
+        }catch(_){continue;}
+      }
+      return l;
     } catch (_) {
       return [];
     }
@@ -451,11 +458,12 @@ class Gecmis {
   }
 
   /// Ekler ya da günceller; yeni sorguda eski fiyatı korur.
-  static Future<Kayit> kaydet(Kayit k, {bool basaAl = true}) async {
+  static Future<Kayit> kaydet(Kayit k, {bool basaAl = true, bool fiyatGuncelle=false}) async {
     final l = await oku();
     final i = l.indexWhere((e) => e.ayni(k));
     if (i >= 0) {
-      k.fiyat ??= l[i].fiyat;
+      if(!fiyatGuncelle)k.fiyat ??= l[i].fiyat;
+      if(basaAl && k.analiz==null) k.onceki=l[i].analiz;
       l.removeAt(i);
       if (!basaAl) {
         l.insert(i, k);
@@ -546,6 +554,7 @@ class EmsalDeposu {
     final l = (await oku()).where((e) => e.ilce == k.ilce && e.il == k.il).toList();
     for (final g in await Gecmis.oku()) {
       if (g.ayni(k) || g.ilce != k.ilce || g.il != k.il || g.fiyat == null) continue;
+      if(_nitelik(k)==null || _nitelik(k)!=_nitelik(g))continue;
       final a = g.alan;
       if (a == null || a <= 0) continue;
       l.add(Emsal(g.il, g.ilce, g.mahalle, a, g.fiyat!, 'Ada ${g.ada} / Parsel ${g.parsel}',
@@ -669,6 +678,7 @@ IconData suSimge(String tur) {
 /// yol tarifi verisi saçmadır: süre ve yol uzaklığı yazılmaz, yalnızca kuş uçuşu uzaklık yazılır.
 bool yolMakul(Map? m) {
   final km = (sayiOku(m?['yolM']) ?? -1) / 1000, dk = sayiOku(m?['dk']);
+  if(m?['rotaSapma']!=null && !rotaYakin(m?['rotaSapma']))return false;
   if (km < 0 || dk == null || dk <= 0) return false;
   final hiz = km / (dk / 60);
   if (hiz > 130) return false;
@@ -1361,7 +1371,16 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
 
   Kayit get k => widget.kayit;
   int _imarSorgu = 0;
-  ImarKarti? _imarKarti;
+  Map<String,dynamic>? _rapor;
+  ImarParsel get _kimlik=>ImarParsel(k.il,k.ilce,k.mahalle,k.ada,k.parsel);
+  void _imarGeldi(Uri uri,Map<String,String> bilgiler){
+    if(!mounted)return;
+    setState((){
+      _rapor={'host':uri.host,'veri':bilgiler,'tarih':DateTime.now().toIso8601String()};
+      if(!_calisiyor && k.analiz!=null) k.analiz!['imarRapor']=_rapor;
+    });
+    if(!_calisiyor && k.analiz!=null)unawaited(Gecmis.kaydet(k,basaAl:false));
+  }
 
   @override
   void initState() {
@@ -1578,7 +1597,11 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
       final birlesik = {...eski};
       for (final e in yeni.entries) {
         if (tapudan.contains(e.key)) continue;
-        if (bos(eski[e.key]) && !bos(e.value)) birlesik[e.key] = e.value;
+        if(const {'analizTarih','suKot','rotaSapma'}.contains(e.key))continue;
+        if (bos(eski[e.key]) && !bos(e.value)){
+          birlesik[e.key] = e.value;
+          birlesik['tamamlamaTarih']=DateTime.now().toIso8601String();
+        }
       }
       if (yeni['osmTamam'] == true) birlesik['osmTamam'] = true;
       // eski hizmet listesi eksik işaretliyse ve yenisi tamsa yenisi alınır
@@ -1647,7 +1670,9 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
 
   Future<void> _calistir({bool onBakis = false}) async {
     _imarSorgu++;
-    _imarKarti = null;
+    _rapor=null;
+    final onceki=k.onceki??k.analiz;
+    final ilan=onBakis?null:ImarDizini.duyuru(_kimlik);
     _saat?.cancel();
     _sn = 0;
     _saat = Timer.periodic(const Duration(seconds: 1), (_) {
@@ -1718,6 +1743,20 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
     if (TkgmNokta.durdu) return;
     // limit dolduysa tapu bilgileri eksik: işaretle, parsel sonra açılınca (limit açılmışsa) yeniden analiz edilir
     sonuc['tkgmEksik'] = TkgmNokta.limitDoldu;
+    if(ilan!=null){
+      final d=await ilan;
+      if(d!=null)sonuc['resmiDuyuru']=d;
+    }
+    if(TkgmNokta.durdu)return;
+    if(_rapor!=null)sonuc['imarRapor']=_rapor;
+    if(onceki?['onBakis']==true && onceki?['oncekiOzet']!=null){
+      sonuc['oncekiOzet']=onceki!['oncekiOzet'];
+      sonuc['oncekiTarih']=onceki['oncekiTarih'];
+    }else if(onceki!=null && onceki['analizTarih']!=null){
+      sonuc['oncekiOzet']=karsilastir(onceki);
+      sonuc['oncekiTarih']=onceki['analizTarih'];
+    }
+    k.onceki=null;
     k.analiz = sonuc;
     _ozetGirdiTamamla();
     await Gecmis.kaydet(k, basaAl: false);
@@ -1840,9 +1879,10 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
       ),
     );
     if (s == null) return;
-    final v = double.tryParse(s.trim());
+    final v=double.tryParse(s.trim().replaceAll('.','').replaceAll(',','.'));
+    if(s.trim().isNotEmpty && (v==null||!v.isFinite||v<=0))return;
     k.fiyat = (v != null && v > 0) ? v : null;
-    await Gecmis.kaydet(k, basaAl: false);
+    await Gecmis.kaydet(k, basaAl: false,fiyatGuncelle:true);
     if (mounted) setState(() {});
   }
 
@@ -1880,9 +1920,9 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
       ),
     );
     if (ok != true) return;
-    final a = double.tryParse(m2.text.trim());
-    final f = double.tryParse(fiyat.text.trim());
-    if (a == null || f == null || a <= 0 || f <= 0) {
+    final a = tkgmSayi(m2.text.trim());
+    final f = double.tryParse(fiyat.text.trim().replaceAll('.','').replaceAll(',','.'));
+    if (a == null || f == null || !a.isFinite || !f.isFinite || a <= 0 || f <= 0) {
       if (mounted) {
         ScaffoldMessenger.of(context)
             .showSnackBar(const SnackBar(content: Text('Alan ve fiyatı yazmalısın')));
@@ -1935,10 +1975,7 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
       body: Stack(children: [
         ImarFormu(
           key: ValueKey(_imarSorgu),
-          parsel: ImarParsel(k.il,k.ilce,k.mahalle,k.ada,k.parsel),
-          sonuc: (uri, bilgiler) {
-            if (mounted) setState(() => _imarKarti = ImarKarti(uri, bilgiler));
-          },
+          parsel:_kimlik, sonuc:_imarGeldi,
         ),
         ListView(
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 48),
@@ -2026,7 +2063,12 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
             ),
             bosluk,
           ],
-          if (_imarKarti != null) ...[_imarKarti!, bosluk],
+          if(a!=null && !_calisiyor)...[
+            ParselInceleme(k,()=>_FiyatKarti(kayit:k,alan:k.alan,emsaller:_emsaller,onFiyat:_fiyatGir,onEmsalEkle:_emsalEkle,
+              onEmsalSil:(e)async{await EmsalDeposu.sil(e);await _emsalYukle();},
+              onIlanAra:()=>_ac(Uri.https('www.google.com','/search',{'q':'${k.il} ${k.ilce} ${k.mahalle} satılık ${_nitelik(k)??"arazi"}'})))),
+            bosluk,
+          ],
           _BilgiListesi(kayit: k, p: p, analiz: a, onSorgula: _yerEkle, onSil: _yerSil),
           bosluk,
           _KucukDugme(
@@ -2468,7 +2510,7 @@ String _kmYaz(dynamic v) {
 List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
 
   final al = kayit.alan;
-  final l = <Bilgi>[];
+  final l = <Bilgi>[...incelemeSatirlari(a,al)];
 
   if (a['tkgmEksik'] == true) {
     l.add(const Bilgi('', Icons.error_rounded, kKirmizi, 'TAPU KADASTRO LİMİTİ',
@@ -2508,7 +2550,7 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
     l.add(Bilgi(pb, Icons.straighten_rounded, kYesil, 'Alan', '${sayi(al)} m²${nitelik.isEmpty ? '' : ' · $nitelik'}'));
   }
   if (koyiciMevki(mevki)) {
-    l.add(Bilgi(pb, Icons.cottage_rounded, kYesil, 'Köy içi', 'tapuda mevki: $mevki',
+    l.add(Bilgi(pb, Icons.cottage_rounded, kYesil, 'Köy içi', 'tapuda mevki: $mevki',not:'Mevki adı, resmî köy yerleşik alan sınırını göstermez.',
         degerRenk: kYesil));
   } else if (mevki.isNotEmpty) {
     l.add(Bilgi(pb, Icons.place_rounded, kMor, 'Mevki', mevki));
@@ -2522,7 +2564,7 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
   // en yakın bina (uydu çizimli bina kayıtları): yalnızca uzaklık; imar / köy içi hükmü vermez (2. madde)
   final eb = sayiOku(a['enYakinBina']);
   if (eb != null) {
-    l.add(Bilgi(pb, Icons.house_rounded, kKehribar, 'En yakın bina', eb < 1 ? 'parselin içinde / bitişik' : mesafe(eb)));
+    l.add(Bilgi(pb, Icons.house_rounded, kKehribar, 'En yakın bina noktası', eb < 1 ? 'parselde veya sınırda' : mesafe(eb)));
   }
   // parselin dibindeki (50 m) dere / kanal: üstte ayrıca, ne olduğu ve kaç metre olduğu yazılır
   for (final w in (a['sular'] as List? ?? const [])) {
@@ -2564,6 +2606,7 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
   final enYakinYol = yl.isEmpty ? null : yl.first;
   l.add(Bilgi(ub, Icons.signpost_rounded, erisimRengi(e), 'Kadastro yolu', yolOzeti(e)));
   if (enYakinYol != null) {
+    if(enYakinYol['kisit']!=null)l.add(Bilgi(ub,Icons.no_transfer,kKehribar,'En yakın yolda kısıtlama','${enYakinYol['kisit']} · OpenStreetMap'));
     final ad = yolAdi('${enYakinYol['ad'] ?? ''}');
     l.add(Bilgi(ub, Icons.route_rounded, kMavi, 'Haritadaki en yakın yol',
         '${mesafe(enYakinYol['m'])} · ${enYakinYol['tur']}${ad.isEmpty ? '' : ' ($ad)'}'));
@@ -2631,13 +2674,10 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
             ? null
             : nufusOf(grup);
     // parsel tapuda köyün içindeyse (mevki "Köyiçi") köye uzaklık yazılmaz: "köyün içinde"
-    final koyIcinde = grup == 'koy' && koyiciMevki(mevki);
     // köye uzaklık köyün ilk evinden (kullanıcı isteği); merkezine uzaklık ve süresi yanında
-    final ilkEv = grup == 'koy' && !koyIcinde ? sayiOku(m['ilkEvM']) : null;
-    final uz = koyIcinde
-        ? 'köyün içinde'
-        : ilkEv != null
-            ? '${ilkEv < 1 ? 'bitişik' : mesafe(ilkEv)} · köyün ilk evine kuş uçuşu · köy merkezine '
+    final ilkEv = grup == 'koy' ? sayiOku(m['ilkEvM']) : null;
+    final uz = ilkEv != null
+            ? '${ilkEv < 1 ? 'bitişik' : mesafe(ilkEv)} · yerleşim kümesindeki yapıya kuş uçuşu · köy merkezine '
                 '${yolMakul(m) ? '${mesafe(m['yolM'])}, araçla ${sure(m['dk'])}' : '${mesafe(m['kusM'])} kuş uçuşu'}'
         : yolMakul(m)
             ? '${mesafe(m['yolM'])} (araçla ${sure(m['dk'])})'
@@ -2658,7 +2698,7 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
         ? (tip.isEmpty ? '' : ' · $tip')
         : ' · ${grup == 'komsuIlce' ? (m['nufusEtiket'] ?? 'ilçe nüfusu') : nufusTuru(grup)} ${sayi(n['nufus'] as num)}${yil == null ? '' : ' ($yil)'}'
             '${n['onceki'] == null || n['okuma'] != 3 ? '' : ' · ${n['oncekiYil']}: ${sayi(n['onceki'] as num)}'}';
-    final metre = koyIcinde ? 0.0 : ilkEv ?? ((yolMakul(m) ? sayiOku(m['yolM']) : null) ?? sayiOku(m['kusM']) ?? sayiOku(m['yolM']) ?? double.infinity);
+    final metre = ilkEv ?? ((yolMakul(m) ? sayiOku(m['yolM']) : null) ?? sayiOku(m['kusM']) ?? sayiOku(m['yolM']) ?? double.infinity);
     // yerin ne olduğu (haritadaki türü + Wikidata'daki Türkçe kısa açıklaması)
     final cins = '${m['cins'] ?? ''}', aciklama = '${m['aciklama'] ?? ''}';
     final cinsAddaVar = cins.isNotEmpty && trKucuk('${m['ad']}').contains(trKucuk(cins));
@@ -2679,7 +2719,7 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
           : '${m['ad']}',
       '$uz$nufus${ne.isEmpty ? '' : ' · $ne'}',
       ozelYer: grup == 'ozel' ? m as Map : null,
-      hedef: koyIcinde || sayiOku(m['lat']) == null || sayiOku(m['lon']) == null
+      hedef: sayiOku(m['lat']) == null || sayiOku(m['lon']) == null
           ? null
           : (sayiOku(m['lat'])!, sayiOku(m['lon'])!),
     )));
@@ -2732,7 +2772,7 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
         continue;
       }
       l.add(Bilgi(ab, ikonlar[grup] ?? Icons.plumbing_rounded, renkler[grup] ?? kSoluk,
-          ad.isEmpty ? '${w['tur']}' : '${w['tur']} · $ad', mesafe(w['m'])));
+          ad.isEmpty ? '${w['tur']}' : '${w['tur']} · $ad', [mesafe(w['m']),if(w['volt']!=null)'${w['volt']} V',if(w['operator']!=null)'${w['operator']}'].join(' · ')));
     }
   }
 
@@ -2808,6 +2848,8 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
     }
     return en;
   }
+  final mera=tapuEnYakin((n)=>RegExp(r'(^|\s)mera(\s|$)').hasMatch(n));
+  if(mera!=null)l.add(Bilgi(cb,Icons.grass,kYesil,'Tapuda mera','${mesafe(mera.$1)} · ${adaParselMetni(mera.$2['adaParsel'])}'));
   final tOrman = tapuEnYakin((n) => n.contains('orman'));
   if (tOrman != null) {
     l.add(Bilgi(cb, Icons.forest_rounded, kYesil, 'Tapuda orman',
@@ -2818,7 +2860,7 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
     l.add(Bilgi(cb, Icons.waves_rounded, kRenkSu, 'Tapuda dere / su',
         '${tDere.$1 < 1 ? 'bitişik' : mesafe(tDere.$1)} · ${tapuYazisi(tDere.$2['nitelik'])} · ${adaParselMetni(tDere.$2['adaParsel'])}'));
   }
-  if (a['orman'] != null) l.add(Bilgi(cb, Icons.forest_rounded, kYesil, 'Haritada orman alanı', mesafe(a['orman'])));
+  if (a['orman'] != null) l.add(Bilgi(cb, Icons.forest_rounded, kYesil, 'Haritada ağaçlık alan', mesafe(a['orman'])));
   // "Çevre (3 km)" başlığı altında 3 km'den uzak demiryolu yazılmaz
   if (a['demiryolu'] != null && (sayiOku(a['demiryolu']) ?? 1e9) <= 3000) l.add(Bilgi(cb, Icons.train_rounded, kSoluk, 'Demiryolu', mesafe(a['demiryolu'])));
   for (final x in (a['cevre'] as List? ?? const [])) {
@@ -3379,7 +3421,7 @@ List<(double, String, String)> imarIzinliYerler(Map? a, {int enFazla = 5}) {
     final d = sayiOku(m);
     final koyici = koyiciMevki(mevki);
     if (d == null) return;
-    if (!koyici && (n.isEmpty || !imarNiteligi(n))) return;
+    if (n.isEmpty || !imarNiteligi(n)) return;
     n = tapuYazisi(n);
     if (koyici) n = n.isEmpty ? 'Köyiçi' : '$n · Köyiçi';
     final anahtar = '${ap ?? n}';
@@ -3940,17 +3982,15 @@ Color egimRenk(double? y) {
 (String, Color, String, double, double)? fiyatKarari(
     Kayit kayit, double? birim, List<Emsal> emsaller) {
   final koyde = emsaller.where((e) => e.mahalle == kayit.mahalle).toList();
-  final kullan = koyde.length >= 3 ? koyde : emsaller;
+  final kullan=koyde.where((e)=>kayit.alan!=null && e.m2>=kayit.alan!/2 && e.m2<=kayit.alan!*2 && DateTime.now().difference(e.tarih).inDays.abs()<=180).toList();
   if (kullan.length < 3 || birim == null) return null;
   final orta = ortanca(kullan.map((e) => e.birim).toList());
   if (orta <= 0) return null;
-  final kapsam = koyde.length >= 3
-      ? '${kayit.mahalleYazi} içindeki ${koyde.length} emsal'
-      : '${kayit.ilce} ilçesindeki ${emsaller.length} emsal';
+  final kapsam = '${kayit.mahalleYazi} içindeki ${kullan.length} emsal';
   final fark = (birim / orta - 1) * 100;
-  if (fark < -15) return ('Uygun (%${sayi(fark.abs())} ucuz)', kYesil, kapsam, orta, fark);
-  if (fark > 15) return ('Pahalı (%${sayi(fark)} pahalı)', kKirmizi, kapsam, orta, fark);
-  return ('Normal', kMavi, kapsam, orta, fark);
+  if (fark < -15) return ('Ortancanın %${sayi(fark.abs())} altında', kYesil, kapsam, orta, fark);
+  if (fark > 15) return ('Ortancanın %${sayi(fark)} üzerinde', kKirmizi, kapsam, orta, fark);
+  return ('Ortancaya yakın', kMavi, kapsam, orta, fark);
 }
 
 class _OzetSatiri extends StatelessWidget {
@@ -4269,7 +4309,7 @@ class _FiyatKarti extends StatelessWidget {
         else
           Text(
             emsaller.length < 3
-                ? 'Kıyas için bu ilçeden en az 3 emsal ilan lazım (şu an ${emsaller.length}). Gördüğün ilanları "Emsal ekle" ile gir; fiyat girdiğin diğer parseller de otomatik emsal olur.'
+                ? 'Kıyas için fiyat ve en az üç benzer mahalle ilanı gerekir.'
                 : 'Kıyas için bu parselin ilan fiyatını gir.',
             style: const TextStyle(color: kKehribar, fontWeight: FontWeight.w800),
           ),
@@ -4322,7 +4362,7 @@ class _FiyatKarti extends StatelessWidget {
         ]),
         const SizedBox(height: 8),
         const Text(
-          'Eşik: emsal ortancasından %15 ucuz = uygun, %15 pahalı = pahalı (uygulamanın kuralı). İnternette güvenilir otomatik tarla fiyatı kaynağı yok; kıyas senin girdiğin emsallerle yapılır.',
+          'İlan kıyası · Son 180 gün, aynı mahalle, yarısı ile iki katı arasında alan. ±%15 yakın kabul edilir. Yol ve imar farklı olabilir. Satış bedeli değildir.',
           style: TextStyle(fontSize: 12, color: kSoluk, fontWeight: FontWeight.w600),
         ),
       ]),
@@ -4547,6 +4587,11 @@ String paylasimMetni(Kayit k) {
   }
   if (a != null) {
     b.writeln('🛣️ Kadastro yolu: ${_kadastroKisa(a)}');
+    final im=a['imarRapor'];
+    if(im is Map && im['veri'] is Map){
+      b.writeln('Belediye · ${im['host']} · ${_gun(im['tarih'])}');
+      for(final e in (im['veri'] as Map).entries)b.writeln('${e.key} · ${e.value}');
+    }
     if (a['anaYol'] != null) b.writeln('🚗 Ana yol: ${_anaYolKisa(a)}');
     final yollar = a['yollar'] as List?;
     if (yollar != null && yollar.isNotEmpty && yollar.first['m'] != null) {
@@ -6008,11 +6053,12 @@ Widget? _afisGecmisUydu(Kayit k, Map a) {
           ),
         ]);
   return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-    _afisBaslik('Uydu fotoğrafı · geçmiş ve bugün',
+    _afisBaslik('Esri Wayback · arşiv yılları (çekim tarihi değişebilir)',
 ),
     foto(g['eski'], g['eskiTarih'], 'Önce'),
     const SizedBox(height: 8),
-    foto(g['yeni'], g['yeniTarih'], 'Şimdi'),
+    if(g['orta']!=null)...[foto(g['orta'],g['ortaTarih'],'Ara dönem'),const SizedBox(height:8)],
+    foto(g['yeni'], g['yeniTarih'], 'Son arşiv'),
     const SizedBox(height: 4),
   ]);
 }

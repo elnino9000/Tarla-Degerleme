@@ -187,6 +187,60 @@ class ImarDizini {
     return null;
   }
 
+  // Duyurular yapı hakkı vermez. Çok mahalleli veya çok adalı ilanları ele.
+  static Map<String, String>? ilan(String kaynak, Uri ana, ImarParsel p) {
+    if (!p.uygun || !resmi(ana)) return null;
+    final ilce = RegExp.escape(imarAd(p.ilce)),
+        mah = RegExp.escape(_mah(p.mahalle));
+    final adres = RegExp(
+      '(?:^| )$ilce ilcesi $mah (?:mahallesi|koyu) ${p.ada} ada ([0-9 ]+) parsel',
+    );
+    for (final a in html.parse(kaynak).querySelectorAll('a[href]')) {
+      final url = Uri.tryParse(a.attributes['href']!);
+      if (url == null) continue;
+      final u = ana.resolveUri(url);
+      if (!resmi(u) || u.host != ana.host) continue;
+      final baslik = a.text.trim().replaceAll(RegExp(r'\s+'), ' ');
+      if (baslik.length > 500) continue;
+      final metin = imarAd(baslik).replaceAll(RegExp('[^a-z0-9]+'), ' ');
+      if (!RegExp(
+        r'\b(imar|kamulastirma|toplulastirma|sulama|ced|parselasyon)\b',
+      ).hasMatch(metin))
+        continue;
+      if (RegExp(r'\bada\b').allMatches(metin).length != 1) continue;
+      final m = adres.firstMatch(metin);
+      if (m != null && m[1]!.split(' ').contains(p.parsel))
+        return {'baslik': baslik, 'adres': u.toString()};
+    }
+    return null;
+  }
+
+  static Future<Map<String, String>?> duyuru(ImarParsel p) async {
+    final il = imarAd(p.il);
+    if (!p.uygun || !RegExp(r'^[a-z]+$').hasMatch(il)) return null;
+    final c = http.Client();
+    try {
+      Future<Map<String, String>?> oku() async {
+        final dizin = await _oku(c, _devlet.resolve('/$il-belediyeleri'));
+        for (final ad in ['$il buyuksehir', p.ilce]) {
+          final yol = kurum(dizin, il, ad);
+          if (yol == null) continue;
+          final ana = site(await _oku(c, _devlet.resolve(yol)));
+          if (ana == null) continue;
+          final sonuc = ilan(await _oku(c, ana), ana, p);
+          if (sonuc != null) return sonuc;
+        }
+        return null;
+      }
+
+      return await oku().timeout(const Duration(seconds: 18));
+    } catch (_) {
+      return null;
+    } finally {
+      c.close();
+    }
+  }
+
   static Future<Uri?> bul(ImarParsel p) async {
     final il = imarAd(p.il);
     if (!p.uygun || !RegExp(r'^[a-z]+$').hasMatch(il)) return null;
@@ -205,7 +259,25 @@ class ImarDizini {
         if (path == null) return null;
         final ana = site(await _oku(c, _devlet.resolve(path)));
         if (ana == null) return null;
-        return form(await _oku(c, ana), ana);
+        final sayfa = await _oku(c, ana);
+        final dogrudan = form(sayfa, ana);
+        if (dogrudan != null) return dogrudan;
+        final alan = ana.host.replaceFirst(RegExp(r'^www\.'), '');
+        for (final a in html.parse(sayfa).querySelectorAll('a[href]')) {
+          final u = Uri.tryParse(a.attributes['href']!);
+          if (u == null) continue;
+          final hedef = ana.resolveUri(u);
+          if (!resmi(hedef) ||
+              !(hedef.host == alan || hedef.host.endsWith('.$alan')) ||
+              hedef.hasQuery)
+            continue;
+          if (!RegExp(
+            r'^/(e-belediye|e-hizmetler|online-islemler|imar-planlari|kent-rehberi)/?$',
+          ).hasMatch(hedef.path))
+            continue;
+          return form(await _oku(c, hedef), hedef);
+        }
+        return null;
       }
 
       final u = await sorgu().timeout(const Duration(seconds: 16));
