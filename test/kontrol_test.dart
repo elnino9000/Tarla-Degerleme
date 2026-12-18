@@ -10,6 +10,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart' show LatLng;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'imar_kontrol.dart';
 import 'package:tarla_degerleme/analiz.dart';
 import 'package:tarla_degerleme/bolge.dart';
 import 'package:tarla_degerleme/koy_ozeti.dart';
@@ -36,6 +37,7 @@ const _secim = String.fromEnvironment('PARSEL', defaultValue: 'hepsi');
 const _kurallar = _secim == 'hepsi' || _secim == 'kurallar';
 
 void main() {
+  if (_kurallar) imarKontrolleri();
   TestWidgetsFlutterBinding.ensureInitialized();
   test('TKGM yol kanıtı ve eski kayıtlar', yolKontrol);
   test('172/47 ön bakışta mesafe ile yol statüsünü ayırır', () {

@@ -7,6 +7,8 @@ environment:
   sdk: '>=3.3.0 <4.0.0'
 
 dependencies:
+  html: ^0.15.6
+  webview_flutter: 4.13.0
   flutter:
     sdk: flutter
   http: ^1.2.0

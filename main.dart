@@ -9,6 +9,8 @@
 import 'dart:async';
 import 'yol.dart';
 import 'kroki.dart';
+import 'imar.dart';
+import 'imar_form.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
@@ -1358,6 +1360,8 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
   };
 
   Kayit get k => widget.kayit;
+  int _imarSorgu = 0;
+  ImarKarti? _imarKarti;
 
   @override
   void initState() {
@@ -1642,6 +1646,8 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
   }
 
   Future<void> _calistir({bool onBakis = false}) async {
+    _imarSorgu++;
+    _imarKarti = null;
     _saat?.cancel();
     _sn = 0;
     _saat = Timer.periodic(const Duration(seconds: 1), (_) {
@@ -1926,7 +1932,15 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
           ),
         ],
       ),
-      body: ListView(
+      body: Stack(children: [
+        ImarFormu(
+          key: ValueKey(_imarSorgu),
+          parsel: ImarParsel(k.il,k.ilce,k.mahalle,k.ada,k.parsel),
+          sonuc: (uri, bilgiler) {
+            if (mounted) setState(() => _imarKarti = ImarKarti(uri, bilgiler));
+          },
+        ),
+        ListView(
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 48),
         children: [
           if (rings.isNotEmpty) ...[
@@ -2012,6 +2026,7 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
             ),
             bosluk,
           ],
+          if (_imarKarti != null) ...[_imarKarti!, bosluk],
           _BilgiListesi(kayit: k, p: p, analiz: a, onSorgula: _yerEkle, onSil: _yerSil),
           bosluk,
           _KucukDugme(
@@ -2028,6 +2043,7 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
           if (!_calisiyor && a?['sureler'] is Map) ...[_SureKarti(a!['sureler'] as Map, planNeden: '${(a!['teshis'] as Map?)?['planNeden'] ?? ''}'), bosluk],
         ],
       ),
+      ]),
     );
   }
 
@@ -2519,8 +2535,8 @@ List<Bilgi> bilgiListesi(Kayit kayit, Map<String, dynamic> p, Map a) {
   l.addAll(bolgeSatirlari(a['bolgeOzeti'] as Map?,
       parselRakim: (a['egim'] as Map?)?['rakim'] as num?, parselEgim: (a['egim'] as Map?)?['yuzde'] as num?));
 
-  // imar izinli yerler
-  const ib = 'İmar izinli yerler (tapu niteliği)';
+  // yakındaki yapı ve arsalar
+  const ib = 'Yakındaki yapı ve arsalar (tapu niteliği)';
   final izinli = imarIzinliYerler(a);
   if (izinli.isNotEmpty) {
     for (final x in izinli) {
@@ -3345,7 +3361,7 @@ String adaParselMetni(dynamic ap) {
   return adaParselYazi(s.substring(0, i), s.substring(i + 1));
 }
 
-/// Tapuda arsa, ev/bina, depo, ahır, ağıl nitelikli yakın parseller (kullanıcının kararı: bunlar imar izinli yerlerdir).
+/// Tapuda arsa, ev/bina, depo, ahır, ağıl nitelikli yakın parseller.
 /// Kaynak yalnızca tapu kaydı; en yakından uzağa, tekrarsız.
 
 /// Tapu Kadastro'da mevki "Köyiçi" / "Köy içi" mi? (köy içi bilgisinin tek kaynağı budur)
@@ -4540,7 +4556,7 @@ String paylasimMetni(Kayit k) {
     b.writeln('🏘️ Köy: ${_merkezKisa(_merkez(a, 'koy'))} · nüfus ${_nufusKisa(a['koyNufus'] as Map?)}');
     if (a['koyYerlesim'] != null) {
       final iz = imarIzinliYerler(a, enFazla: 1);
-      if (iz.isNotEmpty) b.writeln('🏠 En yakın imar izinli yer: ${mesafe(iz.first.$1)} · ${iz.first.$2} ${iz.first.$3}');
+      if (iz.isNotEmpty) b.writeln('🏠 En yakın yapı veya arsa (tapu): ${mesafe(iz.first.$1)} · ${iz.first.$2} ${iz.first.$3}');
     }
     b.writeln('🏙️ İlçe: ${_merkezKisa(_merkez(a, 'ilce'))} · nüfus ${_nufusKisa(a['ilceNufus'] as Map?)}');
     if (_egimKisa(a) != '—') b.writeln('⛰️ Eğim: ${_egimKisa(a)}');
@@ -4765,7 +4781,7 @@ Widget? _afisCevre(Map a) {
   );
 }
 
-/// Kıvrımlı yol parçası (imar izinli yerler, yakından uzağa).
+/// Kıvrımlı yol parçası (yakındaki yapı ve arsalar, yakından uzağa).
 class _YolParcasi extends CustomPainter {
   final int no; // 0 = parsel başlangıcı
   final bool sonuncu;
@@ -5170,7 +5186,7 @@ Widget _afisKonum(List<Bilgi> l, {void Function(Map)? onSil, (double, double)? p
           ayr = ayr.substring(arac.end).trim();
         }
         if (ayr.startsWith('·')) ayr = ayr.substring(1).trim();
-        // soldaki yol şeridi (imar izinli yerlerdeki gibi): parselden yakından uzağa
+        // soldaki yol şeridi (yakındaki yapı ve arsalardeki gibi): parselden yakından uzağa
         return IntrinsicHeight(
             child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           SizedBox(width: 34, child: CustomPaint(painter: _YolParcasi(i + 1, i == l.length - 1))),
@@ -5266,7 +5282,7 @@ Widget _afisSatir(Bilgi b) => Padding(
       } else if (b.bolum == 'Ulaşım' && b.baslik == 'Kadastro yolu') {
         final i = v.indexOf(' · ');
         ozet.add(('yol', 'Kadastro yolu', i < 0 ? v : v.substring(0, i), i < 0 ? null : v.substring(i + 3), b.renk));
-      } else if (b.bolum.startsWith('İmar izinli')) {
+      } else if (b.bolum.startsWith('Yakındaki yapı ve arsalar')) {
         imarVar = true;
       } else if (b.bolum == _nufusBolumu) {
         nufusVar = true;
@@ -5286,12 +5302,12 @@ Widget _afisSatir(Bilgi b) => Padding(
     final icerik = <Widget>[
       if (uyarilar.isNotEmpty) ...[const SizedBox(height: 6), for (final b in uyarilar) _afisSatir(b)],
       if (imarVar) ...[
-        _afisBaslik('İmar izinli yerler · parsele uzaklık',
+        _afisBaslik('Yakındaki yapı ve arsalar · parsele uzaklık',
             sag: const Text('tapu niteliği', style: TextStyle(color: kSoluk, fontSize: 9.5, fontWeight: FontWeight.w700))),
         if (izinli.isNotEmpty)
           _afisImarYolu(izinli)
         else
-          for (final b in tum.where((b) => b.bolum.startsWith('İmar izinli'))) _afisSatir(b),
+          for (final b in tum.where((b) => b.bolum.startsWith('Yakındaki yapı ve arsalar'))) _afisSatir(b),
       ],
       for (final bl in digerBolumler.where((x) => x.$1 == 'Ulaşım')) ...[
         _afisBaslik(bl.$1),
