@@ -21,8 +21,9 @@ class ParselKrokisi extends StatelessWidget {
         borderRadius: BorderRadius.circular(24),
         child: ColoredBox(
           color: const Color(0xfff6f8f9),
-          child: AspectRatio(
-            aspectRatio: 1.45,
+          child: SizedBox(
+            width: double.infinity,
+            height: 150,
             child: RepaintBoundary(
               child: CustomPaint(painter: _Kroki(halkalar, no, komsular)),
             ),
@@ -57,7 +58,7 @@ class _Kroki extends CustomPainter {
     final sinir = ana.getBounds();
     if (sinir.isEmpty) return;
     final olcek =
-        math.min(size.width / sinir.width, size.height / sinir.height) * .54;
+        math.min(size.width / sinir.width, size.height / sinir.height) * .66;
     final merkez = size.center(Offset.zero);
     final matris = Matrix4.identity()
       ..translate(merkez.dx, merkez.dy)
@@ -99,7 +100,7 @@ class _Kroki extends CustomPainter {
           text: ad,
           style: TextStyle(
             fontFamily: 'Roboto',
-            fontSize: odak ? 14 : 12,
+            fontSize: odak ? 11 : 10,
             fontWeight: FontWeight.w800,
             color: odak ? Colors.white : const Color(0xff15344a),
           ),
@@ -136,6 +137,8 @@ class _Kroki extends CustomPainter {
           puan = d;
         }
       }
+      final rozet = odak && en == null;
+      if (rozet) en = alan.center;
       if (en != null) {
         final r = Rect.fromCenter(
           center: en,
@@ -143,6 +146,9 @@ class _Kroki extends CustomPainter {
           height: metin.height + 4,
         );
         kullanilan.add(r);
+        if (rozet) {
+          canvas.drawRRect(RRect.fromRectAndRadius(r, const Radius.circular(5)), Paint()..color = const Color(0xff085e60));
+        }
         metin.paint(canvas, r.topLeft + const Offset(3, 2));
       }
       metin.dispose();

@@ -1930,12 +1930,18 @@ class _SonucSayfasiState extends State<SonucSayfasi> {
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 48),
         children: [
           if (rings.isNotEmpty) ...[
-            ParselKrokisi(halkalar: rings, no: '${k.ada}/${k.parsel}',
-                komsular: a?['komsular'] as List? ?? const []),
+            _HaritaOnizleme(
+              rings: rings, no: '${k.ada}/${k.parsel}', analiz: a,
+              child: ParselKrokisi(halkalar: rings, no: '${k.ada}/${k.parsel}',
+                  komsular: a?['komsular'] as List? ?? const []),
+            ),
             bosluk,
           ],
           // 3B görünüm açılınca aynı görüntü iki kez görünmesin diye üst harita gizlenir.
-          if (_ucBAcik) const SizedBox.shrink() else _Harita(rings: rings, yukseklik: 280, ekler: const []),
+          if (!_ucBAcik) _HaritaOnizleme(
+            rings: rings, no: '${k.ada}/${k.parsel}', analiz: a,
+            child: _Harita(rings: rings, yukseklik: 190, sade: true),
+          ),
           if (_ucBAcik) const SizedBox.shrink() else bosluk,
           HavadanGorunum(
             key: const ValueKey('havadan3b'),
@@ -3490,6 +3496,64 @@ String planOzet(Map? a, bool bitti) {
 }
 
 // ---------------------------------------------------------------- harita
+class _HaritaOnizleme extends StatelessWidget {
+  final List<List<LatLng>> rings;
+  final String no;
+  final Map? analiz;
+  final Widget child;
+  const _HaritaOnizleme({required this.rings, required this.no, required this.analiz, required this.child});
+
+  void _ac(BuildContext context) {
+    final komsular = <Polygon>[];
+    for (final k in (analiz?['komsular'] as List? ?? const []).whereType<Map>()) {
+      final c = k['cizgi'];
+      if (c is! List || c.length < 3) continue;
+      final pts = [
+        for (final p in c)
+          if (p is List && p.length >= 2 && p[0] is num && p[1] is num)
+            LatLng((p[0] as num).toDouble(), (p[1] as num).toDouble())
+      ];
+      if (pts.length != c.length) continue;
+      komsular.add(Polygon(
+        points: pts, color: const Color(0x183DDBED),
+        borderColor: const Color(0xFFE0FAFF), borderStrokeWidth: 1.5,
+        label: k['adaParsel']?.toString(),
+        labelStyle: const TextStyle(color: Colors.white, fontSize: 13,
+            fontWeight: FontWeight.bold, backgroundColor: Color(0xAA122232)),
+      ));
+    }
+    Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => Scaffold(
+        appBar: AppBar(title: Text(no)),
+        body: SafeArea(child: LayoutBuilder(builder: (_, kutu) => _Harita(
+          rings: rings, yukseklik: kutu.maxHeight,
+          ekler: [if (komsular.isNotEmpty) PolygonLayer(polygons: komsular)],
+        ))),
+      ),
+    ));
+  }
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true, label: 'Haritada aç, $no',
+    child: GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => _ac(context),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(22),
+        child: Stack(children: [
+          IgnorePointer(child: child),
+          const Positioned(right: 9, top: 9, child: DecoratedBox(
+            decoration: BoxDecoration(color: Color(0xCC102032), shape: BoxShape.circle),
+            child: Padding(padding: EdgeInsets.all(7), child: Icon(Icons.open_in_full_rounded,
+                size: 16, color: Colors.white)),
+          )),
+        ]),
+      ),
+    ),
+  );
+}
+
 class _Harita extends StatefulWidget {
   final List<List<LatLng>> rings;
   final double yukseklik;
