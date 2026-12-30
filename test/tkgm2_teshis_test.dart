@@ -22,10 +22,10 @@ void main() {
         for (final m in RegExp(r'.{0,90}(?:this\.apiUrl|apiUrl|this\.\w+Url)\s*\+\s*["`][^"`]{0,80}["`].{0,90}').allMatches(b)) {
           print('API ${m[0]!.replaceAll(RegExp(r'\s+'), ' ')}');
         }
-        for (final k in [r'getMahalleList(q){', r'drawParcelAt(Pe,me,pe)', r'parselApiUrl}${']) {
+        for (final k in [r'identify(xe){', r'identify(q){', r'identify(a){', r'identify(A){', r'identify(o){', r'identify(t){', r'identify(e){']) {
           var i = 0, n = 0;
           while ((i = b.indexOf(k, i)) >= 0 && n < 4) {
-            final a = (i - 900).clamp(0, b.length), e = (i + 200).clamp(0, b.length);
+            final a = (i - 100).clamp(0, b.length), e = (i + 700).clamp(0, b.length);
             print('K2 $k: ${b.substring(a, e).replaceAll(RegExp(r'\s+'), ' ')}');
             i += k.length;
             n++;
