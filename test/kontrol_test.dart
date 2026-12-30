@@ -17,6 +17,7 @@ import 'package:tarla_degerleme/bolge.dart';
 import 'package:tarla_degerleme/koy_ozeti.dart';
 import 'package:tarla_degerleme/vektor.dart';
 import 'package:tarla_degerleme/main.dart';
+import 'package:tarla_degerleme/tkgm_kapi.dart';
 import 'package:tarla_degerleme/yedek.dart';
 
 // ------------------------------------------------------------------ kontrol edilen parseller
@@ -302,6 +303,13 @@ void _kuralSinavlari() {
       expect(yabanciAd('Roman Baths (Parion)'), isTrue);
       expect(yabanciAd('Parion Tiyatrosu'), isFalse);
       expect(yabanciAd('Kuşadası feribot iskelesi'), isFalse);
+    });
+    test('yeni tapu servisi yol adları (e-Devlet girişli Parsel Sorgu, 30 Aralık 2026)', () {
+      expect(TkgmKapi.yeniYol('idariYapi/ilListe'), 'idariyapi/illiste');
+      expect(TkgmKapi.yeniYol('idariYapi/ilceListe/20'), 'idariyapi/ilceliste/20');
+      expect(TkgmKapi.yeniYol('idariYapi/mahalleListe/1234'), 'idariyapi/mahalleliste/1234');
+      expect(TkgmKapi.yeniYol('parsel/155300/198/95'), 'parsel/155300/198/95');
+      expect(TkgmKapi.yeniYol('parsel/40.3705500/27.2356000/'), 'parsel/40.3705500/27.2356000/');
     });
     test('kalıcı satır denetimi: bozuk / boş / tekrar / yarıçap dışı satır yazılmaz (39. madde)', () {
       Bilgi b(String bolum, String baslik, String deger) => Bilgi(bolum, Icons.circle, Colors.white, baslik, deger);

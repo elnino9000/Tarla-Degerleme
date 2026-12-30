@@ -477,6 +477,9 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
       görmez, saklamaz, otomatik doldurmaz. Tapu istekleri o sayfanın içinden kullanıcının oturumuyla yapılır.
     - Sıra: e-Devlet oturumu (yeni servis) → eski şifresiz servis (hâlâ açıksa). İkisi de yoksa giriş şeridi çıkar.
       Oturum düşerse (401 / 403 / 423) yeniden giriş istenir; hiçbir doğrulama atlatılmaz, sorgu aralıkları korunur.
+    - Yeni servisin yol adları farklı (`TkgmKapi.yeniYol`): idariyapi/illiste, idariyapi/ilceliste/{id},
+      idariyapi/mahalleliste/{id}; parsel ve nokta sorguları aynı. (Hata: giriş yapılmış olsa da oturum yoklaması eski
+      "idariYapi/ilListe" yolunu sorduğu için bağlı sayılmıyordu.) Bağlanamazsa nedeni giriş kutusunda küçük yazılır.
     - Deneme düzeninde (GitHub) oturum olmadığı için tapu adımları eski servise gider; o da yanıt vermezse parsel
       sınavı atlanır (24. madde).
 

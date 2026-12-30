@@ -50,6 +50,18 @@ class TkgmKapi {
   /// Eski şifresiz servis son denemede cevap verdi mi (veriyorsa giriş istenmez).
   static bool eskiAcik = true;
 
+  /// Son yeni servis denemesinin sonucu (giriş kutusunda teşhis için gösterilir).
+  static final sonDurum = ValueNotifier<String>('');
+
+  /// Yeni servisin yol adları eskisinden farklı (sitenin kodundan, 30 Aralık 2026): il / ilçe / mahalle listeleri
+  /// "idariyapi/illiste", "idariyapi/ilceliste/{id}", "idariyapi/mahalleliste/{id}"; parsel ve nokta sorguları aynı
+  /// ("parsel/{mahalle}/{ada}/{parsel}", "parsel/{enlem}/{boylam}/").
+  static String yeniYol(String yol) {
+    final m = RegExp(r'^idariYapi/(il|ilce|mahalle)Liste(/.*)?$', caseSensitive: false).firstMatch(yol);
+    if (m == null) return yol;
+    return 'idariyapi/${m[1]!.toLowerCase()}liste${m[2] ?? ''}';
+  }
+
   static final _bekleyen = <int, Completer<TkgmYanit>>{};
   static int _no = 0;
 
@@ -93,8 +105,9 @@ class TkgmKapi {
       if (s.startsWith('/')) s = 'https://parselsorgu.tkgm.gov.tr$s';
       if (s.startsWith('https://')) yeniTaban = s.endsWith('/') ? s : '$s/';
     } catch (_) {}
-    final y = await _wvGetir('${yeniTaban}idariYapi/ilListe', const Duration(seconds: 20));
+    final y = await _wvGetir('${yeniTaban}idariyapi/illiste', const Duration(seconds: 20));
     final acik = y.kod == 200 && y.govde.trim().isNotEmpty;
+    sonDurum.value = acik ? '' : 'son deneme: ${y.kod == 0 ? y.govde : 'yanıt ${y.kod}'}';
     oturum.value = acik;
     if (acik) girisGerekli.value = false;
     try {
@@ -133,7 +146,7 @@ class TkgmKapi {
   /// Sıra: e-Devlet oturumu (yeni servis) → eski şifresiz servis. İkisi de olmazsa giriş istenir.
   static Future<TkgmYanit> getir(String yol, {Duration sure = const Duration(seconds: 20)}) async {
     if (oturum.value) {
-      final y = await _wvGetir(yeniTaban + yol, sure);
+      final y = await _wvGetir(yeniTaban + yeniYol(yol), sure);
       if (y.kod == 401 || y.kod == 403 || y.kod == 423) {
         // oturum düştü: kullanıcıdan yeniden giriş istenir (atlatılmaz)
         oturum.value = false;
@@ -162,7 +175,7 @@ class TkgmKapi {
 
   /// Hata mesajı: giriş gerekiyorsa bunu söyler.
   static String yanitsizMesaj(Object? ayrinti) => girisGerekli.value
-      ? 'Tapu bilgisi için e-Devlet ile giriş gerekiyor. Üstteki "e-Devlet ile giriş" tuşuna dokun.'
+      ? 'Tapu bilgisi için e-Devlet ile giriş gerekiyor. "e-Devlet ile giriş" tuşuna dokun.'
       : 'Tapu Kadastro şu an yanıt vermiyor. Biraz sonra tekrar dene.\n($ayrinti)';
 }
 

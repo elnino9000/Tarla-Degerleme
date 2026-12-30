@@ -1092,8 +1092,19 @@ class _AnaSayfaState extends State<AnaSayfa> {
                         color: acik ? kYesil : const Color(0xFFFF4D4D), size: 26),
                     const SizedBox(width: 12),
                     Expanded(
-                      child: Text(acik ? 'e-Devlet ile tapuya bağlı' : 'Tapu için e-Devlet ile giriş yap',
-                          style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w900)),
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(acik ? 'e-Devlet ile tapuya bağlı' : 'Tapu için e-Devlet ile giriş yap',
+                            style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w900)),
+                        // giriş yapıldığı halde bağlanamıyorsa nedeni (teşhis için) küçük yazıyla
+                        if (!acik)
+                          ValueListenableBuilder<String>(
+                            valueListenable: TkgmKapi.sonDurum,
+                            builder: (_, d, __) => d.isEmpty
+                                ? const SizedBox.shrink()
+                                : Text(d.length > 90 ? d.substring(0, 90) : d,
+                                    style: const TextStyle(color: Color(0xFFFFB3B3), fontSize: 12, fontWeight: FontWeight.w800)),
+                          ),
+                      ]),
                     ),
                     if (!acik) const Icon(Icons.chevron_right_rounded, color: Colors.white, size: 26),
                   ]),
