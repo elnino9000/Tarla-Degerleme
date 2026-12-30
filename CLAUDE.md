@@ -469,4 +469,14 @@ Bu uygulamada çalışan herkes (Claude dahil) bu kurallara uyar:
       "İlçe (İl)" yazımında parantezdeki gerçek il olmalı; il merkezi varken merkez ilçesi ayrı satır olmaz;
       aynı adlı kayıt aynı bölümde iki türde yazılmaz (aynı adlı hat hem yüksek gerilim hem dağıtım ise yüksek
       gerilim kalır).
+42. **e-Devlet girişi (30 Aralık 2026):** Parsel Sorgu 23 Aralık 2026'dan beri e-Devlet girişi istiyor; yeni servis
+    (`megsiswebapi.v8.x`, sitenin ayarı `__PARSEL_SORGU_CONFIG__.apiBaseUrl`) girişte oluşan oturumla çalışır.
+    Kullanıcı kararı: "e-Devlet kutusunu ben doldururum, tüm verileri çekmeye devam etmek istiyorum".
+    - `tkgm_kapi.dart`: uygulamanın arkasında görünmez resmî Parsel Sorgu penceresi; kullanıcı "e-Devlet ile giriş"
+      tuşuyla resmî giriş sayfasını açar, bilgileri RESMÎ e-Devlet sayfasına kendisi girer. Uygulama şifre / kimlik
+      görmez, saklamaz, otomatik doldurmaz. Tapu istekleri o sayfanın içinden kullanıcının oturumuyla yapılır.
+    - Sıra: e-Devlet oturumu (yeni servis) → eski şifresiz servis (hâlâ açıksa). İkisi de yoksa giriş şeridi çıkar.
+      Oturum düşerse (401 / 403 / 423) yeniden giriş istenir; hiçbir doğrulama atlatılmaz, sorgu aralıkları korunur.
+    - Deneme düzeninde (GitHub) oturum olmadığı için tapu adımları eski servise gider; o da yanıt vermezse parsel
+      sınavı atlanır (24. madde).
 

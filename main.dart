@@ -33,6 +33,7 @@ import 'bolge.dart';
 import 'gorunum3b.dart';
 import 'ilerleme.dart';
 import 'koy_ozeti.dart';
+import 'tkgm_kapi.dart';
 part 'inceleme.dart';
 
 void main() {
@@ -186,6 +187,9 @@ class TarlaApp extends StatelessWidget {
       title: 'Tarla Analiz',
       debugShowCheckedModeBanner: false,
       theme: _tema(),
+      navigatorKey: tkgmNavigator,
+      // görünmez resmî Parsel Sorgu penceresi (e-Devlet oturumu) her sayfanın arkasında; giriş gerekince şerit
+      builder: (context, child) => TkgmKatmani(child: child ?? const SizedBox.shrink()),
       home: const AnaSayfa(),
     );
   }
@@ -238,17 +242,6 @@ class TkgmHatasi implements Exception {
 }
 
 class Tkgm {
-  static const _adresler = [
-    'https://cbsapi.tkgm.gov.tr/megsiswebapi.v3.1/api/',
-    'https://cbsservis.tkgm.gov.tr/megsiswebapi.v3/api/',
-  ];
-  static const _basliklar = {
-    'Accept': 'application/json, text/plain, */*',
-    'Origin': 'https://parselsorgu.tkgm.gov.tr',
-    'Referer': 'https://parselsorgu.tkgm.gov.tr/',
-    'User-Agent':
-        'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Mobile Safari/537.36',
-  };
   static DateTime _sonIstek = DateTime.fromMillisecondsSinceEpoch(0);
 
   /// İstekleri aralıklı yapar (en az 1,5 sn arayla), sunucuyu yormaz.
@@ -261,39 +254,33 @@ class Tkgm {
 
   static Future<dynamic> _getir(String yol) async {
     Object? sonHata;
-    for (final adres in _adresler) {
-      for (var deneme = 0; deneme < 2; deneme++) {
-        await _bekle();
+    for (var deneme = 0; deneme < 2; deneme++) {
+      await _bekle();
+      // e-Devlet oturumu (yeni servis) → eski şifresiz servis (TkgmKapi)
+      final r = await TkgmKapi.getir(yol);
+      final govde = r.govde;
+      if (r.kod != 0 && trKucuk(govde).contains('limit')) {
+        TkgmNokta.limitDoldu = true;
+        throw TkgmHatasi(
+            'Tapu Kadastro günlük sorgu limiti doldu. Yarın tekrar dene ya da başka bir internete (ör. mobil veri) geçip dene.');
+      }
+      if (r.kod == 200 && govde.trim().isNotEmpty) {
+        TkgmNokta.limitDoldu = false;
         try {
-          final r = await http
-              .get(Uri.parse(adres + yol), headers: _basliklar)
-              .timeout(const Duration(seconds: 20));
-          final govde = utf8.decode(r.bodyBytes, allowMalformed: true);
-          if (trKucuk(govde).contains('limit')) {
-            TkgmNokta.limitDoldu = true;
-            throw TkgmHatasi(
-                'Tapu Kadastro günlük sorgu limiti doldu. Yarın tekrar dene ya da başka bir internete (ör. mobil veri) geçip dene.');
-          }
-          if (r.statusCode == 200 && govde.trim().isNotEmpty) {
-            TkgmNokta.limitDoldu = false; // yanıt geldi: limit yok (ör. başka internete geçildi)
-            return jsonDecode(govde);
-          }
-          if (r.statusCode == 404 || r.statusCode == 204 ||
-              (r.statusCode == 200 && r.body.trim().isEmpty)) {
-            throw TkgmHatasi('bulunamadi');
-          }
-          sonHata = 'Sunucu yanıtı: ${r.statusCode}';
-          // 429 / 5xx: biraz bekleyip bir kez daha dene
-          await Future.delayed(Duration(seconds: 3 + deneme * 3));
-        } on TkgmHatasi {
-          rethrow;
-        } catch (e) {
-          sonHata = e;
+          return jsonDecode(govde);
+        } catch (_) {
+          sonHata = 'Sunucu yanıtı okunamadı';
+          continue;
         }
       }
+      if (r.kod == 404 || r.kod == 204 || (r.kod == 200 && govde.trim().isEmpty)) {
+        throw TkgmHatasi('bulunamadi');
+      }
+      sonHata = r.kod == 0 ? govde : 'Sunucu yanıtı: ${r.kod}';
+      if (TkgmKapi.girisGerekli.value) break;
+      await Future.delayed(Duration(seconds: 3 + deneme * 3));
     }
-    throw TkgmHatasi(
-        'Tapu Kadastro şu an yanıt vermiyor. Biraz sonra tekrar dene.\n($sonHata)');
+    throw TkgmHatasi(TkgmKapi.yanitsizMesaj(sonHata));
   }
 
   static List<Idari> _listeOku(dynamic j) {
@@ -1087,6 +1074,32 @@ class _AnaSayfaState extends State<AnaSayfa> {
         ListView(
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 40),
           children: [
+            // e-Devlet oturumu durumu (Parsel Sorgu 23 Aralık 2026'dan beri e-Devlet girişi istiyor)
+            ValueListenableBuilder<bool>(
+              valueListenable: TkgmKapi.oturum,
+              builder: (ctx, acik, _) => GestureDetector(
+                onTap: acik ? null : () => tkgmGirisAc(ctx),
+                child: Container(
+                  margin: const EdgeInsets.only(bottom: 12),
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(18),
+                    color: acik ? const Color(0x2234C759) : const Color(0x33E30A17),
+                    border: Border.all(color: acik ? const Color(0x5534C759) : const Color(0x66E30A17)),
+                  ),
+                  child: Row(children: [
+                    Icon(acik ? Icons.verified_rounded : Icons.verified_user_rounded,
+                        color: acik ? kYesil : const Color(0xFFFF4D4D), size: 26),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(acik ? 'e-Devlet ile tapuya bağlı' : 'Tapu için e-Devlet ile giriş yap',
+                          style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w900)),
+                    ),
+                    if (!acik) const Icon(Icons.chevron_right_rounded, color: Colors.white, size: 26),
+                  ]),
+                ),
+              ),
+            ),
             _Kart(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,

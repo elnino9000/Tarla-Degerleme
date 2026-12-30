@@ -11,6 +11,7 @@
 // OpenStreetMap / Overpass (yollar, yerleşimler, yapılar, tesisler),
 // OSRM (araçla mesafe), Google veya OpenTopoData (yükseklik).
 import 'yol.dart';
+import 'tkgm_kapi.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
@@ -282,18 +283,6 @@ class YoklamaSonucu {
 }
 
 class TkgmNokta {
-  // iki tapu sunucusu: ilki yanıt vermezse ikincisi
-  static const _adresler = [
-    'https://cbsapi.tkgm.gov.tr/megsiswebapi.v3.1/api/parsel/',
-    'https://cbsservis.tkgm.gov.tr/megsiswebapi.v3/api/parsel/',
-  ];
-  static const _basliklar = {
-    'Accept': 'application/json, text/plain, */*',
-    'Origin': 'https://parselsorgu.tkgm.gov.tr',
-    'Referer': 'https://parselsorgu.tkgm.gov.tr/',
-    'User-Agent':
-        'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Mobile Safari/537.36',
-  };
   static DateTime _son = DateTime.fromMillisecondsSinceEpoch(0);
   static Future<void> _kuyruk = Future.value();
   static int _ardArdaYanitsiz = 0;
@@ -495,14 +484,13 @@ class TkgmNokta {
       if (gecen < aralik) await Future.delayed(aralik - gecen);
       _son = DateTime.now();
       try {
-        final r = await http
-            .get(
-                Uri.parse(
-                    '${_adresler[deneme % 2]}${p.latitude.toStringAsFixed(7)}/${p.longitude.toStringAsFixed(7)}/'),
-                headers: _basliklar)
-            .timeout(const Duration(seconds: 12));
-        kod = r.statusCode;
-        final govde = utf8.decode(r.bodyBytes, allowMalformed: true);
+        // e-Devlet oturumu (yeni servis) → eski şifresiz servis (TkgmKapi)
+        final r = await TkgmKapi.getir(
+            'parsel/${p.latitude.toStringAsFixed(7)}/${p.longitude.toStringAsFixed(7)}/',
+            sure: const Duration(seconds: 12));
+        kod = r.kod;
+        final govde = r.govde;
+        if (kod == 0) throw Exception(govde);
         not = govde.length > 120 ? govde.substring(0, 120) : govde;
         if (trKucuk(govde).contains('limit')) {
           limitDoldu = true;
