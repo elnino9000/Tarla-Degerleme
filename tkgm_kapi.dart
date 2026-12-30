@@ -107,7 +107,8 @@ class TkgmKapi {
     } catch (_) {}
     final y = await _wvGetir('${yeniTaban}idariyapi/illiste', const Duration(seconds: 20));
     final acik = y.kod == 200 && y.govde.trim().isNotEmpty;
-    sonDurum.value = acik ? '' : 'son deneme: ${y.kod == 0 ? y.govde : 'yanıt ${y.kod}'}';
+    final g = y.govde.replaceAll(RegExp(r'\s+'), ' ');
+    sonDurum.value = acik ? '' : 'son deneme: ${y.kod == 0 ? '' : 'yanıt ${y.kod} · '}${g.length > 70 ? g.substring(0, 70) : g}';
     oturum.value = acik;
     if (acik) girisGerekli.value = false;
     try {
@@ -123,13 +124,30 @@ class TkgmKapi {
     final id = ++_no;
     final c = Completer<TkgmYanit>();
     _bekleyen[id] = c;
-    final js = '(function(id,u){var h={"Accept":"application/json, text/plain, */*"};'
-        'try{var t=localStorage.getItem("ParselSorguJwt")||localStorage.getItem("accessToken");'
-        'if(t&&t!=="bypass-mode-active")h["Authorization"]="Bearer "+t;}catch(e){}'
-        'fetch(u,{credentials:"include",headers:h}).then(function(r){return r.text().then(function(b){'
-        'TarlaTapu.postMessage(JSON.stringify({id:id,k:r.status,b:b}));});})'
-        '.catch(function(e){TarlaTapu.postMessage(JSON.stringify({id:id,k:0,b:String(e)}));});'
-        '})($id,${jsonEncode(url)});';
+    // Sitenin kendi yaptığı gibi: girişte oluşan oturum çereziyle "auth/refreshToken" çağrılıp kısa ömürlü erişim
+    // anahtarı (parselSorguJwt) alınır, istek "Authorization: Bearer" ile yapılır; 401 gelirse anahtar yenilenip
+    // bir kez daha denenir. (Hata, 30 Aralık 2026: anahtar alınmadığı için giriş yapılmış olsa da 401 dönüyordu.)
+    final js = '(async function(id,u,b){'
+        'var post=function(k,g){TarlaTapu.postMessage(JSON.stringify({id:id,k:k,b:g}));};'
+        'var tok=async function(yeni){'
+        ' try{var t=localStorage.getItem("ParselSorguJwt")||localStorage.getItem("accessToken");'
+        '  if(!yeni&&t&&t!=="bypass-mode-active")return t;}catch(e){}'
+        ' if(!yeni&&window.__tj&&window.__tjExp>Date.now()+30000)return window.__tj;'
+        ' var r=await fetch(b+"auth/refreshToken",{method:"POST",credentials:"include",'
+        '  headers:{"Accept":"application/json","Content-Type":"application/json"},body:"{}"});'
+        ' window.__tjDurum="anahtar "+r.status; if(!r.ok)return null;'
+        ' var j=await r.json(); var d=(j&&(j.data||j.Data))||j; var t2=d&&(d.parselSorguJwt||d.ParselSorguJwt);'
+        ' if(!t2)return null;'
+        ' try{var p=JSON.parse(atob(t2.split(".")[1].replace(/-/g,"+").replace(/_/g,"/")));window.__tjExp=p.exp*1000;}'
+        ' catch(e){window.__tjExp=Date.now()+300000;}'
+        ' window.__tj=t2; return t2;};'
+        'var iste=async function(t){var h={"Accept":"application/json, text/plain, */*"};'
+        ' if(t)h["Authorization"]="Bearer "+t; return fetch(u,{credentials:"include",headers:h});};'
+        'try{var t=await tok(false); var r=await iste(t);'
+        ' if(r.status===401){t=await tok(true); r=await iste(t);}'
+        ' var g=await r.text(); if(r.status!==200&&window.__tjDurum)g=window.__tjDurum+" · "+g;'
+        ' post(r.status,g);}catch(e){post(0,String(e)+(window.__tjDurum?" · "+window.__tjDurum:""));}'
+        '})($id,${jsonEncode(url)},${jsonEncode(yeniTaban)});';
     try {
       await wv.runJavaScript(js);
     } catch (e) {
