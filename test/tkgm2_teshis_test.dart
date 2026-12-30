@@ -18,6 +18,20 @@ void main() {
       final b = r.body;
       final urls = RegExp(r'''https?://[a-zA-Z0-9.\-]+(?:/[a-zA-Z0-9._\-/{}$]*)?''').allMatches(b).map((m) => m[0]).toSet();
       print('URL ${s}: ${urls.where((x) => x!.contains('tkgm') || x.contains('turkiye') || x.contains('api')).join(' | ')}');
+      if (s.startsWith('main')) {
+        for (final m in RegExp(r'.{0,90}(?:this\.apiUrl|apiUrl|this\.\w+Url)\s*\+\s*["`][^"`]{0,80}["`].{0,90}').allMatches(b)) {
+          print('API ${m[0]!.replaceAll(RegExp(r'\s+'), ' ')}');
+        }
+        for (final k in ['interceptor', 'HttpInterceptor', 'setHeaders', 'Bearer ', 'ja=', 'parselSorguJwt', 'exp*1e3', 'login/redirect']) {
+          var i = 0, n = 0;
+          while ((i = b.indexOf(k, i)) >= 0 && n < 3) {
+            final a = (i - 200).clamp(0, b.length), e = (i + 260).clamp(0, b.length);
+            print('K2 $k: ${b.substring(a, e).replaceAll(RegExp(r'\s+'), ' ')}');
+            i += k.length;
+            n++;
+          }
+        }
+      }
       for (final k in ['Authorization', 'Bearer', 'withCredentials', 'accessToken', 'access_token', 'idariYapi', 'parsel/', 'megsis', 'localStorage', 'sessionStorage', 'X-', 'edevlet', 'giris.turkiye']) {
         final i = b.indexOf(k);
         if (i >= 0) {
