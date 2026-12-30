@@ -22,9 +22,9 @@ void main() {
         for (final m in RegExp(r'.{0,90}(?:this\.apiUrl|apiUrl|this\.\w+Url)\s*\+\s*["`][^"`]{0,80}["`].{0,90}').allMatches(b)) {
           print('API ${m[0]!.replaceAll(RegExp(r'\s+'), ' ')}');
         }
-        for (final k in ['ilListe', 'ilceListe', 'mahalleListe', 'parcelQueryApiUrl', 'parcel-query-apiUrl\\")', '+\"/\"+', 'getParcel', 'koordinat', 'webSessionId(){', 'ps.web.session', 'apiBaseUrl:', 'isInternalMode']) {
+        for (final k in ['getParcelWithMahalleAdaParsel(', 'getParcelByZeminId(', 'getIlListe', 'getIlceListe', 'getMahalleListe', 'Liste"', 'Liste/', 'ilListe', 'getParcelByCoordinate', 'parselByCoordinate', 'cografi', 'withCredentials:!0']) {
           var i = 0, n = 0;
-          while ((i = b.indexOf(k, i)) >= 0 && n < 3) {
+          while ((i = b.indexOf(k, i)) >= 0 && n < 4) {
             final a = (i - 200).clamp(0, b.length), e = (i + 260).clamp(0, b.length);
             print('K2 $k: ${b.substring(a, e).replaceAll(RegExp(r'\s+'), ' ')}');
             i += k.length;
